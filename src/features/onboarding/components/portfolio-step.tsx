@@ -11,9 +11,9 @@ import { Button } from "@/components/ui/button";
 import { iconProps } from "@/lib/icons";
 import { useOnboardingDraft } from "../hooks/use-onboarding-draft";
 import { ONBOARDING_LABELS, previousPath, stepIndex } from "../lib/steps";
+import { DUPLICATE_LINK_ERROR } from "@/features/profile/lib/links";
 import {
   additionalLinkErrors,
-  DUPLICATE_LINK_ERROR,
   duplicateLinkRow,
   linkError,
   normalizeLink,

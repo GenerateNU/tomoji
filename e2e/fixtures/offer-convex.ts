@@ -18,16 +18,17 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
   const opportunity = feed.usePaginatedQuery(api.opportunities.discover, {}).results[0];
   return {
     applicationId: "application0",
-    status: live
-      ? "offered"
-      : state === "expired"
-        ? "offerExpired"
-        : state === "declined"
-          ? "declined"
-          : "accepted",
+    status:
+      live || state === "expired-pending-cron"
+        ? "offered"
+        : state === "expired"
+          ? "offerExpired"
+          : state === "declined"
+            ? "declined"
+            : "accepted",
     offerAcceptedAt: Date.now() - 86400000,
     submittedAt: Date.now() - 3 * 86400000,
-    offerExpiresAt: Date.now() + (state === "expired" ? -1 : 3) * 86400000,
+    offerExpiresAt: Date.now() + (state.startsWith("expired") ? -1 : 3) * 86400000,
     canAccept: live,
     canDecline: live,
     termsRequired: live,

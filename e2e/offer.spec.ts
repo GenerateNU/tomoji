@@ -62,12 +62,22 @@ test("live offers still lead to terms and allow cancelling denial", async ({ pag
   ).toBeEnabled();
 });
 
-for (const state of ["expired", "declined"]) {
-  test(`${state} offers retain their existing disabled action`, async ({ page }) => {
+for (const state of ["expired", "expired-pending-cron"]) {
+  test(`${state} offers keep their status without a redundant footer action`, async ({ page }) => {
     await openOffer(page, `?state=${state}`);
-    await expect(page.getByRole("button", { name: `Offer ${state}`, exact: true })).toBeDisabled();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText(/^Offer expired /)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Offer expired", exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("button")).toHaveCount(1);
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(dialog).toBeHidden();
   });
 }
+
+test("declined offers retain their existing disabled action", async ({ page }) => {
+  await openOffer(page, "?state=declined");
+  await expect(page.getByRole("button", { name: "Offer declined", exact: true })).toBeDisabled();
+});
 
 test("accepted offer remains readable and closable on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -78,4 +88,16 @@ test("accepted offer remains readable and closable on mobile", async ({ page }) 
   await expect(page.getByRole("dialog")).toBeHidden();
   await page.getByRole("button", { name: "Open offer", exact: true }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test("expired offer remains readable and closable on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openOffer(page, "?state=expired");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText(/^Offer expired /)).toBeVisible();
+  await expect(dialog.getByRole("button")).toHaveCount(1);
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole("button", { name: "Open offer", exact: true }).click();
+  await expect(dialog).toBeVisible();
 });

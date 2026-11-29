@@ -130,7 +130,8 @@ function OfferContent({
         </>
       }
       footer={
-        timing !== "accepted" && (
+        timing !== "accepted" &&
+        timing !== "expired" && (
           <OfferFooter
             detail={detail}
             now={now}

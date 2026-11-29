@@ -130,13 +130,16 @@ function OfferContent({
         </>
       }
       footer={
-        <OfferFooter
-          detail={detail}
-          now={now}
-          view={view}
-          onReviewTerms={() => setStep("terms")}
-          onAccepted={onAccepted}
-        />
+        timing !== "accepted" &&
+        timing !== "expired" && (
+          <OfferFooter
+            detail={detail}
+            now={now}
+            view={view}
+            onReviewTerms={() => setStep("terms")}
+            onAccepted={onAccepted}
+          />
+        )
       }
     >
       {view === "terms" ? (

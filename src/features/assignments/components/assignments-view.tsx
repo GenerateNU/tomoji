@@ -19,6 +19,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsCount, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RequireAccount } from "@/features/users/components/require-account";
+import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { AssignmentCompany } from "./assignment-company";
 
@@ -295,14 +296,20 @@ function AssignmentRows({
           return (
             <li
               key={row._id}
-              className={cn(columns, "grid-cols-[minmax(0,1fr)_auto] items-center gap-y-2 py-3")}
+              className={cn(
+                columns,
+                "relative grid-cols-[minmax(0,1fr)_auto] items-center gap-y-2 py-3 transition-colors [&:hover:not(:has([data-row-action]:hover))]:bg-gray-25",
+              )}
             >
               <Link
                 href={href}
-                className="col-span-2 min-w-0 rounded-xs font-medium break-words hover:underline lg:col-span-1 lg:truncate"
+                className={cn(
+                  focusRing,
+                  "col-span-2 min-w-0 rounded-xs font-medium break-words after:absolute after:inset-0 lg:col-span-1 lg:truncate",
+                )}
                 title={row.title ?? undefined}
               >
-                {row.title ?? "Assignment"}
+                <span className="relative z-[1] hover:underline">{row.title ?? "Assignment"}</span>
               </Link>
               <div className="col-start-1 row-start-2 lg:col-start-auto lg:row-start-auto">
                 <AssignmentCompany name={row.companyName} mediaId={row.companyPictureId} />
@@ -319,13 +326,17 @@ function AssignmentRows({
               <div className="col-start-2 row-span-3 row-start-2 flex flex-wrap items-center justify-end gap-2 lg:col-start-auto lg:row-span-1 lg:row-start-auto">
                 <Link
                   href={task && row.next ? `${href}&task=${task}&deliverable=${row.next.id}` : href}
-                  className={buttonVariants({
-                    size: "sm",
-                    variant:
-                      action === "Add post link" || action === "Resubmit"
-                        ? "primary"
-                        : "secondary-subtle",
-                  })}
+                  data-row-action
+                  className={cn(
+                    "relative z-10",
+                    buttonVariants({
+                      size: "sm",
+                      variant:
+                        action === "Add post link" || action === "Resubmit"
+                          ? "primary"
+                          : "secondary-subtle",
+                    }),
+                  )}
                 >
                   {action}
                 </Link>

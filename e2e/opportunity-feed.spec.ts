@@ -75,7 +75,7 @@ test("loads more opportunities as the creator scrolls, with no button", async ({
 
   await expect(async () => {
     await page.mouse.wheel(0, 4000);
-    await expect(page.getByText("Paged brief 24", { exact: true })).toBeVisible({ timeout: 500 });
+    await expect(page.getByText("Paged brief 24", { exact: true })).toBeVisible({ timeout: 1500 });
   }).toPass();
   // Three loads reach all four pages; none fire once the feed is exhausted.
   await page.mouse.wheel(0, 4000);

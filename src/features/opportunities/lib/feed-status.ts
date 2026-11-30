@@ -1,7 +1,14 @@
+import { RiCheckboxCircleLine, RiTimeLine } from "@remixicon/react";
+import type { IconComponent } from "@/lib/icons";
 import { formatSpotsLeft } from "./format";
 import type { FeedOpportunity } from "./types";
 
-export type FeedTag = { label: string; tone: "primary" | "neutral" };
+// The creator's own progress carries an icon too, so it isn't told apart by color alone.
+export type FeedTag = {
+  label: string;
+  tone: "primary" | "success" | "neutral";
+  icon?: IconComponent;
+};
 
 const GREAT_MATCH_TAG: FeedTag = { label: "Great match", tone: "primary" };
 
@@ -41,8 +48,10 @@ export function feedTags(
       tone: "primary",
     },
   ];
-  if (holdsSpot(opportunity)) tags.push({ label: "Claimed spot", tone: "neutral" });
-  else if (opportunity.application !== null) tags.push({ label: "Applied", tone: "neutral" });
+  if (holdsSpot(opportunity))
+    tags.push({ label: "Claimed spot", tone: "success", icon: RiCheckboxCircleLine });
+  else if (opportunity.application !== null)
+    tags.push({ label: "Applied", tone: "neutral", icon: RiTimeLine });
   else if (withMatch) {
     const match = matchTag(opportunity);
     if (match) tags.push(match);

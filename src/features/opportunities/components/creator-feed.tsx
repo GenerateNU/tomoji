@@ -8,6 +8,7 @@ import {
   RiListUnordered,
   RiSearchLine,
   RiListCheck2,
+  RiLoader4Line,
   RiStarLine,
 } from "@remixicon/react";
 import { useState } from "react";
@@ -17,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useLoadOnScroll } from "@/hooks/use-load-on-scroll";
+import { cn } from "@/lib/utils";
 import { useOpportunityFeed } from "../hooks/use-opportunity-feed";
 import { NO_FEED_FILTERS, type FeedFilters, type FeedView } from "../lib/types";
 import { FeedSkeleton } from "./feed-skeleton";
@@ -40,7 +42,11 @@ export function CreatorFeed() {
   const search = useDebouncedValue(filters.search, 300);
   const feed = useOpportunityFeed({ ...filters, search });
   const loading = feed.status === "LoadingFirstPage";
-  const sentinel = useLoadOnScroll<HTMLDivElement>(feed.status === "CanLoadMore", feed.loadMore);
+  const { ref: endRef, pending } = useLoadOnScroll<HTMLDivElement>(
+    feed.status === "CanLoadMore",
+    feed.loadMore,
+  );
+  const loadingMore = pending || feed.status === "LoadingMore";
   const filtered =
     JSON.stringify({ ...filters, starred: false }) !== JSON.stringify(NO_FEED_FILTERS);
   // Filters only the drawer shows, so the button can say some are on.
@@ -152,13 +158,22 @@ export function CreatorFeed() {
           <OpportunityTable opportunities={feed.results} now={now} onOpen={openOpportunity} />
         )}
 
-        {/* Loads the next page as it nears the viewport; tabbing to the last card scrolls it in too. */}
-        <div ref={sentinel} aria-hidden className="h-px" />
-        {feed.status === "LoadingMore" && (
-          <p role="status" className="self-center text-body-sm text-gray-500">
-            Loading more opportunities…
-          </p>
-        )}
+        {/* Loads the next page once the end is on screen; tabbing to the last card scrolls it in too. */}
+        <div ref={endRef} aria-hidden className="h-px" />
+        <p
+          role="status"
+          className={cn(
+            "flex items-center gap-2 self-center text-body-sm text-gray-500",
+            !loadingMore && "sr-only",
+          )}
+        >
+          {loadingMore && (
+            <>
+              <RiLoader4Line aria-hidden className="size-4 motion-safe:animate-spin" />
+              Loading more opportunities…
+            </>
+          )}
+        </p>
       </section>
 
       {selectedId !== null && (

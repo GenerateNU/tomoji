@@ -81,7 +81,7 @@ function PostCard({ post, onOpen }: { post: CreatorPost; onOpen: () => void }) {
         focusRing,
       )}
     >
-      <span className="flex w-full items-start gap-2">
+      <span className="flex w-full items-center gap-2">
         <Avatar size={32} initials={name ? getInitials(name) : undefined} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-body-sm font-medium text-gray-950">{name}</span>

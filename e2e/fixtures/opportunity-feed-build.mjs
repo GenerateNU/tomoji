@@ -14,7 +14,7 @@ const result = await build({
     {
       name: "opportunity-feed-service-double",
       setup(builder) {
-        builder.onResolve({ filter: /^convex\/react$/ }, () => ({
+        builder.onResolve({ filter: /^convex(-helpers)?\/react$/ }, () => ({
           path: resolve("e2e/fixtures/opportunity-feed-convex.ts"),
         }));
         builder.onResolve({ filter: /^next\/image$/ }, () => ({

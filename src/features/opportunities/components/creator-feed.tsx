@@ -16,6 +16,7 @@ import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useLoadOnScroll } from "@/hooks/use-load-on-scroll";
 import { useOpportunityFeed } from "../hooks/use-opportunity-feed";
 import { NO_FEED_FILTERS, type FeedFilters, type FeedView } from "../lib/types";
 import { FeedSkeleton } from "./feed-skeleton";
@@ -39,6 +40,7 @@ export function CreatorFeed() {
   const search = useDebouncedValue(filters.search, 300);
   const feed = useOpportunityFeed({ ...filters, search });
   const loading = feed.status === "LoadingFirstPage";
+  const sentinel = useLoadOnScroll<HTMLDivElement>(feed.status === "CanLoadMore", feed.loadMore);
   const filtered =
     JSON.stringify({ ...filters, starred: false }) !== JSON.stringify(NO_FEED_FILTERS);
   // Filters only the drawer shows, so the button can say some are on.
@@ -150,15 +152,12 @@ export function CreatorFeed() {
           <OpportunityTable opportunities={feed.results} now={now} onOpen={openOpportunity} />
         )}
 
-        {(feed.status === "CanLoadMore" || feed.status === "LoadingMore") && (
-          <Button
-            variant="secondary-subtle"
-            className="self-center"
-            disabled={feed.status === "LoadingMore"}
-            onClick={feed.loadMore}
-          >
-            {feed.status === "LoadingMore" ? "Loading…" : "Load more"}
-          </Button>
+        {/* Loads the next page as it nears the viewport; tabbing to the last card scrolls it in too. */}
+        <div ref={sentinel} aria-hidden className="h-px" />
+        {feed.status === "LoadingMore" && (
+          <p role="status" className="self-center text-body-sm text-gray-500">
+            Loading more opportunities…
+          </p>
         )}
       </section>
 

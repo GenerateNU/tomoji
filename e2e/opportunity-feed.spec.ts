@@ -70,14 +70,12 @@ test("loads more opportunities as the creator scrolls, with no button", async ({
   await openFeed(page, "?paged");
   await expect(page.getByText("Paged brief 1", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
-  // Only the pages needed to fill the screen load before scrolling.
   await expect(page.getByText("Paged brief 24", { exact: true })).toHaveCount(0);
 
   await expect(async () => {
     await page.mouse.wheel(0, 4000);
     await expect(page.getByText("Paged brief 24", { exact: true })).toBeVisible({ timeout: 1500 });
   }).toPass();
-  // Three loads reach all four pages; none fire once the feed is exhausted.
   await page.mouse.wheel(0, 4000);
   expect(await page.evaluate(() => (window as { loadMoreCalls?: number }).loadMoreCalls)).toBe(3);
 });

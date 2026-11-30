@@ -2,16 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-/**
- * Calls `loadMore` once the returned element scrolls into view, after a short
- * pause. Convex pages arrive almost instantly, so without the pause new items
- * would appear before the creator sees anything loading; `pending` is true
- * during it so the caller can show its loading state.
- *
- * The observer is rebuilt whenever `canLoad` changes, and a new observer
- * reports its target immediately, so a short page that still shows the
- * sentinel after a load keeps loading until it fills the screen.
- */
+/** Calls `loadMore` after a short pause once the returned element is in view. */
 export function useLoadOnScroll<T extends Element>(
   canLoad: boolean,
   loadMore: () => void,

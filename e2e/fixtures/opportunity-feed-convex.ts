@@ -128,7 +128,7 @@ function params() {
   return new URLSearchParams(location.search);
 }
 
-// `?paged` serves PAGED_FEED a page at a time, counting loads on `window.loadMoreCalls`.
+// `?paged`: paginated feed; counts loads on `window.loadMoreCalls`.
 const PAGE = 6;
 const PAGED_FEED = Array.from({ length: 4 * PAGE }, (_, i) => ({
   ...FEED[i % FEED.length],

@@ -158,7 +158,6 @@ export function CreatorFeed() {
           <OpportunityTable opportunities={feed.results} now={now} onOpen={openOpportunity} />
         )}
 
-        {/* Loads the next page once the end is on screen; tabbing to the last card scrolls it in too. */}
         <div ref={endRef} aria-hidden className="h-px" />
         <p
           role="status"

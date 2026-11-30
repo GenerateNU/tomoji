@@ -6,9 +6,8 @@ import { iconProps, type IconComponent } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 
 // Figma "Tag": a compact, non-interactive label for status or metadata. Tone
-// primary is for active or in-progress states, success for something secured
-// (like a claimed spot), destructive for overdue or blocking ones, neutral for
-// everything else.
+// primary is for active or in-progress states, destructive for overdue or
+// blocking ones, neutral for everything else.
 const badgeVariants = cva(
   "group/badge inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden rounded-sm px-2 py-1.5 font-medium whitespace-nowrap transition-colors focus-visible:ring-4 focus-visible:ring-ring/25 [&>svg]:pointer-events-none [&>svg]:shrink-0",
   {
@@ -20,7 +19,6 @@ const badgeVariants = cva(
       tone: {
         neutral: "bg-gray-50 text-gray-700",
         primary: "bg-blue-subtle text-primary",
-        success: "bg-mint-subtle text-gray-950",
         destructive: "bg-red-100 text-red-700",
       },
     },

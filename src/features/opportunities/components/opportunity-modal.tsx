@@ -33,7 +33,7 @@ function Heading({ opportunity }: { opportunity: FeedOpportunity }) {
       <span className="flex flex-wrap items-center gap-3">
         {opportunity.title}
         {tag && (
-          <Badge tone={tag.icon ? tag.tone : "primary"} icon={tag.icon} size="md">
+          <Badge tone="primary" size="md">
             {tag.label}
           </Badge>
         )}

@@ -36,7 +36,7 @@ export function OpportunityCard({
         </div>
         <div className="flex flex-wrap gap-2">
           {feedTags(opportunity).map((tag) => (
-            <Badge key={tag.label} tone={tag.tone} icon={tag.icon}>
+            <Badge key={tag.label} tone={tag.tone}>
               {tag.label}
             </Badge>
           ))}

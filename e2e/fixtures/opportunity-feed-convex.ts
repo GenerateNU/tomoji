@@ -1,5 +1,6 @@
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
+import { useState } from "react";
 
 /** Feed items shaped like `opportunities.discover`; no calls reach a Convex deployment. */
 const DAY = 86_400_000;
@@ -127,7 +128,28 @@ function params() {
   return new URLSearchParams(location.search);
 }
 
+// `?paged`: paginated feed; counts loads on `window.loadMoreCalls`.
+const PAGE = 6;
+const PAGED_FEED = Array.from({ length: 4 * PAGE }, (_, i) => ({
+  ...FEED[i % FEED.length],
+  _id: `paged${i}`,
+  title: `Paged brief ${i + 1}`,
+}));
+
 export function usePaginatedQuery(reference: FunctionReference<"query">, args: unknown) {
+  const [pages, setPages] = useState(1);
+  if (args !== "skip" && params().has("paged")) {
+    const results = PAGED_FEED.slice(0, pages * PAGE);
+    return {
+      results,
+      status: results.length < PAGED_FEED.length ? "CanLoadMore" : "Exhausted",
+      loadMore() {
+        const w = window as unknown as { loadMoreCalls?: number };
+        w.loadMoreCalls = (w.loadMoreCalls ?? 0) + 1;
+        setPages((n) => n + 1);
+      },
+    };
+  }
   if (args === "skip") return { results: [], status: "LoadingFirstPage", loadMore() {} };
   if (params().has("loading")) return { results: [], status: "LoadingFirstPage", loadMore() {} };
   if (params().has("empty")) return { results: [], status: "Exhausted", loadMore() {} };

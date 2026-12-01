@@ -66,6 +66,20 @@ test("shows a skeleton while loading and a message when nothing is open", async 
   await expect(page.getByText("There are no open opportunities right now.")).toBeVisible();
 });
 
+test("loads more opportunities as the creator scrolls, with no button", async ({ page }) => {
+  await openFeed(page, "?paged");
+  await expect(page.getByText("Paged brief 1", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Load more" })).toHaveCount(0);
+  await expect(page.getByText("Paged brief 24", { exact: true })).toHaveCount(0);
+
+  await expect(async () => {
+    await page.mouse.wheel(0, 4000);
+    await expect(page.getByText("Paged brief 24", { exact: true })).toBeVisible({ timeout: 1500 });
+  }).toPass();
+  await page.mouse.wheel(0, 4000);
+  expect(await page.evaluate(() => (window as { loadMoreCalls?: number }).loadMoreCalls)).toBe(3);
+});
+
 test("long titles leave their star visible in grid and list views", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openFeed(page);

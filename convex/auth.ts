@@ -32,10 +32,14 @@ export const authKit = new AuthKit<DataModel>(components.workOSAuthKit, {
   ],
 });
 
+/**
+ * What a membership webhook actually carries. There is deliberately no
+ * organization name: WorkOS does not send one, and claiming otherwise is how
+ * `applyMembership` came to read `undefined` and fail on every delivery.
+ */
 type WorkosMembership = {
   userId: string;
   organizationId: string;
-  organizationName: string;
   role: { slug: string };
   status: string;
 };
@@ -44,7 +48,6 @@ function membershipFrom(data: WorkosMembership) {
   return {
     workosUserId: data.userId,
     organizationId: data.organizationId,
-    organizationName: data.organizationName,
     role: toCompanyRole(data.role.slug),
     status: data.status,
   };

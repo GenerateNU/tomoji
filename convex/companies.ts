@@ -1,9 +1,24 @@
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
-import { v, type Infer } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
-import { companyAdminMutation, operatorMutation, operatorQuery } from "./lib/functions";
+import { ConvexError, v, type Infer } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalQuery } from "./_generated/server";
+import { apiError, type ApiErrorData } from "./lib/errors";
+import {
+  companyAdminMutation,
+  creatorAction,
+  operatorMutation,
+  operatorQuery,
+} from "./lib/functions";
+import { requireNonBlank } from "./lib/validation";
+import { addWorkosOrganizationMember, createWorkosOrganization } from "./lib/workos";
 import { createCompany, listCompanies, requireCompany, updateCompany } from "./models/companies";
+import { getCompanyUserByUserId } from "./models/companyUsers";
+import { getCreatorByUserId, hasCreatorActivity } from "./models/creators";
+import { requireUser } from "./models/users";
 import schema from "./schema";
+
+const MAX_COMPANY_NAME = 120;
 
 /** A company as returned to operators. `workosId` is internal and left out. */
 const companyView = schema.doc("companies").omit("workosId");
@@ -84,6 +99,82 @@ export const create = operatorMutation({
   returns: v.id("companies"),
   handler: async (ctx, args) => {
     return await createCompany(ctx, args);
+  },
+});
+
+/**
+ * Creates the caller's own company and makes them its first admin.
+ *
+ * This is the self-serve counterpart to `invites.inviteCompany`, and runs in
+ * the same order for the same reason: the WorkOS organization, then the
+ * `companies` row, then the membership. The
+ * `organization_membership.created` webhook that follows carries no
+ * organization name, so it can only attach the caller to a company that
+ * already exists — writing the row first is what makes that possible.
+ *
+ * The caller is a creator, because that is what a self-serve account starts
+ * as. Their creator row stays behind, unreachable, exactly as it does when an
+ * invited creator becomes a company user.
+ *
+ * Not safe to retry: a second call makes a second organization. When the
+ * membership is the part that failed, the error carries the `companyId` that
+ * was created so the caller can be added to it instead of starting over.
+ *
+ * @throws `invalid_state` if the name is blank or too long, or the caller
+ * already has creator activity that a company account would strand.
+ * @throws `conflict` if the caller already belongs to a company.
+ */
+export const createOwn = creatorAction({
+  args: { name: v.string() },
+  returns: v.object({ companyId: v.id("companies") }),
+  handler: async (ctx, args): Promise<{ companyId: Id<"companies"> }> => {
+    const name = requireNonBlank(args.name, "company_name", MAX_COMPANY_NAME);
+    await ctx.runQuery(internal.companies.assertCanCreateOwn, {});
+
+    const organizationId = await createWorkosOrganization(name);
+    const companyId: Id<"companies"> = await ctx.runMutation(internal.invites.registerCompany, {
+      workosId: organizationId,
+      name,
+    });
+    try {
+      await addWorkosOrganizationMember(organizationId, ctx.user.workosId, "admin");
+    } catch (error) {
+      throw withCompanyId(error, companyId);
+    }
+    return { companyId };
+  },
+});
+
+/** Re-throws a failure with the company that was already created. */
+function withCompanyId(error: unknown, companyId: Id<"companies">): unknown {
+  if (!(error instanceof ConvexError)) return error;
+  const data = error.data as ApiErrorData;
+  return apiError(data.code, { ...data, companyId, companyCreated: true });
+}
+
+/**
+ * Refuses a caller who cannot become a company: one who already belongs to
+ * one, and one whose creator work would be stranded by the conversion.
+ *
+ * `creatorAction` turns away an actual company user before this runs, so the
+ * membership check only catches a creator carrying a stale one. It is kept
+ * because the alternative is a WorkOS organization nobody can reach:
+ * `applyMembership` would refuse the membership afterwards, by which point
+ * the organization and company row already exist.
+ */
+export const assertCanCreateOwn = internalQuery({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const { user } = await requireUser(ctx);
+    const membership = await getCompanyUserByUserId(ctx, user._id);
+    if (membership !== null) throw apiError("conflict", { reason: "already_in_company" });
+
+    const creator = await getCreatorByUserId(ctx, user._id);
+    if (creator !== null && (await hasCreatorActivity(ctx, creator._id))) {
+      throw apiError("invalid_state", { reason: "creator_has_activity" });
+    }
+    return null;
   },
 });
 

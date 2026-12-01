@@ -288,7 +288,7 @@ export async function deactivateUser(ctx: MutationCtx, workosId: string): Promis
 export type MembershipEvent = {
   workosUserId: string;
   organizationId: string;
-  organizationName: string;
+  organizationName?: string;
   role: Infer<typeof companyRole>;
 };
 
@@ -345,6 +345,15 @@ export async function applyMembership(ctx: MutationCtx, event: MembershipEvent):
   }
 
   const existingCompany = await getCompanyByWorkosId(ctx, event.organizationId);
+  if (existingCompany === null && event.organizationName === undefined) {
+    console.warn("ignoring membership for an unknown organization", {
+      workosId: event.workosUserId,
+      userId: user._id,
+      organizationId: event.organizationId,
+    });
+    return;
+  }
+
   const membership = await getCompanyUserByUserId(ctx, user._id);
   if (membership !== null && membership.companyId !== existingCompany?._id) {
     throw apiError("conflict", { reason: "already_in_company" });
@@ -370,7 +379,7 @@ export async function applyMembership(ctx: MutationCtx, event: MembershipEvent):
     existingCompany?._id ??
     (await ctx.db.insert("companies", {
       workosId: event.organizationId,
-      name: event.organizationName,
+      name: event.organizationName!,
       isActive: true,
     }));
 

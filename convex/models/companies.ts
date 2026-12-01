@@ -85,6 +85,37 @@ export async function createCompany(
 /** Longest industry we store, so a stray paste cannot fill the field. */
 export const MAX_INDUSTRY_LENGTH = 80;
 
+/** Matches the counter the onboarding form shows. */
+export const MAX_DESCRIPTION_LENGTH = 200;
+
+/**
+ * Stamps the company as onboarded once the flow has collected what it asks
+ * for. Repeating the call keeps the first completion time.
+ *
+ * Only the description is required. The website, picture and banner are all
+ * skippable in the flow, so demanding them here would strand anyone who
+ * skipped one.
+ *
+ * @throws `invalid_state` with reason `onboarding_incomplete` and the missing
+ * field names.
+ */
+export async function completeCompanyOnboarding(
+  ctx: MutationCtx,
+  companyId: Id<"companies">,
+): Promise<Doc<"companies">> {
+  const company = await requireCompany(ctx, companyId);
+  if (company.onboardingCompletedAt !== undefined) return company;
+
+  const missing = company.description === undefined ? ["description"] : [];
+  if (missing.length > 0) {
+    throw apiError("invalid_state", { reason: "onboarding_incomplete", missing });
+  }
+
+  const onboardingCompletedAt = Date.now();
+  await ctx.db.patch("companies", companyId, { onboardingCompletedAt });
+  return { ...company, onboardingCompletedAt };
+}
+
 export type CompanyUpdate = {
   name?: string;
   website?: string | null;
@@ -118,7 +149,9 @@ export async function updateCompany(
   }
   if (fields.description !== undefined) {
     patch.description =
-      fields.description === null ? undefined : requireNonBlank(fields.description, "description");
+      fields.description === null
+        ? undefined
+        : requireNonBlank(fields.description, "description", MAX_DESCRIPTION_LENGTH);
   }
   if (fields.countryOfResidence !== undefined) {
     patch.countryOfResidence =

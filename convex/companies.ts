@@ -6,13 +6,20 @@ import { internalQuery } from "./_generated/server";
 import { apiError, type ApiErrorData } from "./lib/errors";
 import {
   companyAdminMutation,
+  companyQuery,
   creatorAction,
   operatorMutation,
   operatorQuery,
 } from "./lib/functions";
 import { requireNonBlank } from "./lib/validation";
 import { addWorkosOrganizationMember, createWorkosOrganization } from "./lib/workos";
-import { createCompany, listCompanies, requireCompany, updateCompany } from "./models/companies";
+import {
+  completeCompanyOnboarding,
+  createCompany,
+  listCompanies,
+  requireCompany,
+  updateCompany,
+} from "./models/companies";
 import { getCompanyUserByUserId } from "./models/companyUsers";
 import { getCreatorByUserId, hasCreatorActivity } from "./models/creators";
 import { requireUser } from "./models/users";
@@ -39,6 +46,7 @@ function toCompanyView(company: Doc<"companies">): Infer<typeof companyView> {
     description,
     countryOfResidence,
     industry,
+    onboardingCompletedAt,
   } = company;
   return {
     _id,
@@ -51,8 +59,33 @@ function toCompanyView(company: Doc<"companies">): Infer<typeof companyView> {
     description,
     countryOfResidence,
     industry,
+    onboardingCompletedAt,
   };
 }
+
+/** The signed-in company user's own company. */
+export const me = companyQuery({
+  args: {},
+  returns: companyView,
+  handler: async (ctx) => {
+    return toCompanyView(await requireCompany(ctx, ctx.membership.companyId));
+  },
+});
+
+/**
+ * Marks the caller's company as onboarded. Admin-only, because the founder
+ * who runs the flow is its admin and a member should not finish it for them.
+ *
+ * @throws `invalid_state` with reason `onboarding_incomplete` and the missing
+ * field names.
+ */
+export const completeOnboarding = companyAdminMutation({
+  args: {},
+  returns: companyView,
+  handler: async (ctx) => {
+    return toCompanyView(await completeCompanyOnboarding(ctx, ctx.membership.companyId));
+  },
+});
 
 /**
  * Gets a company by id. Operator-only for now: companies must never see other

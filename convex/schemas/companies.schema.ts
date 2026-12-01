@@ -11,6 +11,7 @@ export const companiesTable = defineTable({
   description: v.optional(v.string()),
   countryOfResidence: v.optional(v.string()),
   industry: v.optional(v.string()),
+  onboardingCompletedAt: v.optional(v.number()),
 })
   .index("by_workosId", ["workosId"])
   .index("by_isActive", ["isActive"]);

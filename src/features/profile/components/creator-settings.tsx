@@ -8,7 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useStripeOnboarding } from "@/features/stripe/hooks/use-stripe-onboarding";
 import { GeneralSettingsSection } from "./general-settings-section";
 import { PaymentSettingsCard, type PaymentConnection } from "./payment-settings-card";
-import { SettingsSkeleton } from "./settings-skeleton";
+import { PaymentSettingsSkeleton, SettingsSkeleton } from "./settings-skeleton";
 
 export function CreatorSettings() {
   const profile = useQuery(api.creators.me, {});
@@ -20,7 +20,9 @@ export function CreatorSettings() {
         <TabsTrigger value="payment">Payment</TabsTrigger>
         <TabsTrigger value="general">General</TabsTrigger>
       </TabsList>
-      <TabsContent value="payment">
+      {/* Kept mounted like General: remounting reloads the Stripe status, which
+          briefly showed the "Connect" card to creators who are already connected. */}
+      <TabsContent value="payment" keepMounted>
         <StripeConnection />
       </TabsContent>
       <TabsContent value="general" keepMounted>
@@ -49,6 +51,7 @@ function StripeConnection() {
       ),
   };
 
+  if (status === undefined && !pending) return <PaymentSettingsSkeleton />;
   const connection = pending ? { status: "connecting" as const } : toConnection(status, action);
 
   return <PaymentSettingsCard connection={connection} />;

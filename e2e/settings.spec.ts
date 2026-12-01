@@ -71,6 +71,24 @@ test("Payment is the default tab and connects Stripe from Settings", async ({ pa
   await page.waitForURL("http://settings.test/stripe-onboarding?returnPath=/settings");
 });
 
+test("returning to Payment keeps the Stripe status instead of reloading it", async ({ page }) => {
+  await openSettings(page, "?stripeStatus=ready");
+  await expect(page.getByText("Stripe connected", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "General", exact: true }).click();
+  await page.getByRole("tab", { name: "Payment", exact: true }).click();
+
+  // Checked once, right away: the glitch was a brief "Connect" card while the status reloaded.
+  expect(await page.getByText("Stripe connected", { exact: true }).isVisible()).toBe(true);
+  expect(await page.getByText("Connect your Stripe account", { exact: true }).count()).toBe(0);
+});
+
+test("a loading Stripe status shows a placeholder, not the Connect card", async ({ page }) => {
+  await openSettings(page, "?stripeStatus=loading");
+  await expect(page.getByText("Loading payment settings…", { exact: true })).toBeAttached();
+  await expect(page.getByText("Connect your Stripe account", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Connect/i })).toHaveCount(0);
+});
+
 test("Payment shows each Stripe account state", async ({ page }) => {
   await openSettings(page, "?stripeStatus=ready");
   await expect(page.getByText("Stripe connected", { exact: true })).toBeVisible();

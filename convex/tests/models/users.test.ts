@@ -449,6 +449,61 @@ describe("applyMembership", () => {
     expect(memberships).toHaveLength(1);
   });
 
+  test("ignores an unknown organization when the event has no name", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "nameless" });
+
+    await t.run(
+      async (ctx) =>
+        await applyMembership(ctx, {
+          workosUserId: "nameless",
+          organizationId: "org_unknown",
+          role: "admin",
+        }),
+    );
+
+    const after = await t.run(async (ctx) => ({
+      user: await getUserByWorkosId(ctx, "nameless"),
+      companies: await ctx.db.query("companies").collect(),
+      memberships: await ctx.db.query("companyUsers").collect(),
+    }));
+    // Left a creator rather than half-converted, and nothing was written.
+    expect(after.user?.role).toBe("creator");
+    expect(after.companies).toHaveLength(0);
+    expect(after.memberships).toHaveLength(0);
+  });
+
+  test("joins a company that already exists even when the event has no name", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "joiner" });
+    await t.run(
+      async (ctx) =>
+        await ctx.db.insert("companies", {
+          workosId: "org_premade",
+          name: "Premade Co",
+          isActive: true,
+        }),
+    );
+
+    await t.run(
+      async (ctx) =>
+        await applyMembership(ctx, {
+          workosUserId: "joiner",
+          organizationId: "org_premade",
+          role: "admin",
+        }),
+    );
+
+    const after = await t.run(async (ctx) => ({
+      user: await getUserByWorkosId(ctx, "joiner"),
+      companies: await ctx.db.query("companies").collect(),
+      memberships: await ctx.db.query("companyUsers").collect(),
+    }));
+    expect(after.user?.role).toBe("company");
+    expect(after.companies).toHaveLength(1);
+    expect(after.memberships).toHaveLength(1);
+  });
+
   test("two members share one company row", async () => {
     const t = convexTest(schema, modules);
     await seedUser(t, { subject: "u7", org: { id: "org_acme" } });

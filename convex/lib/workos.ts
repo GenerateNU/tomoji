@@ -1,8 +1,10 @@
 "use node";
 
 import { WorkOS } from "@workos-inc/node";
+import type { Infer } from "convex/values";
 import { env } from "../_generated/server";
 import { apiError } from "./errors";
+import type { companyRole } from "../schemas/companyUsers.schema";
 
 /**
  * How long an invitation stays valid. Not configurable per call: nobody
@@ -72,6 +74,23 @@ export async function createWorkosOrganization(name: string): Promise<string> {
     return organization.id;
   } catch {
     throw apiError("upstream_failure", { reason: "workos_organization_failed" });
+  }
+}
+
+export async function addWorkosOrganizationMember(
+  organizationId: string,
+  workosUserId: string,
+  roleSlug: Infer<typeof companyRole>,
+): Promise<void> {
+  const client = workosClient();
+  try {
+    await client.userManagement.createOrganizationMembership({
+      organizationId,
+      userId: workosUserId,
+      roleSlug,
+    });
+  } catch {
+    throw apiError("upstream_failure", { reason: "workos_membership_failed" });
   }
 }
 

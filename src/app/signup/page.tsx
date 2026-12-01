@@ -11,13 +11,8 @@ export const metadata: Metadata = { title: "Sign up · Tomoji" };
 export default async function SignUpPage(props: PageProps<"/signup">) {
   const { next, role } = await props.searchParams;
   const safe = safeNext(next);
-  if (!isAccountType(role)) {
-    return (
-      <AuthLayout title="Welcome to Tomoji!" description="Choose how you'll use Ohani.">
-        <RolePicker next={safe} />
-      </AuthLayout>
-    );
-  }
+  // The picker is its own full page, not the split sign-in frame.
+  if (!isAccountType(role)) return <RolePicker next={safe} />;
 
   return (
     <AuthLayout

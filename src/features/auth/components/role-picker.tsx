@@ -1,6 +1,5 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Logo } from "@/components/logo";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { withNext } from "../lib/access";
@@ -20,48 +19,40 @@ function signUpHref(role: AccountType, next: string): string {
 /** The first signup screen: which kind of account this will be. */
 export function RolePicker({ next = "/" }: { next?: string }) {
   return (
-    <main className="flex min-h-dvh flex-col items-center justify-center bg-gray-0 px-6 py-12">
-      <div className="flex w-full max-w-md flex-col gap-6">
-        <Logo size={20} />
-        <div className="flex flex-col gap-2">
-          <h1 className="text-heading-lg font-medium text-gray-950">How will you use Ohani?</h1>
-          <p className="text-body font-normal text-gray-500">Choose the path that fits you.</p>
-        </div>
-
-        <div className="flex flex-col gap-4">
-          {CHOICES.map((choice) => (
-            <Link
-              key={choice.value}
-              href={signUpHref(choice.value, next)}
-              className={cn(
-                "group flex flex-col items-center gap-5 rounded-lg bg-gray-0 px-6 py-6 shadow-card transition-shadow hover:shadow-raised",
-                focusRing,
-              )}
-            >
-              <Image
-                src={choice.image}
-                alt=""
-                width={220}
-                height={160}
-                className="h-36 w-auto object-contain"
-              />
-              <span className="w-full rounded-sm bg-blue-subtle py-3 text-center text-body font-medium text-primary">
-                {choice.label}
-              </span>
-            </Link>
-          ))}
-        </div>
-
-        <p className="text-center text-body-sm text-gray-500">
-          Already have an account?{" "}
+    <>
+      <div className="flex flex-col gap-4">
+        {CHOICES.map((choice) => (
           <Link
-            href={withNext("/login", next)}
-            className={cn("rounded-xs text-primary underline underline-offset-4", focusRing)}
+            key={choice.value}
+            href={signUpHref(choice.value, next)}
+            className={cn(
+              "group flex flex-col items-center gap-4 rounded-lg bg-gray-0 px-5 py-5 shadow-card transition-shadow hover:shadow-raised",
+              focusRing,
+            )}
           >
-            Log in
+            <Image
+              src={choice.image}
+              alt=""
+              width={220}
+              height={140}
+              className="h-28 w-auto object-contain"
+            />
+            <span className="w-full rounded-sm bg-blue-subtle py-2.5 text-center text-body font-medium text-primary">
+              {choice.label}
+            </span>
           </Link>
-        </p>
+        ))}
       </div>
-    </main>
+
+      <p className="text-center text-body-sm text-gray-500">
+        Already have an account?{" "}
+        <Link
+          href={withNext("/login", next)}
+          className={cn("rounded-xs text-primary underline underline-offset-4", focusRing)}
+        >
+          Log in
+        </Link>
+      </p>
+    </>
   );
 }

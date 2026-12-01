@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Logo } from "@/components/logo";
 import { AuthLayout } from "@/features/auth/components/auth-layout";
 import { RolePicker } from "@/features/auth/components/role-picker";
 import { SignUpForm } from "@/features/auth/components/sign-up-form";
@@ -11,8 +12,17 @@ export const metadata: Metadata = { title: "Sign up · Tomoji" };
 export default async function SignUpPage(props: PageProps<"/signup">) {
   const { next, role } = await props.searchParams;
   const safe = safeNext(next);
-  // The picker is its own full page, not the split sign-in frame.
-  if (!isAccountType(role)) return <RolePicker next={safe} />;
+  if (!isAccountType(role)) {
+    return (
+      <AuthLayout
+        brand={<Logo size={20} />}
+        title="How will you use Ohani?"
+        description="Choose the path that fits you."
+      >
+        <RolePicker next={safe} />
+      </AuthLayout>
+    );
+  }
 
   return (
     <AuthLayout

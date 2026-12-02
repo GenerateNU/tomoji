@@ -71,13 +71,32 @@ test("a reset link without its token explains what to do", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Request a new link" })).toBeVisible();
 });
 
+test("a creator can start Google sign-up straight away", async ({ page }) => {
+  await page.goto("/signup?role=creator");
+  await expect(page.getByRole("link", { name: "Continue with Google" })).toHaveAttribute(
+    "href",
+    "/auth/google",
+  );
+});
+
+test("a company names itself before anything else is asked for", async ({ page }) => {
+  await page.goto("/signup?role=company");
+  await expect(page.getByRole("heading", { name: "let's get to know your brand" })).toBeVisible();
+  await expect(page.getByLabel("Email")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Continue with Google" })).toHaveCount(0);
+});
+
+test("the details screen cannot be reached without a held company name", async ({ page }) => {
+  await page.goto("/signup?role=company&step=details");
+  await expect(page.getByRole("heading", { name: "let's get to know your brand" })).toBeVisible();
+});
+
 test("verify email without a pending sign-in sends the user back to log in", async ({ page }) => {
   await page.goto("/verify-email");
   await expect(page.getByText("This sign-in has expired.")).toBeVisible();
 });
 
-// Google sign-in is hidden for now; re-enable with the buttons in the auth forms.
-test.skip("a failed Google sign-in is explained on the log-in page", async ({ page }) => {
+test("a failed Google sign-in is explained on the log-in page", async ({ page }) => {
   await page.goto("/login?error=google");
   // Filtered because Next.js's route announcer is also role="alert".
   await expect(

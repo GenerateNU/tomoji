@@ -18,21 +18,18 @@ const base = {
 };
 
 describe("signUpRules", () => {
-  test("accepts a creator with no company name", () => {
+  test("accepts a creator signup", () => {
     expect(parseForm(form(base), signUpRules).ok).toBe(true);
   });
 
-  test("keeps the company name for a company", () => {
+  // A company names itself a screen earlier, and that name is held in a
+  // cookie rather than resubmitted here.
+  test("ignores a company name submitted alongside the details", () => {
     const parsed = parseForm(
       form({ ...base, accountType: "company", companyName: "Acme Robotics" }),
       signUpRules,
     );
-    expect(parsed.ok && parsed.data.companyName).toBe("Acme Robotics");
-  });
-
-  // parseForm checks every field in the rules, so the action owns this one.
-  test("lets a blank company name through", () => {
-    expect(parseForm(form({ ...base, accountType: "company" }), signUpRules).ok).toBe(true);
+    expect(parsed.ok && "companyName" in parsed.data).toBe(false);
   });
 
   test("requires an account type", () => {

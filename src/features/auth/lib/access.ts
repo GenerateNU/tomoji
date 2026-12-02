@@ -14,6 +14,9 @@ const PUBLIC_PREFIXES = ["/auth/"];
 
 const MAX_NEXT_LENGTH = 2048;
 
+/** Where a company signup lands to create the company it named. */
+export const PREPARING_COMPANY = "/onboarding/company/preparing";
+
 function isAuthPage(pathname: string): boolean {
   return (
     AUTH_PAGES.includes(pathname) ||

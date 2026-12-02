@@ -5,7 +5,7 @@ import { getWorkOS, saveSession, signOut } from "@workos-inc/authkit-nextjs";
 import { NotFoundException, type AuthenticationResponse } from "@workos-inc/node";
 import { ConvexHttpClient } from "convex/browser";
 import { redirect } from "next/navigation";
-import { safeNext } from "@/features/auth/lib/access";
+import { PREPARING_COMPANY, safeNext } from "@/features/auth/lib/access";
 import {
   classifyAuthError,
   EMAIL_TAKEN,
@@ -13,7 +13,11 @@ import {
   type AuthFlow,
 } from "@/features/auth/lib/auth-errors";
 import { echoable, parseForm, type FormState } from "@/features/auth/lib/form";
-import { clearPendingCompany, savePendingCompany } from "@/features/auth/lib/pending-company";
+import {
+  clearPendingCompany,
+  readPendingCompany,
+  savePendingCompany,
+} from "@/features/auth/lib/pending-company";
 import {
   clearPendingAuth,
   readPendingAuth,
@@ -21,6 +25,7 @@ import {
 } from "@/features/auth/lib/pending-auth";
 import {
   COMPANY_NAME_TAKEN,
+  companyNameRules,
   forgotPasswordRules,
   logInRules,
   resetPasswordRules,
@@ -28,6 +33,7 @@ import {
   MAX_COMPANY_NAME,
   signUpRules,
   verifyEmailRules,
+  type CompanyNameField,
   type ForgotPasswordField,
   type LogInField,
   type ResetPasswordField,
@@ -38,9 +44,6 @@ import {
 // Where everyone lands after signing in. Pages pick the creator or company
 // view from the user's role.
 const HOME = "/";
-
-/** Where a company signup lands, to create the company it asked for. */
-const PREPARING_COMPANY = "/onboarding/company/preparing";
 
 const userManagement = () => getWorkOS().userManagement;
 const convex = () => new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
@@ -58,29 +61,61 @@ export async function companyCreatedAction(): Promise<void> {
   await clearPendingCompany();
 }
 
+/** The company signup screen that collects everything else. */
+function detailsPath(next: string): string {
+  const params = new URLSearchParams({ role: "company", step: "details" });
+  if (next !== "/") params.set("next", next);
+  return `/signup?${params.toString()}`;
+}
+
+/**
+ * Takes the company's name and holds it, so every later step can assume it is
+ * there. Google says nothing about which company an account is for, and email
+ * verification can happen in between, so the name cannot live in the details
+ * form alongside the fields it has to outlive.
+ */
+export async function companyNameAction(
+  _previous: FormState<CompanyNameField>,
+  formData: FormData,
+): Promise<FormState<CompanyNameField>> {
+  const parsed = parseForm(formData, companyNameRules);
+  if (!parsed.ok) return parsed.state;
+  const { companyName } = parsed.data;
+
+  const problem =
+    companyName.length > MAX_COMPANY_NAME
+      ? `Keep this under ${MAX_COMPANY_NAME} characters`
+      : (await companyNameTaken(companyName))
+        ? COMPANY_NAME_TAKEN
+        : null;
+  if (problem !== null) {
+    return {
+      values: echoable(parsed.data),
+      fieldErrors: { companyName: problem },
+      formError: null,
+    };
+  }
+
+  await savePendingCompany(companyName);
+  redirect(detailsPath(safeNext(formData.get("next"))));
+}
+
 export async function signUpAction(
   _previous: FormState<SignUpField>,
   formData: FormData,
 ): Promise<FormState<SignUpField>> {
   const parsed = parseForm(formData, signUpRules);
   if (!parsed.ok) return parsed.state;
-  const { firstName, lastName, email, password, companyName } = parsed.data;
+  const { firstName, lastName, email, password } = parsed.data;
   const accountType = isAccountType(parsed.data.accountType) ? parsed.data.accountType : "creator";
+  // The name was taken and held a screen ago. Gone means the hold expired;
+  // claimed since means someone else got there first. Either way this belongs
+  // back on the naming screen, before an account exists to strand.
   if (accountType === "company") {
-    const problem =
-      companyName === ""
-        ? "Company name required"
-        : companyName.length > MAX_COMPANY_NAME
-          ? `Keep this under ${MAX_COMPANY_NAME} characters`
-          : (await companyNameTaken(companyName))
-            ? COMPANY_NAME_TAKEN
-            : null;
-    if (problem !== null) {
-      return {
-        values: echoable(parsed.data),
-        fieldErrors: { companyName: problem },
-        formError: null,
-      };
+    const held = await readPendingCompany();
+    if (held === null || (await companyNameTaken(held))) {
+      await clearPendingCompany();
+      redirect("/signup?role=company&error=company_name");
     }
   }
 
@@ -99,9 +134,6 @@ export async function signUpAction(
     return failureState("sign_up", error, parsed.data);
   }
 
-  // Held until the account exists: creating the company needs a signed-in
-  // caller, and verifying an email can happen in between.
-  if (accountType === "company") await savePendingCompany(companyName);
   const next = accountType === "company" ? PREPARING_COMPANY : safeNext(formData.get("next"));
 
   return signIn("sign_up", parsed.data, email, next, () =>

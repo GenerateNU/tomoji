@@ -1,10 +1,18 @@
 "use client";
 
+import { useState, type SubmitEvent } from "react";
 import { signUpAction } from "@/app/auth/actions";
 import { useAuthForm } from "../hooks/use-auth-form";
+import { useCompanyName } from "../hooks/use-company-name";
 import { emptyFormState } from "../lib/form";
 import { withNext } from "../lib/access";
-import { MAX_COMPANY_NAME, signUpRules, type AccountType, type SignUpField } from "../lib/rules";
+import {
+  COMPANY_NAME_TAKEN,
+  MAX_COMPANY_NAME,
+  signUpRules,
+  type AccountType,
+  type SignUpField,
+} from "../lib/rules";
 // import { OrDivider } from "./or-divider";
 import { FormAlert } from "./form-alert";
 import { FormField } from "./form-field";
@@ -23,23 +31,46 @@ export function SignUpForm({
   accountType: AccountType;
 }) {
   const { state, field, formProps, busy } = useAuthForm(signUpAction, initialState, signUpRules);
+  const isCompany = accountType === "company";
+  const companyField = field("companyName");
+
+  const [companyName, setCompanyName] = useState(state.values.companyName ?? "");
+  const nameStatus = useCompanyName(isCompany ? companyName : "");
+  const taken = nameStatus === "taken";
+  // A name still being checked is let through; the action asks again.
+  const companyNameError = companyField.error ?? (taken ? COMPANY_NAME_TAKEN : undefined);
+
+  function onSubmit(event: SubmitEvent<HTMLFormElement>) {
+    if (taken) {
+      event.preventDefault();
+      const input = event.currentTarget.elements.namedItem("companyName");
+      if (input instanceof HTMLElement) input.focus();
+      return;
+    }
+    formProps.onSubmit(event);
+  }
 
   return (
     <>
       {/*<GoogleButton next={next} />*/}
       {/*<OrDivider />*/}
-      <form {...formProps} className="grid gap-4">
+      <form {...formProps} onSubmit={onSubmit} className="grid gap-4">
         <input type="hidden" name="next" value={next} />
         <input type="hidden" name="accountType" value={accountType} />
         <FormAlert message={state.formError} />
-        {accountType === "company" && (
+        {isCompany && (
           <FormField
             required
             label="Company name"
             autoComplete="organization"
             maxLength={MAX_COMPANY_NAME}
             hint="You'll be its first admin and can invite teammates later."
-            {...field("companyName")}
+            {...companyField}
+            error={companyNameError}
+            onChange={(event) => {
+              companyField.onChange(event);
+              setCompanyName(event.currentTarget.value);
+            }}
           />
         )}
         <div className="grid gap-4 sm:grid-cols-2">
@@ -59,7 +90,9 @@ export function SignUpForm({
           autoComplete="new-password"
           {...field("password")}
         />
-        <SubmitButton busy={busy}>Get started</SubmitButton>
+        <SubmitButton busy={busy} blocked={taken}>
+          Get started
+        </SubmitButton>
       </form>
       <p className="text-center text-sm text-muted-foreground">
         Already have an account? <TextLink href={withNext("/login", next)}>Log in</TextLink>

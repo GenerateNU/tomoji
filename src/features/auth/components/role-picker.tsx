@@ -4,6 +4,7 @@ import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { withNext } from "../lib/access";
 import type { AccountType } from "../lib/rules";
+import { TextLink } from "./text-link";
 
 const CHOICES: { value: AccountType; label: string; image: string }[] = [
   { value: "creator", label: "I'm a creator", image: "/onboarding/role-creator.png" },
@@ -46,12 +47,9 @@ export function RolePicker({ next = "/" }: { next?: string }) {
 
       <p className="text-center text-body-sm text-gray-500">
         Already have an account?{" "}
-        <Link
-          href={withNext("/login", next)}
-          className={cn("rounded-xs text-primary underline underline-offset-4", focusRing)}
-        >
+        <TextLink href={withNext("/login", next)} className={cn("rounded-xs", focusRing)}>
           Log in
-        </Link>
+        </TextLink>
       </p>
     </>
   );

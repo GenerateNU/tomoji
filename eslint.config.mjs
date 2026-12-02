@@ -15,6 +15,22 @@ const eslintConfig = defineConfig([
     // Convex codegen — regenerated on every `convex dev`, not ours to lint.
     "convex/_generated/**",
   ]),
+  {
+    rules: {
+      // A leading underscore is how this codebase says a binding is deliberately
+      // unused, which `const { omitted: _omitted, ...rest }` needs to drop a key.
+      "@typescript-eslint/no-unused-vars": [
+        "warn",
+        {
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+          caughtErrorsIgnorePattern: "^_",
+          destructuredArrayIgnorePattern: "^_",
+          ignoreRestSiblings: true,
+        },
+      ],
+    },
+  },
 ]);
 
 export default eslintConfig;

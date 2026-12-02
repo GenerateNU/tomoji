@@ -214,29 +214,6 @@ export async function listCreators(
 }
 
 /**
- * Whether a company already works with this creator. A private profile stays
- * reachable for them, because hiding someone a company is mid-campaign with
- * would break the review and assignment screens.
- */
-async function hasCompanyRelationship(
-  ctx: QueryCtx | MutationCtx,
-  creatorId: Id<"creators">,
-  companyId: Id<"companies">,
-): Promise<boolean> {
-  for await (const application of ctx.db
-    .query("applications")
-    .withIndex("by_creatorId_and_status", (q) => q.eq("creatorId", creatorId))) {
-    if (application.companyId === companyId) return true;
-  }
-  for await (const assignment of ctx.db
-    .query("assignments")
-    .withIndex("by_creatorId_and_status", (q) => q.eq("creatorId", creatorId))) {
-    if (assignment.companyId === companyId) return true;
-  }
-  return false;
-}
-
-/**
  * Trims and checks the free-form links on a profile.
  *
  * @throws `invalid_state` with `too_many_links` above the cap, or
@@ -361,11 +338,15 @@ export async function updateCreatorProfile(
   );
 }
 
-/** Returns a visible creator profile by creator ID or throws when it is unavailable. */
+/**
+ * Returns an active creator's profile by id, or throws when there is none.
+ *
+ * Every active creator is visible to every company. There is no private
+ * profile to gate on: the flag that would have driven one does not exist.
+ */
 export async function requireCreatorProfileById(
   ctx: QueryCtx | MutationCtx,
   creatorId: Id<"creators">,
-  viewingCompanyId?: Id<"companies">,
 ): Promise<CreatorProfile> {
   const creator = await ctx.db.get("creators", creatorId);
   if (creator === null) {

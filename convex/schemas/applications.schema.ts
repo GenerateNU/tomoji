@@ -9,7 +9,6 @@ export const applicationStatus = v.union(
   v.literal("rejected"),
   v.literal("offerExpired"),
   v.literal("opportunityFull"),
-  v.literal("opportunityClosed"),
 );
 
 export const applicationsTable = defineTable({
@@ -22,7 +21,6 @@ export const applicationsTable = defineTable({
   offerExpiresAt: v.optional(v.number()), // Unix milliseconds.
   offerAcceptedAt: v.optional(v.number()), // Unix milliseconds.
 })
-  .index("by_companyId_and_status", ["companyId", "status"])
   .index("by_opportunityId_and_creatorId", ["opportunityId", "creatorId"])
   .index("by_opportunityId_and_status", ["opportunityId", "status"])
   .index("by_creatorId_and_status", ["creatorId", "status"])

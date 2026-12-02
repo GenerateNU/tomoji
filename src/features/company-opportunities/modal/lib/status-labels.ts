@@ -12,7 +12,6 @@ const APPLICATION: Record<Doc<"applications">["status"], StatusTag> = {
   rejected: { label: "Rejected", tone: "neutral" },
   offerExpired: { label: "Offer expired", tone: "neutral" },
   opportunityFull: { label: "Opportunity full", tone: "neutral" },
-  opportunityClosed: { label: "Opportunity closed", tone: "neutral" },
 };
 
 const ASSIGNMENT: Record<Doc<"assignments">["status"], StatusTag> = {

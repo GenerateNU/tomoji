@@ -2697,23 +2697,6 @@ describe("notifications", () => {
     expect(await memberNotifications(t, owner.membership)).toEqual([]);
   });
 
-  test("closing ends the applications still waiting on it, leaving accepted ones alone", async () => {
-    const t = convexTest(schema, modules);
-    const owner = await seedOpportunity(t, { subject: "close_sweep" });
-    const { pending, offered, accepted } = await seedApplicants(t, owner.opportunityId);
-
-    await t.run(async (ctx) => await closeOpportunity(ctx, owner.membership, owner.opportunityId));
-    await t.finishAllScheduledFunctions(() => {});
-
-    const statusOf = async (application: Doc<"applications">) =>
-      (await t.run((ctx) => ctx.db.get("applications", application._id)))?.status;
-
-    // Not "rejected": nobody judged these creators, the opportunity ended.
-    expect(await statusOf(pending)).toBe("opportunityClosed");
-    expect(await statusOf(offered)).toBe("opportunityClosed");
-    expect(await statusOf(accepted)).toBe("accepted");
-  });
-
   test("notifies more waiting applicants than one batch holds, across scheduled continuations", async () => {
     const t = convexTest(schema, modules);
     const owner = await seedOpportunity(t, { subject: "close_batches" });

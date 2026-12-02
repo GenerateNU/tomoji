@@ -111,13 +111,7 @@ export const companyNavItems = [
     activeIcon: RiFolderFill,
     href: "/campaigns",
   },
-  {
-    id: "applications",
-    label: "Applications",
-    icon: RiInboxLine,
-    activeIcon: RiInboxFill,
-    href: "/applications",
-  },
+  { id: "applications", label: "Applications", icon: RiInboxLine, activeIcon: RiInboxFill },
   {
     id: "submissions",
     label: "Submissions",

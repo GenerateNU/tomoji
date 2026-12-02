@@ -14,7 +14,7 @@ import { findOrgId } from "./lib/identity";
 import {
   closeOpportunity,
   closeExpiredOpportunities,
-  closeWaitingApplicationsBatch,
+  notifyWaitingApplicantsBatch,
   createOpportunity,
   discoverOpportunities,
   getOpportunity,
@@ -82,11 +82,16 @@ export const closeExpired = internalMutation({
  * the deadline, because an opportunity's applications are unbounded.
  */
 export const notifyClosed = internalMutation({
-  args: { opportunityId: v.id("opportunities") },
+  args: { opportunityId: v.id("opportunities"), cursor: v.union(v.string(), v.null()) },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const hasMore = await closeWaitingApplicationsBatch(ctx, args.opportunityId);
-    if (hasMore) await ctx.scheduler.runAfter(0, internal.opportunities.notifyClosed, args);
+    const cursor = await notifyWaitingApplicantsBatch(ctx, args.opportunityId, args.cursor);
+    if (cursor !== null) {
+      await ctx.scheduler.runAfter(0, internal.opportunities.notifyClosed, {
+        opportunityId: args.opportunityId,
+        cursor,
+      });
+    }
     return null;
   },
 });

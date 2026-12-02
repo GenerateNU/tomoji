@@ -8,7 +8,7 @@ import { useAction } from "convex/react";
 import { RiTwitterXLine } from "@remixicon/react";
 import { Button } from "@/components/ui/button";
 import { iconProps } from "@/lib/icons";
-import { nextPath } from "../lib/steps";
+import { ONBOARDING_LABELS, nextPath, stepIndex } from "../lib/steps";
 import { OnboardingShell, StepHeading } from "./onboarding-shell";
 
 /**
@@ -36,7 +36,8 @@ export function ConnectXStep({ alreadyConnected }: { alreadyConnected: boolean }
 
   return (
     <OnboardingShell
-      slug="connect-x"
+      steps={ONBOARDING_LABELS}
+      current={stepIndex("connect-x")}
       asideClassName="bg-blue-primary p-0"
       aside={
         <div className="relative size-full">

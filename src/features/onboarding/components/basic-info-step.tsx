@@ -9,7 +9,7 @@ import { MultiSelectField } from "@/components/multi-select-field";
 import { SelectField } from "@/components/select-field";
 import { TextField } from "@/components/text-field";
 import { useOnboardingDraft } from "../hooks/use-onboarding-draft";
-import { nextPath } from "../lib/steps";
+import { ONBOARDING_LABELS, nextPath, previousPath, stepIndex } from "../lib/steps";
 import { birthdateError, parseBirthdate, selectionError, requiredError } from "../lib/validation";
 import { OnboardingPicture } from "./onboarding-picture";
 import { OnboardingShell, StepHeading } from "./onboarding-shell";
@@ -70,7 +70,8 @@ export function BasicInfoStep({
 
   return (
     <OnboardingShell
-      slug="basic-info"
+      steps={ONBOARDING_LABELS}
+      current={stepIndex("basic-info")}
       asideClassName="bg-blue-subtle/40"
       aside={
         <ProfilePreview
@@ -133,7 +134,7 @@ export function BasicInfoStep({
           />
         </div>
 
-        <StepActions slug="basic-info" pending={pending} />
+        <StepActions back={previousPath("basic-info")} pending={pending} />
       </form>
     </OnboardingShell>
   );

@@ -2,21 +2,23 @@
 
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
-import { previousPath, type OnboardingSlug } from "../lib/steps";
 
 /** The Back and Continue pair every step after the first one ends with. */
 export function StepActions({
-  slug,
+  back,
   pending,
+  label = "Continue",
   pendingLabel = "Saving…",
 }: {
-  slug: OnboardingSlug;
+  /** Where Back goes, or null on the first step, which hides it. */
+  back: string | null;
   pending: boolean;
-  /** Replaces "Continue" while the step saves. */
+  /** Replaces "Continue" when the step is the last one. */
+  label?: string;
+  /** Replaces the label while the step saves. */
   pendingLabel?: string;
 }) {
   const router = useRouter();
-  const back = previousPath(slug);
   return (
     <div className="flex flex-wrap gap-3">
       {back !== null && (
@@ -31,7 +33,7 @@ export function StepActions({
         </Button>
       )}
       <Button type="submit" className="min-w-30" disabled={pending} aria-busy={pending}>
-        {pending ? pendingLabel : "Continue"}
+        {pending ? pendingLabel : label}
       </Button>
     </div>
   );

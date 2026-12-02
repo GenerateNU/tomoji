@@ -10,6 +10,7 @@ import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
 import { iconProps } from "@/lib/icons";
 import { useOnboardingDraft } from "../hooks/use-onboarding-draft";
+import { ONBOARDING_LABELS, previousPath, stepIndex } from "../lib/steps";
 import { linkError, normalizeLink } from "../lib/validation";
 import { OnboardingShell, StepHeading } from "./onboarding-shell";
 import { ProfilePreview } from "./profile-preview";
@@ -95,7 +96,8 @@ export function PortfolioStep({
 
   return (
     <OnboardingShell
-      slug="portfolio"
+      steps={ONBOARDING_LABELS}
+      current={stepIndex("portfolio")}
       asideClassName="bg-blue-subtle/40"
       aside={
         <ProfilePreview
@@ -178,7 +180,11 @@ export function PortfolioStep({
           )}
         </div>
 
-        <StepActions slug="portfolio" pending={pending} pendingLabel="Saving your profile…" />
+        <StepActions
+          back={previousPath("portfolio")}
+          pending={pending}
+          pendingLabel="Saving your profile…"
+        />
       </form>
     </OnboardingShell>
   );

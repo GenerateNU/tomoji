@@ -267,3 +267,49 @@ test("arrows update when the row changes width without a window resize", async (
   await page.mouse.move(900, 600);
   await expect(next).toBeDisabled();
 });
+
+// One pop-up serves the whole row, so a request still running for one opportunity
+// must not change the screen of the next one opened.
+test("a claim that finishes after another opportunity opens leaves that pop-up alone", async ({
+  page,
+}) => {
+  await openHome(page);
+  await page.getByRole("button", { name: "Claim spot: Bard AI", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Claim spot", exact: true }).click();
+  await page.evaluate(() => window.shellFixture.delayNext("assignments:acceptTerms"));
+  await page.getByRole("button", { name: "Accept terms & conditions", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Apply: Copilot Workspace", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", { name: "Apply", exact: true })).toBeEnabled();
+  await page.evaluate(() => window.shellFixture.release("assignments:acceptTerms"));
+
+  await expect(page.getByText("You have 1 new assignment!")).toHaveCount(0);
+  await expect(dialog).toContainText("Copilot Workspace");
+  await expect(dialog.getByRole("button", { name: "Apply", exact: true })).toBeEnabled();
+});
+
+test("an application that finishes after another opportunity opens leaves that pop-up alone", async ({
+  page,
+}) => {
+  await openHome(page);
+  await page.getByRole("button", { name: "Apply: Copilot Workspace", exact: true }).click();
+  await page
+    .getByRole("textbox", { name: "Application note" })
+    .fill("I make short AI workflow videos.");
+  await page.evaluate(() => window.shellFixture.delayNext("applications:create"));
+  await page.getByRole("dialog").getByRole("button", { name: "Apply", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Claim spot: Bard AI", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", { name: "Claim spot", exact: true })).toBeVisible();
+  await page.evaluate(() => window.shellFixture.release("applications:create"));
+
+  await expect(page.getByText("Application successfully sent!")).toHaveCount(0);
+  await expect(dialog).toContainText("Bard AI");
+  await expect(dialog.getByRole("button", { name: "Claim spot", exact: true })).toBeVisible();
+});

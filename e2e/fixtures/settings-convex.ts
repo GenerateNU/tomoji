@@ -3,7 +3,15 @@ import { getFunctionName, type FunctionReference, type FunctionReturnType } from
 import type { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { measureProfileCompletion } from "../../convex/models/profileCompletion";
-import { FEED } from "./opportunity-feed-convex";
+// Not a hook here: the feed fixture's useQuery is a plain lookup.
+import { FEED, useQuery as readFeedQuery } from "./opportunity-feed-convex";
+
+const OPPORTUNITY_POPUP_QUERIES = new Set([
+  "opportunities:get",
+  "niches:list",
+  "skills:list",
+  "languages:list",
+]);
 
 type Call = { name: string; args: Record<string, unknown> };
 type Profile = FunctionReturnType<typeof api.creators.me>;
@@ -233,6 +241,13 @@ function queryResult(reference: FunctionReference<"query">, args: unknown) {
       ? undefined
       : measureProfileCompletion(profile, { xConnected: xAccount?.status === "connected" });
   }
+  // The home row's opportunity pop-up reads the same sample briefs and catalogs
+  // as the Opportunities feed fixture.
+  if (OPPORTUNITY_POPUP_QUERIES.has(name)) {
+    const result = readFeedQuery(reference, args);
+    if (result === undefined) throw new Error(`Unknown ${name} arguments`);
+    return result;
+  }
   throw new Error(`Unexpected query: ${name}`);
 }
 
@@ -310,6 +325,9 @@ function operation(reference: FunctionReference<"mutation" | "action">) {
           url: `${location.origin}/stripe-onboarding?returnPath=${String(args.returnPath)}`,
         };
       }
+      if (name === "assignments:claim") return `assignment-${String(args.opportunityId)}`;
+      if (name === "assignments:acceptTerms") return null;
+      if (name === "applications:create") return `application-${String(args.opportunityId)}`;
       throw new Error(`Unexpected operation: ${name}`);
     });
   }

@@ -1,7 +1,9 @@
 "use server";
 
+import { api } from "@convex/_generated/api";
 import { getWorkOS, saveSession, signOut } from "@workos-inc/authkit-nextjs";
 import { NotFoundException, type AuthenticationResponse } from "@workos-inc/node";
+import { ConvexHttpClient } from "convex/browser";
 import { redirect } from "next/navigation";
 import { safeNext } from "@/features/auth/lib/access";
 import {
@@ -18,6 +20,7 @@ import {
   savePendingAuth,
 } from "@/features/auth/lib/pending-auth";
 import {
+  COMPANY_NAME_TAKEN,
   forgotPasswordRules,
   logInRules,
   resetPasswordRules,
@@ -40,6 +43,7 @@ const HOME = "/";
 const PREPARING_COMPANY = "/onboarding/company/preparing";
 
 const userManagement = () => getWorkOS().userManagement;
+const convex = () => new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
 const clientId = () => process.env.WORKOS_CLIENT_ID!;
 // saveSession only uses this URL to decide cookie settings (domain, secure).
 const sessionUrl = () => process.env.NEXT_PUBLIC_WORKOS_REDIRECT_URI!;
@@ -68,7 +72,9 @@ export async function signUpAction(
         ? "Company name required"
         : companyName.length > MAX_COMPANY_NAME
           ? `Keep this under ${MAX_COMPANY_NAME} characters`
-          : null;
+          : (await companyNameTaken(companyName))
+            ? COMPANY_NAME_TAKEN
+            : null;
     if (problem !== null) {
       return {
         values: echoable(parsed.data),
@@ -105,6 +111,21 @@ export async function signUpAction(
       password,
     }),
   );
+}
+
+/**
+ * Asked before the WorkOS user is created, so a name that is already claimed
+ * costs the user a form error rather than a half-made account they cannot
+ * finish. The form checks as they type; this is what a race or a stale answer
+ * falls through to. A failed lookup lets the signup proceed — `createCompany`
+ * still refuses, one step later.
+ */
+async function companyNameTaken(name: string): Promise<boolean> {
+  try {
+    return !(await convex().query(api.companies.nameAvailable, { name }));
+  } catch {
+    return false;
+  }
 }
 
 /** Best effort: on a failed lookup, the caller falls back to its own message. */

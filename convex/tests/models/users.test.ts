@@ -2,7 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { getCompanyByWorkosId } from "../../models/companies";
+import { createCompany, getCompanyByWorkosId } from "../../models/companies";
 import { getCompanyUserByUserId } from "../../models/companyUsers";
 import { getCreatorByUserId } from "../../models/creators";
 import {
@@ -514,6 +514,47 @@ describe("applyMembership", () => {
       memberships: (await ctx.db.query("companyUsers").collect()).length,
     }));
     expect(counts).toEqual({ companies: 1, memberships: 2 });
+  });
+
+  test("records the folded name so a later signup cannot claim it", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "invited_member" });
+    await t.run(async (ctx) => {
+      await applyMembership(ctx, {
+        workosUserId: "invited_member",
+        organizationId: "org_fresh",
+        organizationName: "  Acme   Tools ",
+        role: "admin",
+      });
+    });
+
+    const company = await t.run(
+      async (ctx) => await ctx.db.query("companies").withIndex("by_workosId").unique(),
+    );
+    expect(company?.nameKey).toBe("acme tools");
+  });
+
+  /**
+   * WorkOS has already made the organization and the membership by the time
+   * this runs, so refusing a duplicate name would strand whoever accepted the
+   * invitation. Only a signup, where there is someone to tell, refuses.
+   */
+  test("accepts a name another company already uses", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => await createCompany(ctx, { workosId: "org_one", name: "Acme" }));
+    await seedUser(t, { subject: "second_acme" });
+
+    await t.run(async (ctx) => {
+      await applyMembership(ctx, {
+        workosUserId: "second_acme",
+        organizationId: "org_two",
+        organizationName: "acme",
+        role: "admin",
+      });
+    });
+
+    const companies = await t.run(async (ctx) => await ctx.db.query("companies").collect());
+    expect(companies.map((c) => c.nameKey)).toEqual(["acme", "acme"]);
   });
 
   test("a role change updates the membership in place", async () => {

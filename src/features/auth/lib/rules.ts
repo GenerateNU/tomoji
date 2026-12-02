@@ -7,6 +7,14 @@ import { email, required, type Rules } from "./form";
 /** Matches the limit `companies.createOwn` enforces. */
 export const MAX_COMPANY_NAME = 120;
 
+/**
+ * Shown when a company name is already claimed. Invitations are the only way
+ * into a company that exists, so the message says so rather than just
+ * refusing. Shared so the form and the server action word it the same.
+ */
+export const COMPANY_NAME_TAKEN =
+  "That company already has an account. Ask an admin there to invite you.";
+
 export const ACCOUNT_TYPES = ["creator", "company"] as const;
 export type AccountType = (typeof ACCOUNT_TYPES)[number];
 

@@ -2,7 +2,7 @@
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api } from "../_generated/api";
-import { getCompanyByWorkosId } from "../models/companies";
+import { getCompanyByWorkosId, MAX_DESCRIPTION_LENGTH } from "../models/companies";
 import { removeMembership } from "../models/users";
 import schema from "../schema";
 import {
@@ -22,6 +22,117 @@ async function companyFor(t: TestConvex, orgId: string) {
   if (company === null) throw new Error(`expected a company for ${orgId}`);
   return company;
 }
+
+describe("companies.me", () => {
+  test("returns the caller's own company without its workos id", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "me_admin",
+      org: { id: "org_me", name: "Me Co", role: "admin" },
+    });
+
+    const company = await asAdmin.query(api.companies.me, {});
+
+    expect(company.name).toBe("Me Co");
+    expect(company.onboardingCompletedAt).toBeUndefined();
+    expect("workosId" in company).toBe(false);
+  });
+
+  test("a member sees it too", async () => {
+    const t = convexTest(schema, modules);
+    const asMember = await seedUser(t, {
+      subject: "me_member",
+      org: { id: "org_me_member", name: "Member Co", role: "member" },
+    });
+
+    expect((await asMember.query(api.companies.me, {})).name).toBe("Member Co");
+  });
+
+  test.each([
+    ["a creator", (t: TestConvex) => seedUser(t, { subject: "me_creator" })],
+    ["an operator", (t: TestConvex) => seedOperator(t, "me_operator")],
+  ])("rejects %s", async (_label, seed) => {
+    const t = convexTest(schema, modules);
+    const caller = await seed(t);
+
+    await expectApiError(() => caller.query(api.companies.me, {}), "forbidden");
+  });
+
+  test("rejects a signed-out caller", async () => {
+    const t = convexTest(schema, modules);
+
+    await expectApiError(() => t.query(api.companies.me, {}), "not_authenticated");
+  });
+});
+
+describe("companies.completeOnboarding", () => {
+  async function seedAdmin(t: TestConvex, subject: string, orgId: string) {
+    return await seedUser(t, { subject, org: { id: orgId, name: "Onboarding Co", role: "admin" } });
+  }
+
+  test("refuses until the description is set, naming what is missing", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedAdmin(t, "ob_empty", "org_ob_empty");
+
+    const error = await asAdmin
+      .mutation(api.companies.completeOnboarding, {})
+      .catch((caught: unknown) => caught);
+    const data = (error as { data?: Record<string, unknown> }).data ?? {};
+    expect(data.reason).toBe("onboarding_incomplete");
+    expect(data.missing).toEqual(["description"]);
+
+    const company = await companyFor(t, "org_ob_empty");
+    expect(company.onboardingCompletedAt).toBeUndefined();
+  });
+
+  test("stamps the company once the description is set", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedAdmin(t, "ob_ready", "org_ob_ready");
+    await asAdmin.mutation(api.companies.update, { description: "We make robots." });
+
+    const company = await asAdmin.mutation(api.companies.completeOnboarding, {});
+
+    expect(company.onboardingCompletedAt).toEqual(expect.any(Number));
+  });
+
+  test("keeps the first completion time when called again", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedAdmin(t, "ob_twice", "org_ob_twice");
+    await asAdmin.mutation(api.companies.update, { description: "We make robots." });
+
+    const first = await asAdmin.mutation(api.companies.completeOnboarding, {});
+    const second = await asAdmin.mutation(api.companies.completeOnboarding, {});
+
+    expect(second.onboardingCompletedAt).toBe(first.onboardingCompletedAt);
+  });
+
+  // Clearing a field afterwards must not send the company back through the flow.
+  test("stays complete after the description is cleared", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedAdmin(t, "ob_cleared", "org_ob_cleared");
+    await asAdmin.mutation(api.companies.update, { description: "We make robots." });
+    await asAdmin.mutation(api.companies.completeOnboarding, {});
+
+    await asAdmin.mutation(api.companies.update, { description: null });
+
+    expect((await companyFor(t, "org_ob_cleared")).onboardingCompletedAt).toEqual(
+      expect.any(Number),
+    );
+  });
+
+  test("rejects a member who does not administer the company", async () => {
+    const t = convexTest(schema, modules);
+    const asMember = await seedUser(t, {
+      subject: "ob_member",
+      org: { id: "org_ob_member", role: "member" },
+    });
+
+    await expectApiError(
+      () => asMember.mutation(api.companies.completeOnboarding, {}),
+      "forbidden",
+    );
+  });
+});
 
 describe("companies.get", () => {
   test("lets an operator read a company without its workos id", async () => {
@@ -79,6 +190,28 @@ describe("companies.get", () => {
 });
 
 describe("companies.update", () => {
+  test.each([
+    ["accepts a description at the limit", MAX_DESCRIPTION_LENGTH, true],
+    ["refuses one past it", MAX_DESCRIPTION_LENGTH + 1, false],
+  ])("%s", async (_label, length, allowed) => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: `desc_${length}`,
+      org: { id: `org_desc_${length}`, role: "admin" },
+    });
+    const description = "x".repeat(length);
+
+    if (allowed) {
+      await asAdmin.mutation(api.companies.update, { description });
+      expect((await companyFor(t, `org_desc_${length}`)).description).toHaveLength(length);
+    } else {
+      await expectApiError(
+        () => asAdmin.mutation(api.companies.update, { description }),
+        "invalid_state",
+      );
+    }
+  });
+
   test("updates the caller's company", async () => {
     const t = convexTest(schema, modules);
     const asMember = await seedUser(t, { subject: "u1", org: { id: "org_acme", role: "admin" } });

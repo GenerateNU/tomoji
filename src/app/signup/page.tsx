@@ -40,6 +40,7 @@ export default async function SignUpPage(props: PageProps<"/signup">) {
   if (company && (step !== "details" || held === null)) {
     return (
       <AuthLayout
+        brand={<Logo size={20} />}
         title="Hi there, let's get to know your brand"
         description="Get started by creating your company profile"
       >
@@ -54,7 +55,8 @@ export default async function SignUpPage(props: PageProps<"/signup">) {
 
   return (
     <AuthLayout
-      title="Welcome to Tomoji!"
+      brand={<Logo size={20} />}
+      title="Welcome to Ohani!"
       description={
         company
           ? "Create your account to start working with creators."

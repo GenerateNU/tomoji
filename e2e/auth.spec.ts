@@ -23,7 +23,8 @@ test("signed-out visitors to workspace members land on log in", async ({ page })
 test("log in, sign up and forgot password link to each other", async ({ page }) => {
   await page.goto("/login");
   await page.getByRole("link", { name: "Sign up" }).click();
-  await expect(page.getByRole("heading", { name: "Welcome to Tomoji!" })).toBeVisible();
+  // Signing up opens on the role picker, not the details.
+  await expect(page.getByRole("heading", { name: "How will you use Ohani?" })).toBeVisible();
 
   await page.getByRole("link", { name: "Log in" }).click();
   await page.getByRole("link", { name: "Forgot password?" }).click();

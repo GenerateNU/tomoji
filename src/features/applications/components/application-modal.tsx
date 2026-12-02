@@ -2,7 +2,7 @@
 
 import { api } from "@convex/_generated/api";
 import type { AcceptedOffer, ApplicationDetail } from "@convex/models/applications";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { Modal } from "@/components/modal";

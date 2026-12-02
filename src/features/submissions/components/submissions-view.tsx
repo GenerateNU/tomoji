@@ -2,7 +2,7 @@
 
 import { api } from "@convex/_generated/api";
 import { RiSearchLine } from "@remixicon/react";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { useDeferredValue, useState } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { TextField } from "@/components/text-field";

@@ -1,7 +1,7 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { useEffect, useState } from "react";
 import { MAX_COMPANY_NAME } from "../lib/rules";
 

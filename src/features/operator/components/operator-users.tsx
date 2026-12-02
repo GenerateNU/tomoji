@@ -2,7 +2,7 @@
 
 import { api } from "@convex/_generated/api";
 import { RiAddLine } from "@remixicon/react";
-import { usePaginatedQuery } from "convex/react";
+import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
 import { useState } from "react";
 import { Avatar, getInitials } from "@/components/ui/avatar";
 import { Tag } from "@/components/ui/badge";

@@ -1,3 +1,4 @@
+import { mergedStream, stream } from "convex-helpers/server/stream";
 import type { PaginationOptions, PaginationResult } from "convex/server";
 import { v, type Infer } from "convex/values";
 import { internal } from "../_generated/api";
@@ -5,7 +6,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { apiError } from "../lib/errors";
 import { canViewResource, type ResourceViewer } from "../lib/authz";
-import { APPLICATION_SWEEP_BATCH } from "../lib/pagination";
+import { APPLICATION_SWEEP_BATCH, withRowsReadCap } from "../lib/pagination";
 import { HALF_HOUR_MS, isHalfHourTimestamp } from "../lib/validation";
 import schema from "../schema";
 import { followerRange } from "../schemas/creators.schema";
@@ -146,7 +147,7 @@ export async function requireApplication(
  * lists. Every status belongs to exactly one tab.
  */
 export const APPLICATION_TAB_STATUSES = {
-  applications: ["pending", "rejected", "opportunityFull"],
+  applications: ["pending", "rejected", "opportunityFull", "opportunityClosed"],
   offers: ["offered", "offerExpired", "declined"],
   accepted: ["accepted"],
 } as const satisfies Record<string, readonly Infer<typeof applicationStatus>[]>;
@@ -161,6 +162,7 @@ const applicationRowStatus = v.union(
   v.literal("pending"),
   v.literal("rejected"),
   v.literal("opportunityFull"),
+  v.literal("opportunityClosed"),
   v.literal("offered"),
   v.literal("offerExpired"),
   v.literal("declined"),
@@ -261,11 +263,12 @@ async function readTabApplications(
 }
 
 // Ranks only compare rows within one tab, so the tabs can reuse 0 to 2.
-// `opportunityFull` shares `rejected`'s rank: creators see both as "Rejected",
-// so the status sort groups them and the tie-break orders them together.
+// `opportunityFull` and `opportunityClosed` share `rejected`'s rank: all three
+// are over, so the status sort groups them and the tie-break orders them.
 const STATUS_RANK: Record<Infer<typeof applicationRowStatus>, number> = {
   pending: 0,
   opportunityFull: 2,
+  opportunityClosed: 2,
   rejected: 2,
   offered: 0,
   offerExpired: 1,
@@ -430,7 +433,9 @@ export async function listApplicationRows(
     rows = rows.filter((row) => starredIds!.has(row.opportunityId));
   }
   if (args.hideRejected) {
-    rows = rows.filter((row) => row.status !== "rejected" && row.status !== "opportunityFull");
+    // Everything the creator cannot act on any more, however it ended.
+    const over = new Set(["rejected", "opportunityFull", "opportunityClosed"]);
+    rows = rows.filter((row) => !over.has(row.status));
   }
 
   const sort = args.sort ?? DEFAULT_SORT_BY_TAB[args.tab];
@@ -915,4 +920,147 @@ export async function expireApplicationOffers(ctx: MutationCtx): Promise<boolean
     });
   }
   return expired.length === batchSize;
+}
+
+/** Which of the company's three lists an application belongs to. */
+export const companyApplicationTab = v.union(
+  v.literal("applications"),
+  v.literal("offers"),
+  v.literal("archived"),
+);
+
+export type CompanyApplicationTab = Infer<typeof companyApplicationTab>;
+
+/**
+ * The statuses each tab collects. Every status belongs to exactly one tab, so
+ * an application is always somewhere and never in two places at once.
+ */
+export const COMPANY_APPLICATION_TAB_STATUSES = {
+  applications: ["pending"],
+  offers: ["offered", "accepted"],
+  archived: ["rejected", "declined", "offerExpired", "opportunityFull", "opportunityClosed"],
+} as const satisfies Record<CompanyApplicationTab, readonly Infer<typeof applicationStatus>[]>;
+
+/** One row of the company's applications table. */
+export const companyApplicationRow = v.object({
+  applicationId: v.id("applications"),
+  creatorId: v.id("creators"),
+  /** Already joined, so the table does not read a user per row. */
+  creatorName: v.string(),
+  profilePictureMediaId: v.optional(v.id("mediaUploads")),
+  campaignTitle: v.string(),
+  status: applicationStatus,
+  appliedAt: v.number(),
+});
+
+export type CompanyApplicationRow = Infer<typeof companyApplicationRow>;
+
+/** Null when the creator or campaign behind an application has gone missing. */
+async function toCompanyApplicationRow(
+  ctx: QueryCtx,
+  application: Doc<"applications">,
+): Promise<CompanyApplicationRow | null> {
+  const creator = await ctx.db.get("creators", application.creatorId);
+  const user = creator && (await ctx.db.get("users", creator.userId));
+  const opportunity = await ctx.db.get("opportunities", application.opportunityId);
+  const campaign = opportunity && (await ctx.db.get("campaigns", opportunity.campaignId));
+  if (!creator || !user || !campaign) return null;
+  return {
+    applicationId: application._id,
+    creatorId: application.creatorId,
+    creatorName: [user.firstName, user.lastName].filter(Boolean).join(" ").trim() || user.email,
+    profilePictureMediaId: user.profilePictureMediaId,
+    campaignTitle: campaign.title,
+    status: application.status,
+    appliedAt: application._creationTime,
+  };
+}
+
+/**
+ * Lists applications to every opportunity the company runs, newest first.
+ *
+ * Each tab is several statuses, so this merges one index range per status
+ * rather than scanning the table. Searching compares the creator's name, which
+ * lives on `users` and so cannot be indexed from here; that page is a capped
+ * scan, the same trade `listCompanies` makes.
+ *
+ * @throws `invalid_state` if `status` is not one the tab collects.
+ */
+export async function listCompanyApplications(
+  ctx: QueryCtx,
+  companyId: Id<"companies">,
+  options: {
+    tab: CompanyApplicationTab;
+    status?: Infer<typeof applicationStatus>;
+    search?: string;
+    paginationOpts: PaginationOptions;
+  },
+): Promise<PaginationResult<CompanyApplicationRow>> {
+  const inTab: readonly Infer<typeof applicationStatus>[] =
+    COMPANY_APPLICATION_TAB_STATUSES[options.tab];
+  if (options.status !== undefined && !inTab.includes(options.status)) {
+    throw apiError("invalid_state", { reason: "status_not_in_tab" });
+  }
+  const statuses = options.status === undefined ? inTab : [options.status];
+  const search = options.search?.trim().toLowerCase();
+
+  const merged = mergedStream(
+    statuses.map((status) =>
+      stream(ctx.db, schema)
+        .query("applications")
+        .withIndex("by_companyId_and_status", (q) =>
+          q.eq("companyId", companyId).eq("status", status),
+        )
+        .order("desc"),
+    ),
+    ["_creationTime"],
+  );
+
+  const rows = merged.map(async (application) => {
+    const row = await toCompanyApplicationRow(ctx, application);
+    if (row === null) return null;
+    if (search !== undefined && search !== "" && !row.creatorName.toLowerCase().includes(search)) {
+      return null;
+    }
+    return row;
+  });
+
+  // Unsearched, every row maps to a result, so the cursor behaves like plain
+  // index pagination; searching drops rows and needs the scan capped.
+  return await rows.paginate(
+    search === undefined || search === ""
+      ? options.paginationOpts
+      : withRowsReadCap(options.paginationOpts),
+  );
+}
+
+/** Rows a tab count will read before it gives up and reports a floor. */
+export const COMPANY_APPLICATION_COUNT_CAP = 99;
+
+/**
+ * How many applications each tab holds, for the tab labels. Convex has no
+ * count, so this reads up to the cap and reports whether it stopped early —
+ * enough for "8" or "99+" without ever scanning the whole table.
+ */
+export async function countCompanyApplications(
+  ctx: QueryCtx,
+  companyId: Id<"companies">,
+  tab: CompanyApplicationTab,
+): Promise<{ count: number; isCapped: boolean }> {
+  const merged = mergedStream(
+    COMPANY_APPLICATION_TAB_STATUSES[tab].map((status) =>
+      stream(ctx.db, schema)
+        .query("applications")
+        .withIndex("by_companyId_and_status", (q) =>
+          q.eq("companyId", companyId).eq("status", status),
+        )
+        .order("desc"),
+    ),
+    ["_creationTime"],
+  );
+  const rows = await merged.take(COMPANY_APPLICATION_COUNT_CAP + 1);
+  return {
+    count: Math.min(rows.length, COMPANY_APPLICATION_COUNT_CAP),
+    isCapped: rows.length > COMPANY_APPLICATION_COUNT_CAP,
+  };
 }

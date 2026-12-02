@@ -76,8 +76,9 @@ birth uses separate month, day, and year inputs with fixed slash separators and
 text-sized widths, including placeholders. A calendar control on the left offers
 native date selection and stays in sync with manual entry. Two
 digits advance to the next segment; clicking or tabbing away preserves incomplete
-segments without adding leading zeroes. Save rejects incomplete formats, impossible
-dates, future dates, and underage dates.
+segments without adding leading zeroes. Incomplete formats, impossible dates, future
+dates, and underage dates show their error as soon as focus leaves the field (moving
+between its parts doesn't count), and Save rejects them.
 
 `/settings` separates Payment and General. General displays the account email and
 uses the existing WorkOS server actions to request a password-reset email or sign

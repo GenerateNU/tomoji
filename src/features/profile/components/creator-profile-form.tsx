@@ -29,6 +29,15 @@ function sameValues(left: string[], right: string[]) {
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
+/** Why this date of birth can't be saved, or null if it can. Leaving the field and Save share it. */
+function birthdateProblem(value: string, saved: number | undefined): string | null {
+  const result = parseBirthdate(value);
+  if (!result.ok) return result.error;
+  if (result.value === null && saved !== undefined)
+    return "Your date of birth can't be removed, only corrected.";
+  return null;
+}
+
 export function CreatorProfileForm({
   profile,
   previewContentTypes,
@@ -98,9 +107,8 @@ export function CreatorProfileForm({
     const linkedinResult = parseLinkedinLink(linkedin);
     const linksResult = parseAdditionalLinks(links);
     const invalid: Record<string, string> = {};
-    if (!birthdateResult.ok) invalid.dateOfBirth = birthdateResult.error;
-    else if (birthdateResult.value === null && initial.dateOfBirth !== undefined)
-      invalid.dateOfBirth = "Your date of birth can't be removed, only corrected.";
+    const birthdateIssue = birthdateProblem(birthdate, initial.dateOfBirth);
+    if (birthdateIssue) invalid.dateOfBirth = birthdateIssue;
     if (!githubResult.ok) invalid.github = githubResult.error;
     if (!linkedinResult.ok) invalid.linkedin = linkedinResult.error;
     if (!linksResult.ok) invalid[`link-${linksResult.index ?? 0}`] = linksResult.error;
@@ -198,6 +206,11 @@ export function CreatorProfileForm({
               onValueChange={(value) => {
                 setBirthdate(value);
                 clearError("dateOfBirth");
+              }}
+              // Say what's wrong as soon as the creator moves on, not only on Save.
+              onBlur={() => {
+                const issue = birthdateProblem(birthdate, initial.dateOfBirth);
+                if (issue) setErrors((current) => ({ ...current, dateOfBirth: issue }));
               }}
             />
             <SelectField

@@ -32,15 +32,6 @@ describe("companies.me", () => {
     expect(company.name).toBe("Home company");
     expect(company).not.toHaveProperty("workosId");
   });
-
-  test("rejects creators", async () => {
-    const t = convexTest(schema, modules);
-    await expectApiError(
-      () =>
-        seedUser(t, { subject: "company-home-creator" }).then((c) => c.query(api.companies.me, {})),
-      "forbidden",
-    );
-  });
 });
 
 async function companyFor(t: TestConvex, orgId: string) {

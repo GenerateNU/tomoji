@@ -9,6 +9,7 @@
  *   WORKOS_OPERATOR_ORG_ID
  *   S3_MEDIA_BUCKET
  *   S3_MEDIA_REGION
+ *   AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY (when supplied together; Convex signs S3 uploads)
  *   X_CLIENT_ID / X_CLIENT_SECRET / X_REDIRECT_URI (when supplied together)
  *   X_BEARER_TOKEN / X_METRICS_SYNC_ENABLED (each when supplied)
  *   STRIPE_SECRET_KEY / SITE_URL / STRIPE_WEBHOOK_SECRET / STRIPE_PLATFORM_WEBHOOK_SECRET
@@ -37,6 +38,15 @@ const contents = readFileSync(ENV_FILE, "utf8");
 function readValue(key: string): string {
   const match = contents.match(new RegExp(`^${key}=(.*)$`, "m"));
   return (match?.[1] ?? "").trim().replace(/^["']|["']$/g, "");
+}
+
+// Convex actions sign the browser's S3 uploads, so the credentials must live on
+// the deployment; .env.local alone leaves every upload failing.
+const AWS_KEYS = ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY"] as const;
+const configureAws = AWS_KEYS.some((key) => readValue(key) !== "");
+if (configureAws && AWS_KEYS.some((key) => readValue(key) === "")) {
+  console.error("Set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY together, or leave both empty.");
+  process.exit(1);
 }
 
 const X_KEYS = ["X_CLIENT_ID", "X_CLIENT_SECRET", "X_REDIRECT_URI"] as const;
@@ -88,6 +98,7 @@ if (/^(sk|rk)_live_/.test(stripeSecretKey)) {
 
 const keys = [
   ...KEYS,
+  ...(configureAws ? AWS_KEYS : []),
   ...(configureAi ? AI_KEYS : []),
   ...(aiEnabled !== "" ? ["AI_REVIEW_ENABLED"] : []),
   ...(configureX ? X_KEYS : []),

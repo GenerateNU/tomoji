@@ -26,10 +26,17 @@ import {
   rejectApplication,
   requireApplication,
   requireApplicationDetail,
+  companyApplicationRow,
+  companyApplicationTab,
+  countCompanyApplications,
+  listCompanyApplications,
 } from "./models/applications";
 import { requireCallerCreatorId } from "./models/users";
 import schema from "./schema";
 import { applicationStatus } from "./schemas/applications.schema";
+
+/** A tab's size, and whether counting stopped at the cap. */
+const tabCount = v.object({ count: v.number(), isCapped: v.boolean() });
 
 const application = schema.doc("applications");
 
@@ -120,6 +127,43 @@ export const list = companyQuery({
   returns: paginationResultValidator(application),
   handler: async (ctx, args) => {
     return await listApplicationsByOpportunityId(ctx, ctx.membership.companyId, args);
+  },
+});
+
+/**
+ * Lists applications to every opportunity the caller's company runs, newest
+ * first, in one of three tabs. `search` matches the creator's name.
+ *
+ * @throws `invalid_state` if `status` is not one the tab collects.
+ */
+export const listForCompany = companyQuery({
+  args: {
+    tab: companyApplicationTab,
+    status: v.optional(applicationStatus),
+    search: v.optional(v.string()),
+    paginationOpts: paginationOptsValidator,
+  },
+  returns: paginationResultValidator(companyApplicationRow),
+  handler: async (ctx, args) => {
+    return await listCompanyApplications(ctx, ctx.membership.companyId, args);
+  },
+});
+
+/** How many applications sit in each tab, for the tab labels. */
+export const tabCountsForCompany = companyQuery({
+  args: {},
+  returns: v.object({
+    applications: tabCount,
+    offers: tabCount,
+    archived: tabCount,
+  }),
+  handler: async (ctx) => {
+    const companyId = ctx.membership.companyId;
+    return {
+      applications: await countCompanyApplications(ctx, companyId, "applications"),
+      offers: await countCompanyApplications(ctx, companyId, "offers"),
+      archived: await countCompanyApplications(ctx, companyId, "archived"),
+    };
   },
 });
 

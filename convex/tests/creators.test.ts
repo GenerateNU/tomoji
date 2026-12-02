@@ -92,6 +92,8 @@ describe("creators.me", () => {
       linkedinLink: "https://www.linkedin.com/in/creator",
       additionalLinks: ["https://creator.example.com/"],
       dateOfBirth: Date.UTC(1990, 0, 1),
+      // Derived from the date above, so pinning a number would expire.
+      age: expect.any(Number),
       countryOfResidence: "US",
       niches: [],
       skills: [],

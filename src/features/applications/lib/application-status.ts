@@ -11,4 +11,5 @@ export const APPLICATION_STATUS_LABELS: Record<ApplicationStatus, string> = {
   rejected: "Rejected",
   offerExpired: "Offer expired",
   opportunityFull: "Opportunity full",
+  opportunityClosed: "Opportunity closed",
 };

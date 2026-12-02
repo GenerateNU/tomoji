@@ -39,6 +39,7 @@ export const creatorProfile = v.object({
   skills: v.array(v.string()),
   languages: v.array(v.string()),
   followerRange: v.optional(followerRange),
+  age: v.optional(v.number()),
 });
 
 /** The creator's own view, which adds what only they may read. */
@@ -96,7 +97,21 @@ function toCreatorProfile(
     skills: details.skills,
     languages: details.languages,
     followerRange: creator.followerRange,
+    age: ageFrom(creator.dateOfBirth),
   };
+}
+
+/** Whole years since `dateOfBirth`, or undefined when it has not been given. */
+export function ageFrom(dateOfBirth: number | undefined): number | undefined {
+  if (dateOfBirth === undefined) return undefined;
+  const born = new Date(dateOfBirth);
+  const now = new Date();
+  let age = now.getUTCFullYear() - born.getUTCFullYear();
+  const beforeBirthday =
+    now.getUTCMonth() < born.getUTCMonth() ||
+    (now.getUTCMonth() === born.getUTCMonth() && now.getUTCDate() < born.getUTCDate());
+  if (beforeBirthday) age -= 1;
+  return age >= 0 && age < 130 ? age : undefined;
 }
 
 /** The same profile plus the creator's own private fields. */

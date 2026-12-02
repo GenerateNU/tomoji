@@ -2,7 +2,7 @@
 
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { ReactNode } from "react";
 import { Modal } from "@/components/modal";
 import { Tag } from "@/components/ui/badge";

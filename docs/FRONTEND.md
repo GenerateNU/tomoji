@@ -134,11 +134,14 @@ For example:
 
 ```tsx
 import { api } from "@convex/_generated/api";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 
 const opportunity = useQuery(api.opportunities.get, { opportunityId });
 ```
 
 When we call `useQuery`, Convex establishes a real-time subscription over a WebSocket. Any changes to the underlying data automatically update subscribed components. This means we don't need to manually refetch data, invalidate caches, or implement polling to keep the UI up to date.
+
+All reads (`useQuery`, `useQueries`, `usePaginatedQuery`) come from `convex-helpers/react/cache/hooks`, never `convex/react`; ESLint enforces this. `ConvexClientProvider` wraps the app in a `ConvexQueryCacheProvider`, which keeps a query subscribed for 5 minutes (`expiration`) after its last component unmounts, so navigating back shows data immediately and that data is live, not stale. The cost is server re-runs when the data changes, plus memory. At most 200 idle queries are kept (`maxIdleEntries`); when full, a newly released query is dropped immediately rather than evicting the oldest, so keep the cap well above what a heavy page subscribes to.
 
 ### Working with queries
 
@@ -150,19 +153,24 @@ When we call `useQuery`, Convex establishes a real-time subscription over a WebS
 | How do we handle pagination?                                               | Use `usePaginatedQuery`. Our backend list queries use cursor-based pagination, and cursors are tied to the filters that generated them. Whenever filters change, we need to reset pagination. |
 
 Queries that page through convex-helpers streams (`stream(...).paginate()`, such as
-`opportunities.discover`) need `usePaginatedQuery` from `convex-helpers/react`. It
-reruns each loaded page pinned to its end cursor. The `convex/react` hook doesn't, so
-when rows move between pages, as a rescore after a profile edit does, pages overlap
-or skip rows.
+`opportunities.discover`) need `customPagination: true`. It reruns each loaded page
+pinned to its end cursor. Without it, when rows move between pages, as a rescore after
+a profile edit does, pages overlap or skip rows. Plain `paginate()` queries don't need it.
+On remount, only the first page is restored from the cache; pages loaded with `loadMore`
+are fetched again as the user scrolls.
 
 For example, we could create a custom hook to standardize pagination behavior across opportunity feeds:
 
 ```ts
 // features/opportunities/hooks/use-opportunity-feed.ts
-import { usePaginatedQuery } from "convex-helpers/react";
+import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
 
 export function useOpportunityFeed() {
-  return usePaginatedQuery(api.opportunities.discover, {}, { initialNumItems: 20 });
+  return usePaginatedQuery(
+    api.opportunities.discover,
+    {},
+    { initialNumItems: 20, customPagination: true },
+  );
 }
 ```
 

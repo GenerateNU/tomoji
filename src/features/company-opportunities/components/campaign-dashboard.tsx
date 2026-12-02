@@ -9,7 +9,7 @@ import {
   RiLineChartLine,
   RiSettings3Line,
 } from "@remixicon/react";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import Link from "next/link";
 import { useState } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";

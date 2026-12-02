@@ -3,7 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, type ReactNode } from "react";
 import { api } from "@convex/_generated/api";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { useMe } from "@/features/users/hooks/use-me";
 import { GettingReady } from "../company/getting-ready";
 import { COMPANY_ONBOARDING_START } from "../company/steps";

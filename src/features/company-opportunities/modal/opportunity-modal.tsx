@@ -2,7 +2,7 @@
 
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
-import { usePaginatedQuery, useQuery } from "convex/react";
+import { usePaginatedQuery, useQuery } from "convex-helpers/react/cache/hooks";
 import { RiArrowLeftLine, RiPencilLine } from "@remixicon/react";
 import { useState, type ComponentProps } from "react";
 import { Banner } from "@/components/banner";

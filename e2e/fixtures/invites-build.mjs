@@ -14,9 +14,12 @@ const result = await build({
     {
       name: "invites-service-double",
       setup(builder) {
-        builder.onResolve({ filter: /^convex\/react$/ }, () => ({
-          path: resolve("e2e/fixtures/invites-convex.ts"),
-        }));
+        builder.onResolve(
+          { filter: /^(convex\/react|convex-helpers\/react\/cache\/hooks)$/ },
+          () => ({
+            path: resolve("e2e/fixtures/invites-convex.ts"),
+          }),
+        );
       },
     },
   ],

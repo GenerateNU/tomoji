@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useAction, usePaginatedQuery } from "convex/react";
+import { useAction } from "convex/react";
+import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
 import { toast } from "sonner";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";

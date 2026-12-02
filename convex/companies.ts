@@ -159,8 +159,11 @@ export const create = operatorMutation({
  */
 export const createOwn = creatorAction({
   args: { name: v.string() },
-  returns: v.object({ companyId: v.id("companies") }),
-  handler: async (ctx, args): Promise<{ companyId: Id<"companies"> }> => {
+  // The organization goes back to the caller: the session that made this
+  // company predates its WorkOS membership, so its token carries no
+  // organization and has to be re-scoped before it can act as one.
+  returns: v.object({ companyId: v.id("companies"), organizationId: v.string() }),
+  handler: async (ctx, args): Promise<{ companyId: Id<"companies">; organizationId: string }> => {
     const name = requireNonBlank(args.name, "company_name", MAX_COMPANY_NAME);
     await ctx.runQuery(internal.companies.assertCanCreateOwn, {});
 
@@ -174,7 +177,7 @@ export const createOwn = creatorAction({
     } catch (error) {
       throw withCompanyId(error, companyId);
     }
-    return { companyId };
+    return { companyId, organizationId };
   },
 });
 

@@ -2,6 +2,7 @@
 
 import { companyCreatedAction } from "@/app/auth/actions";
 import { api } from "@convex/_generated/api";
+import { useAuth } from "@workos-inc/authkit-nextjs/components";
 import { useAction } from "convex/react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -25,6 +26,7 @@ const AFTER = "/";
 export function PreparingScreen({ companyName }: { companyName: string }) {
   const router = useRouter();
   const createOwn = useAction(api.companies.createOwn);
+  const { switchToOrganization } = useAuth();
   const me = useMe();
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
@@ -38,8 +40,11 @@ export function PreparingScreen({ companyName }: { companyName: string }) {
     if (!isCreator || started.current) return;
     started.current = true;
     void createOwn({ name: companyName })
-      // Held until it exists, so a failure can be retried by reloading.
-      .then(() => companyCreatedAction())
+      .then(({ organizationId }) => switchToOrganization(organizationId))
+      .then((result) => {
+        if ("error" in result) throw new Error(result.error);
+        return companyCreatedAction();
+      })
       .catch((caught: unknown) => {
         setError(
           errorMessage(caught, {
@@ -48,7 +53,7 @@ export function PreparingScreen({ companyName }: { companyName: string }) {
           }),
         );
       });
-  }, [isCreator, createOwn, companyName]);
+  }, [isCreator, createOwn, switchToOrganization, companyName]);
 
   useEffect(() => {
     if (!isCompany) return;

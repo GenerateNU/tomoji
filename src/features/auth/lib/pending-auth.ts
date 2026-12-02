@@ -44,7 +44,3 @@ export async function readPendingAuth(): Promise<PendingAuth | null> {
   }
   return null;
 }
-
-export async function clearPendingAuth(): Promise<void> {
-  (await cookies()).delete(COOKIE);
-}

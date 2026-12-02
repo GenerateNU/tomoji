@@ -18,11 +18,7 @@ import {
   readPendingCompany,
   savePendingCompany,
 } from "@/features/auth/lib/pending-company";
-import {
-  clearPendingAuth,
-  readPendingAuth,
-  savePendingAuth,
-} from "@/features/auth/lib/pending-auth";
+import { readPendingAuth, savePendingAuth } from "@/features/auth/lib/pending-auth";
 import {
   COMPANY_NAME_TAKEN,
   companyNameRules,
@@ -203,15 +199,16 @@ export async function verifyEmailAction(
     };
   }
 
-  return signIn("verify_email", parsed.data, pending.email, pending.next, async () => {
-    const response = await userManagement().authenticateWithEmailVerification({
+  // The pending cookie stays after success: deleting it re-renders this page as
+  // "expired" before the browser leaves. The token works once and the cookie
+  // expires on its own after 10 minutes.
+  return signIn("verify_email", parsed.data, pending.email, pending.next, () =>
+    userManagement().authenticateWithEmailVerification({
       clientId: clientId(),
       code: parsed.data.code,
       pendingAuthenticationToken: pending.token,
-    });
-    await clearPendingAuth();
-    return response;
-  });
+    }),
+  );
 }
 
 export type ForgotPasswordState = FormState<ForgotPasswordField> & {

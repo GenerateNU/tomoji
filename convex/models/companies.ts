@@ -61,10 +61,33 @@ export async function listCompanies(
 }
 
 /**
+ * Folds a company name to the form two signups are compared on: case and
+ * spacing are ignored, nothing else is. "Acme Inc" and "Acme" stay different
+ * companies, which is the point — only an exact match should block a signup.
+ */
+export function companyNameKey(name: string): string {
+  return name.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/** The company claiming this name, or null if it is free. */
+export async function getCompanyByName(
+  ctx: MutationCtx | QueryCtx,
+  name: string,
+): Promise<Doc<"companies"> | null> {
+  const nameKey = companyNameKey(name);
+  if (nameKey === "") return null;
+  return await ctx.db
+    .query("companies")
+    .withIndex("by_nameKey", (q) => q.eq("nameKey", nameKey))
+    .first();
+}
+
+/**
  * Creates an active company for a WorkOS organization.
  *
  * @throws `invalid_state` if `name` or `workosId` is blank.
- * @throws `conflict` if a company already exists for `workosId`.
+ * @throws `conflict` if a company already exists for `workosId`, or if another
+ *   company already goes by `name`.
  */
 export async function createCompany(
   ctx: MutationCtx,
@@ -79,7 +102,18 @@ export async function createCompany(
     throw apiError("conflict", { workosId });
   }
 
-  return await ctx.db.insert("companies", { workosId, name, isActive: true });
+  // The signup form checks this too, but that check is advisory: two people
+  // can submit the same name at once, and only this one runs in a transaction.
+  if ((await getCompanyByName(ctx, name)) !== null) {
+    throw apiError("conflict", { reason: "company_name_taken" });
+  }
+
+  return await ctx.db.insert("companies", {
+    workosId,
+    name,
+    nameKey: companyNameKey(name),
+    isActive: true,
+  });
 }
 
 /** Longest industry we store, so a stray paste cannot fill the field. */

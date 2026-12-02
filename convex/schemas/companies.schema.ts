@@ -4,6 +4,7 @@ import { v } from "convex/values";
 export const companiesTable = defineTable({
   workosId: v.string(),
   name: v.string(),
+  nameKey: v.optional(v.string()),
   isActive: v.boolean(),
   profilePictureMediaId: v.optional(v.id("mediaUploads")),
   bannerMediaId: v.optional(v.id("mediaUploads")),
@@ -14,4 +15,5 @@ export const companiesTable = defineTable({
   onboardingCompletedAt: v.optional(v.number()),
 })
   .index("by_workosId", ["workosId"])
+  .index("by_nameKey", ["nameKey"])
   .index("by_isActive", ["isActive"]);

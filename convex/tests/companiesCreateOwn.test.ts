@@ -3,7 +3,7 @@ import { WorkOS } from "@workos-inc/node";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
-import { getCompanyByWorkosId } from "../models/companies";
+import { createCompany, getCompanyByWorkosId } from "../models/companies";
 import schema from "../schema";
 import { expectApiError, seedCreatorId, seedOpportunity, seedOperator, seedUser } from "./helpers";
 
@@ -106,6 +106,25 @@ describe("companies.createOwn", () => {
     );
     expect(workos.createOrganization).not.toHaveBeenCalled();
   });
+
+  test.each(["Taken Co", "taken co", "  TAKEN   CO "])(
+    "refuses %j once a company goes by that name, before making an organization",
+    async (name) => {
+      const t = convexTest(schema, modules);
+      await t.run(
+        async (ctx) => await createCompany(ctx, { workosId: "org_taken", name: "Taken Co" }),
+      );
+      const asCreator = await seedUser(t, { subject: "late_founder" });
+      const workos = stubWorkos();
+
+      await expectApiError(
+        () => asCreator.action(api.companies.createOwn, { name }),
+        "conflict",
+        "company_name_taken",
+      );
+      expect(workos.createOrganization).not.toHaveBeenCalled();
+    },
+  );
 
   /**
    * Converting a creator with work in flight would strand creator-scoped rows,

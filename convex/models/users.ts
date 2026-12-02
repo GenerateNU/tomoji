@@ -11,7 +11,7 @@ import { requireNonBlank } from "../lib/validation";
 import schema from "../schema";
 import type { companyRole } from "../schemas/companyUsers.schema";
 import type { Infer } from "convex/values";
-import { getCompanyByWorkosId } from "./companies";
+import { companyNameKey, getCompanyByWorkosId } from "./companies";
 import { getCompanyUser, getCompanyUserByUserId } from "./companyUsers";
 import { getCreatorByUserId, hasCreatorActivity } from "./creators";
 
@@ -380,6 +380,7 @@ export async function applyMembership(ctx: MutationCtx, event: MembershipEvent):
     (await ctx.db.insert("companies", {
       workosId: event.organizationId,
       name: event.organizationName!,
+      nameKey: companyNameKey(event.organizationName!),
       isActive: true,
     }));
 

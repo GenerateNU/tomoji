@@ -255,5 +255,5 @@ test("Settings tabs work by keyboard and Payment and General fit desktop and mob
 test("signed-out visitors to the actual Settings route land on log in", async ({ page }) => {
   await page.goto("/settings");
   await expect(page).toHaveURL(/\/login\?next=%2Fsettings$/);
-  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome back!" })).toBeVisible();
 });

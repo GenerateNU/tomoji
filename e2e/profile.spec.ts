@@ -618,7 +618,7 @@ test("creator profile fits desktop and mobile with long names and links", async 
 test("signed-out visitors to the actual Profile route land on log in", async ({ page }) => {
   await page.goto("/profile");
   await expect(page).toHaveURL(/\/login\?next=%2Fprofile$/);
-  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome back!" })).toBeVisible();
 });
 
 test("profile saves only changed fields and can clear GitHub without changing other data", async ({

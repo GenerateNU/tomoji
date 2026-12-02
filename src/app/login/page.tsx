@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Logo } from "@/components/logo";
 import { AuthLayout } from "@/features/auth/components/auth-layout";
 import { safeNext } from "@/features/auth/lib/access";
 import { signInNotice } from "@/features/auth/lib/callback-error";
@@ -12,7 +13,7 @@ export default async function LogInPage(props: PageProps<"/login">) {
   const notice = signInNotice(error);
 
   return (
-    <AuthLayout title="Welcome back">
+    <AuthLayout brand={<Logo size={20} />} title="Welcome back!" description="We missed you.">
       <LogInForm notice={notice} next={safeNext(next)} />
     </AuthLayout>
   );

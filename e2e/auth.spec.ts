@@ -5,19 +5,19 @@ import { expect, test } from "@playwright/test";
 test("signed-out visitors to app pages land on log in", async ({ page }) => {
   await page.goto("/opportunities");
   await expect(page).toHaveURL(/\/login\?next=%2Fopportunities$/);
-  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome back!" })).toBeVisible();
 });
 
 test("signed-out visitors to home land on log in", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveURL(/\/login$/);
-  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome back!" })).toBeVisible();
 });
 
 test("signed-out visitors to workspace members land on log in", async ({ page }) => {
   await page.goto("/team");
   await expect(page).toHaveURL(/\/login\?next=%2Fteam$/);
-  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome back!" })).toBeVisible();
 });
 
 test("log in, sign up and forgot password link to each other", async ({ page }) => {

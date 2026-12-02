@@ -9,7 +9,7 @@ export function invitationError(error: unknown, operation: "send" | "cancel"): s
     const reason = data && typeof data === "object" && "reason" in data ? data.reason : null;
     if (reason === "invite_already_pending") return "That email already has a pending invitation.";
     if (reason === "already_registered")
-      return "That email is already registered. Ask a workspace admin for help.";
+      return "That email already has an account, so it can't be invited to this workspace.";
   }
   if (operation === "cancel" && code === "not_found")
     return "This invitation is no longer available. Check the pending list.";

@@ -35,6 +35,9 @@ Nav items come from `components/app-sidebar.tsx` by account type (creator, compa
 with an `href` is a link and an item without one is shown disabled as "coming soon", so give a nav item
 its `href` when its page ships. Below `md` the sidebar becomes a top bar with a navigation drawer; the
 sidebar sits in its own error boundary so a failed account read doesn't take the page down with it.
+For company users the account menu's "Settings" and "Workspace members" entries open the
+settings modal (see [Company settings](#company-settings)) instead of linking; `/team` still
+works but is no longer linked. Creators and operators keep the `/settings` link.
 Notifications open in the bell popover on the desktop home page or mobile top bar.
 The standalone `/notifications` page and its account-menu entry have been removed.
 
@@ -115,6 +118,30 @@ from `xAccounts.me`. X linking is independent of the Profile Save/Cancel control
 Browser tests use isolated Convex and authentication fixtures. Their screenshots
 verify layout and interaction states, not live Stripe, WorkOS email, X authorization,
 or S3 behavior.
+
+### Company settings
+
+`features/settings/` holds the settings modal that company users open from the account
+menu: Profile and Account under "You", Company profile and Workspace members under the
+company's name. `AppShell` tracks one overlay at a time (`profile`, or `settings` with a
+tab), so each menu entry opens the modal on its own tab. On narrow screens the modal is
+full screen and the section list becomes a scrolling row.
+
+- **Drafts and saving.** Text fields (name, website, description) keep their drafts in the
+  open dialog, so they survive tab switches. A Cancel / Save changes bar appears only while a
+  panel is dirty, and Enter submits. Closing with unsaved changes asks "Discard changes?".
+  Images upload as soon as they are picked, and closing is blocked while anything saves.
+- **Who can do what.** Everyone edits their own name and photo and password, and can delete
+  their own account (a company's only admin cannot). Only admins edit the company profile,
+  invite, resend, revoke, change roles, or remove people; members see those fields read-only
+  and never load pending invitations. These checks only shape the UI; the backend enforces
+  them (see [Managing a company's team](BACKEND.md#managing-a-companys-team)).
+- **Team table.** Members (`companyUsers.list`) and pending invitations (`invites.listMine`)
+  load 100 at a time with Load more, and are sorted by name on the client, so sorting covers
+  only the rows loaded. Invitations past their expiry show "Invite expired". Removing a member
+  and revoking an invitation ask for confirmation.
+- **Deleting an account** signs the user out straight away. The account is already gone on
+  the server, so the dialog stays pending rather than reading anything further.
 
 ### The operator dashboard
 

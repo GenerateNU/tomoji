@@ -1,0 +1,29 @@
+import { errorCode, errorMessage, errorReason } from "@/lib/errors";
+import { invitationError } from "@/features/team/lib/invitation-errors";
+
+const REASONS: Record<string, string> = {
+  name_blank: "Enter your name.",
+  name_too_long: "Use 100 characters or fewer for your name.",
+  last_admin: "Make someone else an admin first. A company needs at least one admin.",
+  cannot_change_own_role: "You can't change your own role.",
+  cannot_remove_self: "You can't remove yourself. Delete your account instead.",
+  invite_not_resendable: "This invitation can no longer be resent. Revoke it and invite again.",
+  too_many_invites: "Invite up to 20 people at a time.",
+  no_invites: "Enter at least one email address.",
+};
+
+/** Copy for a failed settings action, keyed by the backend's reason first. */
+export function settingsError(error: unknown, fallback?: string): string {
+  const reason = errorReason(error);
+  if (reason !== null && reason in REASONS) return REASONS[reason];
+  const code = errorCode(error);
+  if (code === "not_found") return "That person or invitation is no longer available.";
+  if (code === "forbidden") return "Only company admins can do this.";
+  if (code === "upstream_failure" && fallback) return fallback;
+  return errorMessage(error);
+}
+
+/** Pending-invite failures keep the existing "check before retrying" wording. */
+export function revokeError(error: unknown): string {
+  return invitationError(error, "cancel");
+}

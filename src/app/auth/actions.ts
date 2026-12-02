@@ -11,6 +11,7 @@ import {
   type AuthFlow,
 } from "@/features/auth/lib/auth-errors";
 import { echoable, parseForm, type FormState } from "@/features/auth/lib/form";
+import { clearPendingCompany, savePendingCompany } from "@/features/auth/lib/pending-company";
 import {
   clearPendingAuth,
   readPendingAuth,
@@ -20,6 +21,8 @@ import {
   forgotPasswordRules,
   logInRules,
   resetPasswordRules,
+  isAccountType,
+  MAX_COMPANY_NAME,
   signUpRules,
   verifyEmailRules,
   type ForgotPasswordField,
@@ -33,6 +36,9 @@ import {
 // view from the user's role.
 const HOME = "/";
 
+/** Where a company signup lands, to create the company it asked for. */
+const PREPARING_COMPANY = "/onboarding/company/preparing";
+
 const userManagement = () => getWorkOS().userManagement;
 const clientId = () => process.env.WORKOS_CLIENT_ID!;
 // saveSession only uses this URL to decide cookie settings (domain, secure).
@@ -43,13 +49,34 @@ export async function signOutAction() {
   await signOut({ returnTo });
 }
 
+/** Drops the held company name once the company it describes exists. */
+export async function companyCreatedAction(): Promise<void> {
+  await clearPendingCompany();
+}
+
 export async function signUpAction(
   _previous: FormState<SignUpField>,
   formData: FormData,
 ): Promise<FormState<SignUpField>> {
   const parsed = parseForm(formData, signUpRules);
   if (!parsed.ok) return parsed.state;
-  const { firstName, lastName, email, password } = parsed.data;
+  const { firstName, lastName, email, password, companyName } = parsed.data;
+  const accountType = isAccountType(parsed.data.accountType) ? parsed.data.accountType : "creator";
+  if (accountType === "company") {
+    const problem =
+      companyName === ""
+        ? "Company name required"
+        : companyName.length > MAX_COMPANY_NAME
+          ? `Keep this under ${MAX_COMPANY_NAME} characters`
+          : null;
+    if (problem !== null) {
+      return {
+        values: echoable(parsed.data),
+        fieldErrors: { companyName: problem },
+        formError: null,
+      };
+    }
+  }
 
   // Every self-serve account starts as a creator; the user.created webhook
   // syncs it into Convex. A retry after a half-finished attempt hits
@@ -66,7 +93,12 @@ export async function signUpAction(
     return failureState("sign_up", error, parsed.data);
   }
 
-  return signIn("sign_up", parsed.data, email, safeNext(formData.get("next")), () =>
+  // Held until the account exists: creating the company needs a signed-in
+  // caller, and verifying an email can happen in between.
+  if (accountType === "company") await savePendingCompany(companyName);
+  const next = accountType === "company" ? PREPARING_COMPANY : safeNext(formData.get("next"));
+
+  return signIn("sign_up", parsed.data, email, next, () =>
     userManagement().authenticateWithPassword({
       clientId: clientId(),
       email,

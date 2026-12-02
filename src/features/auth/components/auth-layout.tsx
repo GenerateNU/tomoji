@@ -5,10 +5,13 @@ import type { ReactNode } from "react";
 export function AuthLayout({
   title,
   description,
+  brand,
   children,
 }: {
   title: string;
   description?: string;
+  /** Shown above the title, e.g. the wordmark on the role picker. */
+  brand?: ReactNode;
   children: ReactNode;
 }) {
   return (
@@ -16,6 +19,7 @@ export function AuthLayout({
       <main className="flex items-center justify-center px-4 py-12 sm:px-6">
         <div className="grid w-full max-w-sm gap-6">
           <header className="grid gap-2">
+            {brand && <div className="mb-2">{brand}</div>}
             <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
             {description && <p className="text-sm text-muted-foreground">{description}</p>}
           </header>

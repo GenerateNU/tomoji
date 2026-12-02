@@ -4,11 +4,31 @@ import { email, required, type Rules } from "./form";
  * Field rules for each auth form. The forms check them as the user types and
  * the server actions check them again, so both always agree.
  */
-export type SignUpField = "firstName" | "lastName" | "email" | "password";
+/** Matches the limit `companies.createOwn` enforces. */
+export const MAX_COMPANY_NAME = 120;
+
+export const ACCOUNT_TYPES = ["creator", "company"] as const;
+export type AccountType = (typeof ACCOUNT_TYPES)[number];
+
+export function isAccountType(value: unknown): value is AccountType {
+  return typeof value === "string" && (ACCOUNT_TYPES as readonly string[]).includes(value);
+}
+
+export type SignUpField =
+  | "firstName"
+  | "lastName"
+  | "email"
+  | "password"
+  | "accountType"
+  | "companyName";
 export const signUpRules: Rules<SignUpField> = {
   firstName: [required("First name required")],
   lastName: [required("Last name required")],
   email: [required("Email required"), email()],
+  accountType: [required("Choose what you're signing up as")],
+  // Required only for a company; parseForm checks every field in the rules, so
+  // signUpAction validates this one instead.
+  companyName: [],
   // No strength rules here: WorkOS's password policy decides, and its
   // rejection shows on the field as "Choose a stronger password."
   password: [required("Password required")],

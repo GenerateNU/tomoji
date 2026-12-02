@@ -54,12 +54,12 @@ export const me = query({
 
     if (user.role !== "company") return { ...base, role: user.role };
 
+    // A self-serve signup creates its organization while already signed in, so
+    // the token it holds was minted before the membership existed and carries
+    // no organization. The client re-scopes the session straight after; until
+    // that lands the account is no more ready than one awaiting its webhook.
     const orgId = findOrgId(identity);
-    if (orgId === null) {
-      throw apiError("misconfigured", {
-        reason: "company account has no organization",
-      });
-    }
+    if (orgId === null) return { synced: false as const };
 
     // The membership row is authoritative. The token's role claim can be stale
     // until it refreshes, and `companyContext` already reads it from here.

@@ -90,6 +90,15 @@ describe("users.me", () => {
     expect(me.companyRole).toBe("admin");
   });
 
+  test("reports synced: false while a new company's session has no org yet", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "user_fresh_co", org: { id: "org_fresh", role: "admin" } });
+    // A self-serve signup holds a token minted before its membership existed.
+    const beforeSwitch = t.withIdentity(workosIdentity({ subject: "user_fresh_co" }));
+
+    expect(await beforeSwitch.query(api.users.me, {})).toEqual({ synced: false });
+  });
+
   test("rejects a deactivated account", async () => {
     const t = convexTest(schema, modules);
     const asUser = await seedUser(t, { subject: "me_deactivated" });

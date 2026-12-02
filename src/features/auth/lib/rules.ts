@@ -22,21 +22,18 @@ export function isAccountType(value: unknown): value is AccountType {
   return typeof value === "string" && (ACCOUNT_TYPES as readonly string[]).includes(value);
 }
 
-export type SignUpField =
-  | "firstName"
-  | "lastName"
-  | "email"
-  | "password"
-  | "accountType"
-  | "companyName";
+/** A company names itself on its own screen, before any of this. */
+export type CompanyNameField = "companyName";
+export const companyNameRules: Rules<CompanyNameField> = {
+  companyName: [required("Company name required")],
+};
+
+export type SignUpField = "firstName" | "lastName" | "email" | "password" | "accountType";
 export const signUpRules: Rules<SignUpField> = {
   firstName: [required("First name required")],
   lastName: [required("Last name required")],
   email: [required("Email required"), email()],
   accountType: [required("Choose what you're signing up as")],
-  // Required only for a company; parseForm checks every field in the rules, so
-  // signUpAction validates this one instead.
-  companyName: [],
   // No strength rules here: WorkOS's password policy decides, and its
   // rejection shows on the field as "Choose a stronger password."
   password: [required("Password required")],

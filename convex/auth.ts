@@ -1,7 +1,7 @@
 import { AuthKit, type AuthFunctions } from "@convex-dev/workos-authkit";
 import { components, internal } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
-import { toCompanyRole } from "./lib/identity";
+import { membershipFrom } from "./lib/identity";
 import {
   closeInvite,
   invitationFrom,
@@ -31,27 +31,6 @@ export const authKit = new AuthKit<DataModel>(components.workOSAuthKit, {
     "invitation.resent",
   ],
 });
-
-/**
- * What a membership webhook actually carries. There is deliberately no
- * organization name: WorkOS does not send one, and claiming otherwise is how
- * `applyMembership` came to read `undefined` and fail on every delivery.
- */
-type WorkosMembership = {
-  userId: string;
-  organizationId: string;
-  role: { slug: string };
-  status: string;
-};
-
-function membershipFrom(data: WorkosMembership) {
-  return {
-    workosUserId: data.userId,
-    organizationId: data.organizationId,
-    role: toCompanyRole(data.role.slug),
-    status: data.status,
-  };
-}
 
 export const { authKitEvent } = authKit.events({
   "user.created": async (ctx, event) => {

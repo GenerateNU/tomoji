@@ -1,12 +1,27 @@
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
-import { query } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { internalMutation, internalQuery, query } from "./_generated/server";
 import { requireIdentity } from "./lib/authz";
 import { apiError } from "./lib/errors";
-import { operatorMutation, operatorQuery } from "./lib/functions";
+import {
+  authedAction,
+  companyAction,
+  companyQuery,
+  operatorMutation,
+  operatorQuery,
+} from "./lib/functions";
 import { findOrgId } from "./lib/identity";
-import { requireMembership } from "./models/companyUsers";
-import { getUserByWorkosId, listUsers, setUserActive } from "./models/users";
+import { deleteWorkosUser, updateWorkosUser } from "./lib/workos";
+import { hasOtherActiveAdmin, requireMembership, requireNotLastAdmin } from "./models/companyUsers";
+import {
+  deactivateUser,
+  getUserByWorkosId,
+  listUsers,
+  setUserActive,
+  splitFullName,
+  upsertUser,
+} from "./models/users";
 import schema from "./schema";
 import { companyRole } from "./schemas/companyUsers.schema";
 import { userRole } from "./schemas/users.schema";
@@ -114,5 +129,117 @@ export const setActive = operatorMutation({
   returns: schema.doc("users"),
   handler: async (ctx, args) => {
     return await setUserActive(ctx, args.userId, args.isActive);
+  },
+});
+
+/**
+ * Renames the caller. The first word of `name` is the first name and the rest
+ * the last name. WorkOS holds the name, so it is changed there first and the
+ * row stores what WorkOS returns; the `user.updated` webhook repeats the same
+ * write harmlessly.
+ *
+ * Safe to retry.
+ *
+ * @throws `invalid_state` with reason `name_blank` or `name_too_long`.
+ * @throws `upstream_failure` if WorkOS rejects the change.
+ */
+export const updateMe = authedAction({
+  args: { name: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const names = splitFullName(args.name);
+    const updated = await updateWorkosUser(ctx.user.workosId, names);
+    await ctx.runMutation(internal.users.applyProfile, {
+      workosId: ctx.user.workosId,
+      email: updated.email,
+      firstName: updated.firstName,
+      lastName: updated.lastName,
+    });
+    return null;
+  },
+});
+
+/**
+ * Whether the caller may delete their own account right now, so a client can
+ * explain the refusal before asking. `removeMe` enforces the same rule.
+ */
+export const removeMeStatus = companyQuery({
+  args: {},
+  returns: v.union(
+    v.object({ allowed: v.literal(true), reason: v.null() }),
+    v.object({ allowed: v.literal(false), reason: v.literal("last_admin") }),
+  ),
+  handler: async (ctx) => {
+    const { membership } = ctx;
+    if (
+      membership.role === "admin" &&
+      !(await hasOtherActiveAdmin(ctx, membership.companyId, membership._id))
+    ) {
+      return { allowed: false as const, reason: "last_admin" as const };
+    }
+    return { allowed: true as const, reason: null };
+  },
+});
+
+/**
+ * Deletes the caller's own account. Company users only, and never a company's
+ * last admin, who would leave no one able to manage it. Campaigns and payments
+ * stay with the company; the account is deactivated, not erased.
+ *
+ * Retrying after success fails with `account_deactivated`, which a client can
+ * treat as done.
+ *
+ * @throws `invalid_state` with reason `last_admin`.
+ * @throws `upstream_failure` if WorkOS rejects the deletion.
+ */
+export const removeMe = companyAction({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    const workosId: string = await ctx.runQuery(internal.users.deletableSelf, {
+      membershipId: ctx.membership._id,
+    });
+    await deleteWorkosUser(workosId);
+    await ctx.runMutation(internal.users.applyDeletion, { workosId });
+    return null;
+  },
+});
+
+/** Writes the profile WorkOS returned after a rename. */
+export const applyProfile = internalMutation({
+  args: {
+    workosId: v.string(),
+    email: v.string(),
+    firstName: v.union(v.string(), v.null()),
+    lastName: v.union(v.string(), v.null()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await upsertUser(ctx, args);
+    return null;
+  },
+});
+
+/** The WorkOS id to delete, once the caller is allowed to delete themselves. */
+export const deletableSelf = internalQuery({
+  args: { membershipId: v.id("companyUsers") },
+  returns: v.string(),
+  handler: async (ctx, args) => {
+    const membership = await ctx.db.get("companyUsers", args.membershipId);
+    if (membership === null) throw apiError("not_found", { resource: "member" });
+    await requireNotLastAdmin(ctx, membership);
+    const user = await ctx.db.get("users", membership.userId);
+    if (user === null) throw apiError("not_found", { resource: "user" });
+    return user.workosId;
+  },
+});
+
+/** Deactivates the account WorkOS has deleted. */
+export const applyDeletion = internalMutation({
+  args: { workosId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await deactivateUser(ctx, args.workosId);
+    return null;
   },
 });

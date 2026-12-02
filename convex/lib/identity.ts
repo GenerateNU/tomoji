@@ -19,3 +19,25 @@ export function toCompanyRole(slug: unknown): Infer<typeof companyRole> {
   if (slug === "admin" || slug === "member") return slug;
   throw apiError("misconfigured", { reason: "unknown_company_role" });
 }
+
+/**
+ * What a WorkOS organization membership carries, whether it arrives in a
+ * webhook or as an API response. There is deliberately no organization name:
+ * WorkOS does not send one, and claiming otherwise is how `applyMembership`
+ * came to read `undefined` and fail on every delivery.
+ */
+export type WorkosMembership = {
+  userId: string;
+  organizationId: string;
+  role: { slug: string };
+  status: string;
+};
+
+export function membershipFrom(data: WorkosMembership) {
+  return {
+    workosUserId: data.userId,
+    organizationId: data.organizationId,
+    role: toCompanyRole(data.role.slug),
+    status: data.status,
+  };
+}

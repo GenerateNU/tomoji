@@ -14,6 +14,7 @@ import {
   requireRole,
   requireUser,
   setUserActive,
+  splitFullName,
   syncMembership,
   upsertUser,
 } from "../../models/users";
@@ -1594,5 +1595,45 @@ describe("the Tomoji staff org", () => {
     await seedUser(t, { subject: "staff6", org: { id: "org_acme" } });
 
     expect(await requireSeededUser(t, "staff6")).toMatchObject({ role: "company" });
+  });
+});
+
+describe("splitFullName", () => {
+  test.each([
+    {
+      name: "Ada Lovelace",
+      expected: { firstName: "Ada", lastName: "Lovelace" },
+    },
+    {
+      name: "  Ada   Lovelace  ",
+      expected: { firstName: "Ada", lastName: "Lovelace" },
+    },
+    {
+      name: "Ada Augusta King",
+      expected: { firstName: "Ada", lastName: "Augusta King" },
+    },
+    { name: "Cher", expected: { firstName: "Cher", lastName: "" } },
+    { name: "  Cher  ", expected: { firstName: "Cher", lastName: "" } },
+  ])("splits $name into $expected", ({ name, expected }) => {
+    expect(splitFullName(name)).toEqual(expected);
+  });
+
+  test("accepts a name of exactly 100 characters", () => {
+    expect(splitFullName("a".repeat(100))).toEqual({
+      firstName: "a".repeat(100),
+      lastName: "",
+    });
+  });
+
+  test.each([
+    { label: "empty", name: "", reason: "name_blank" },
+    { label: "whitespace-only", name: " \t\n ", reason: "name_blank" },
+    {
+      label: "over 100 characters",
+      name: "a".repeat(101),
+      reason: "name_too_long",
+    },
+  ])("rejects a $label name", async ({ name, reason }) => {
+    await expectApiError(async () => splitFullName(name), "invalid_state", reason);
   });
 });

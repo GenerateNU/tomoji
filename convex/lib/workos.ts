@@ -103,3 +103,99 @@ export async function revokeInvite(workosInvitationId: string): Promise<void> {
     throw apiError("upstream_failure", { reason: "workos_revoke_failed" });
   }
 }
+
+/** The HTTP status the SDK attaches to the errors it throws, if any. */
+function statusOf(error: unknown): number | undefined {
+  return (error as { status?: number } | null)?.status;
+}
+
+/** Changes a user's name in WorkOS and returns the profile WorkOS now holds. */
+export async function updateWorkosUser(
+  workosUserId: string,
+  names: { firstName: string; lastName: string },
+) {
+  const client = workosClient();
+  try {
+    return await client.userManagement.updateUser({ userId: workosUserId, ...names });
+  } catch {
+    throw apiError("upstream_failure", { reason: "workos_user_update_failed" });
+  }
+}
+
+/** Deletes a user in WorkOS. A user WorkOS no longer has counts as deleted. */
+export async function deleteWorkosUser(workosUserId: string): Promise<void> {
+  const client = workosClient();
+  try {
+    await client.userManagement.deleteUser(workosUserId);
+  } catch (error) {
+    if (statusOf(error) === 404) return;
+    throw apiError("upstream_failure", { reason: "workos_user_delete_failed" });
+  }
+}
+
+/**
+ * The id of a user's active membership in an organization, or null. We do not
+ * store membership ids, so every change to a membership looks it up first.
+ */
+export async function findWorkosMembershipId(
+  organizationId: string,
+  workosUserId: string,
+): Promise<string | null> {
+  const client = workosClient();
+  try {
+    const memberships = await client.userManagement.listOrganizationMemberships({
+      organizationId,
+      userId: workosUserId,
+      statuses: ["active"],
+    });
+    return memberships.data[0]?.id ?? null;
+  } catch {
+    throw apiError("upstream_failure", { reason: "workos_membership_failed" });
+  }
+}
+
+/** Changes a membership's role and returns the membership WorkOS now holds. */
+export async function updateWorkosMembershipRole(
+  membershipId: string,
+  roleSlug: Infer<typeof companyRole>,
+) {
+  const client = workosClient();
+  try {
+    return await client.userManagement.updateOrganizationMembership(membershipId, { roleSlug });
+  } catch {
+    throw apiError("upstream_failure", { reason: "workos_membership_failed" });
+  }
+}
+
+/** Ends a membership in WorkOS. A membership WorkOS no longer has counts as removed. */
+export async function removeWorkosMembership(membershipId: string): Promise<void> {
+  const client = workosClient();
+  try {
+    await client.userManagement.deleteOrganizationMembership(membershipId);
+  } catch (error) {
+    if (statusOf(error) === 404) return;
+    throw apiError("upstream_failure", { reason: "workos_membership_failed" });
+  }
+}
+
+/**
+ * Re-sends a pending invitation and returns it with its new expiry. WorkOS
+ * refuses invitations that were already accepted, revoked, or expired with a
+ * 400 or 422; the exact code is not documented, so both mean the same here.
+ *
+ * @throws `not_found` if WorkOS no longer has the invitation.
+ * @throws `invalid_state` with reason `invite_not_resendable`.
+ */
+export async function resendWorkosInvite(workosInvitationId: string) {
+  const client = workosClient();
+  try {
+    return await client.userManagement.resendInvitation(workosInvitationId);
+  } catch (error) {
+    const status = statusOf(error);
+    if (status === 404) throw apiError("not_found", { resource: "invite" });
+    if (status === 400 || status === 422) {
+      throw apiError("invalid_state", { reason: "invite_not_resendable" });
+    }
+    throw apiError("upstream_failure", { reason: "workos_resend_failed" });
+  }
+}

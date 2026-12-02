@@ -16,4 +16,5 @@ export const companyUsersTable = defineTable({
   .index("by_userId", ["userId"])
   .index("by_userId_and_isActive", ["userId", "isActive"])
   .index("by_companyId", ["companyId"])
+  .index("by_companyId_and_role_and_isActive", ["companyId", "role", "isActive"])
   .index("by_userId_and_companyId", ["userId", "companyId"]);

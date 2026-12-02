@@ -1,5 +1,5 @@
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
-import { ConvexError, v } from "convex/values";
+import { ConvexError, v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
@@ -10,10 +10,22 @@ import {
   operatorQuery,
 } from "./lib/functions";
 import { apiError, type ApiErrorData } from "./lib/errors";
-import { requireNonBlank } from "./lib/validation";
-import { createWorkosOrganization, revokeInvite, sendInvite } from "./lib/workos";
+import { isEmailAddress, requireNonBlank } from "./lib/validation";
+import {
+  createWorkosOrganization,
+  resendWorkosInvite,
+  revokeInvite,
+  sendInvite,
+} from "./lib/workos";
 import { createCompany, requireCompany } from "./models/companies";
-import { listCompanyInvites, listInvitesByKind, requireRevocableInvite } from "./models/invites";
+import {
+  invitationFrom,
+  listCompanyInvites,
+  listInvitesByKind,
+  refreshInvite,
+  requireRevocableInvite,
+} from "./models/invites";
+import { getEmailOwner, normalizeEmail } from "./models/users";
 import schema from "./schema";
 import { companyRole } from "./schemas/companyUsers.schema";
 import { inviteKind } from "./schemas/invites.schema";
@@ -104,14 +116,105 @@ export const inviteTeammate = companyAdminAction({
   args: { email: v.string(), role: companyRole },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await sendInvite({
-      email: requireNonBlank(args.email, "email"),
-      organizationId: ctx.orgId,
-      roleSlug: args.role,
+    const email = normalizeEmail(requireNonBlank(args.email, "email"));
+    const registered: string[] = await ctx.runQuery(internal.invites.registeredEmails, {
+      emails: [email],
     });
+    if (registered.length > 0) throw apiError("conflict", { reason: "already_registered" });
+    await sendInvite({ email, organizationId: ctx.orgId, roleSlug: args.role });
     return null;
   },
 });
+
+/**
+ * The addresses that already belong to an account: a creator, an operator, or
+ * anyone in any company, this one included. WorkOS would happily invite them
+ * into another organization, but one email is one account here, so teammate
+ * invites refuse them first. Deleted accounts release their email, as in
+ * `getEmailOwner`.
+ */
+export const registeredEmails = internalQuery({
+  args: { emails: v.array(v.string()) },
+  returns: v.array(v.string()),
+  handler: async (ctx, args) => {
+    const registered: string[] = [];
+    for (const email of args.emails) {
+      if ((await getEmailOwner(ctx, email)) !== null) registered.push(email);
+    }
+    return registered;
+  },
+});
+
+/** The most addresses `inviteTeammates` accepts in one call. */
+const MAX_TEAMMATE_INVITES = 20;
+
+const inviteOutcome = v.union(
+  v.literal("sent"),
+  v.literal("invite_already_pending"),
+  v.literal("already_registered"),
+  v.literal("invalid_email"),
+  v.literal("failed"),
+);
+
+/**
+ * Invites several teammates into the caller's company at once, all with the
+ * same role. Addresses are trimmed, lowercased, and de-duplicated, and each
+ * gets its own outcome, in input order, so one bad address does not stop the
+ * rest. A deployment without a WorkOS key fails the whole call.
+ *
+ * Safe to retry: addresses already invited come back as `invite_already_pending`.
+ *
+ * @throws `invalid_state` with reason `no_invites` or `too_many_invites`.
+ */
+export const inviteTeammates = companyAdminAction({
+  args: { emails: v.array(v.string()), role: companyRole },
+  returns: v.array(v.object({ email: v.string(), result: inviteOutcome })),
+  handler: async (ctx, args) => {
+    const emails = [...new Set(args.emails.map(normalizeEmail))];
+    if (emails.length === 0) throw apiError("invalid_state", { reason: "no_invites" });
+    if (emails.length > MAX_TEAMMATE_INVITES) {
+      throw apiError("invalid_state", { reason: "too_many_invites" });
+    }
+
+    const registered = new Set<string>(
+      await ctx.runQuery(internal.invites.registeredEmails, {
+        emails: emails.filter(isEmailAddress),
+      }),
+    );
+
+    const results: { email: string; result: Infer<typeof inviteOutcome> }[] = [];
+    for (const email of emails) {
+      if (!isEmailAddress(email)) {
+        results.push({ email, result: "invalid_email" });
+        continue;
+      }
+      if (registered.has(email)) {
+        results.push({ email, result: "already_registered" });
+        continue;
+      }
+      try {
+        await sendInvite({ email, organizationId: ctx.orgId, roleSlug: args.role });
+        results.push({ email, result: "sent" });
+      } catch (error) {
+        results.push({ email, result: outcomeOf(error) });
+      }
+    }
+    return results;
+  },
+});
+
+/** Maps a failed `sendInvite` to an outcome; a misconfigured deployment aborts instead. */
+function outcomeOf(error: unknown): "invite_already_pending" | "already_registered" | "failed" {
+  if (error instanceof ConvexError) {
+    const data = error.data as ApiErrorData;
+    if (data.code === "misconfigured") throw error;
+    if (data.code === "conflict") {
+      if (data.reason === "invite_already_pending") return "invite_already_pending";
+      if (data.reason === "already_registered") return "already_registered";
+    }
+  }
+  return "failed";
+}
 
 /** The caller's company's outstanding invitations, newest first. */
 export const listMine = companyAdminQuery({
@@ -146,6 +249,37 @@ export const revokeMine = companyAdminAction({
       companyId: ctx.membership.companyId,
     });
     await revokeInvite(workosId);
+    return null;
+  },
+});
+
+/**
+ * Re-sends one of the caller's company's pending invitations, which emails the
+ * recipient again and extends the expiry. The row takes the expiry WorkOS
+ * returns; the `invitation.resent` webhook repeats the write harmlessly.
+ *
+ * Each call emails the recipient again.
+ *
+ * @throws `not_found` if the invitation is missing, belongs to another company,
+ * or WorkOS no longer has it.
+ * @throws `invalid_state` with reason `invite_not_resendable` if WorkOS refuses
+ * because it was already accepted, revoked, or expired.
+ * @throws `upstream_failure` for any other WorkOS failure.
+ */
+export const resendMine = companyAdminAction({
+  args: { inviteId: v.id("invites") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const workosId: string = await ctx.runQuery(internal.invites.revocableWorkosId, {
+      inviteId: args.inviteId,
+      companyId: ctx.membership.companyId,
+    });
+    const invitation = invitationFrom(await resendWorkosInvite(workosId));
+    await ctx.runMutation(internal.invites.applyResend, {
+      workosId: invitation.workosId,
+      email: invitation.email,
+      expiresAt: invitation.expiresAt,
+    });
     return null;
   },
 });
@@ -193,5 +327,15 @@ export const revocableWorkosId = internalQuery({
   handler: async (ctx, args) => {
     const invite = await requireRevocableInvite(ctx, args.inviteId, args.companyId);
     return invite.workosId;
+  },
+});
+
+/** Writes the expiry WorkOS returned after a resend. */
+export const applyResend = internalMutation({
+  args: { workosId: v.string(), email: v.string(), expiresAt: v.number() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await refreshInvite(ctx, args);
+    return null;
   },
 });

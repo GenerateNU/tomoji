@@ -118,6 +118,17 @@ export type WorkosProfile = {
   lastName?: string | null;
 };
 
+/**
+ * Splits a display name into WorkOS's two fields: the first word is the first
+ * name and everything after it the last name, which is empty for one word.
+ *
+ * @throws `invalid_state` with reason `name_blank` or `name_too_long`.
+ */
+export function splitFullName(name: string): { firstName: string; lastName: string } {
+  const [firstName, ...rest] = requireNonBlank(name, "name", 100).split(/\s+/);
+  return { firstName, lastName: rest.join(" ") };
+}
+
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }

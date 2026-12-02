@@ -6,10 +6,12 @@ import { getCompanyByWorkosId } from "../../models/companies";
 import {
   getCompanyUser,
   getCompanyUserByUserId,
+  hasOtherActiveAdmin,
   listCompanyUsers,
   requireMembership,
+  requireNotLastAdmin,
 } from "../../models/companyUsers";
-import { getUserByWorkosId, removeMembership } from "../../models/users";
+import { deactivateUser, getUserByWorkosId, removeMembership } from "../../models/users";
 import schema from "../../schema";
 import { expectApiError, seedProfilePictureUpload, seedUser, type TestConvex } from "../helpers";
 
@@ -358,5 +360,165 @@ describe("listCompanyUsers", () => {
     const { page } = await listPage(t, companyId);
 
     expect(page.map((m) => m.email)).toEqual(["active@acme.com"]);
+  });
+});
+
+describe("hasOtherActiveAdmin", () => {
+  async function membershipOf(t: TestConvex, subject: string, orgId: string) {
+    const { userId, companyId } = await idsFor(t, subject, orgId);
+    const membership = await t.run(async (ctx) => await getCompanyUser(ctx, userId, companyId));
+    if (membership === null) throw new Error(`expected seeded membership ${subject}`);
+    return membership;
+  }
+
+  async function check(t: TestConvex, subject: string, orgId: string) {
+    const target = await membershipOf(t, subject, orgId);
+    return await t.run(async (ctx) => await hasOtherActiveAdmin(ctx, target.companyId, target._id));
+  }
+
+  test("is false when the excluded admin is the only admin", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, {
+      subject: "adm_sole",
+      org: { id: "org_acme", role: "admin" },
+    });
+    await seedUser(t, {
+      subject: "adm_plain_member",
+      org: { id: "org_acme", role: "member" },
+    });
+
+    expect(await check(t, "adm_sole", "org_acme")).toBe(false);
+  });
+
+  test("is true when another active admin exists", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, {
+      subject: "adm_first",
+      org: { id: "org_acme", role: "admin" },
+    });
+    await seedUser(t, {
+      subject: "adm_second",
+      org: { id: "org_acme", role: "admin" },
+    });
+
+    expect(await check(t, "adm_first", "org_acme")).toBe(true);
+  });
+
+  test("ignores an admin whose membership has ended", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, {
+      subject: "adm_stays",
+      org: { id: "org_acme", role: "admin" },
+    });
+    await seedUser(t, {
+      subject: "adm_left",
+      org: { id: "org_acme", role: "admin" },
+    });
+    await t.run(
+      async (ctx) =>
+        await removeMembership(ctx, {
+          workosUserId: "adm_left",
+          organizationId: "org_acme",
+        }),
+    );
+
+    expect(await check(t, "adm_stays", "org_acme")).toBe(false);
+  });
+
+  test("ignores an admin whose account is deactivated", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, {
+      subject: "adm_active",
+      org: { id: "org_acme", role: "admin" },
+    });
+    await seedUser(t, {
+      subject: "adm_deactivated",
+      org: { id: "org_acme", role: "admin" },
+    });
+    await t.run(async (ctx) => await deactivateUser(ctx, "adm_deactivated"));
+
+    expect(await check(t, "adm_active", "org_acme")).toBe(false);
+  });
+
+  test("finds an active admin past a deactivated one", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, {
+      subject: "adm_target",
+      org: { id: "org_acme", role: "admin" },
+    });
+    await seedUser(t, {
+      subject: "adm_skipped",
+      org: { id: "org_acme", role: "admin" },
+    });
+    await seedUser(t, {
+      subject: "adm_found",
+      org: { id: "org_acme", role: "admin" },
+    });
+    await t.run(async (ctx) => await deactivateUser(ctx, "adm_skipped"));
+
+    expect(await check(t, "adm_target", "org_acme")).toBe(true);
+  });
+
+  test("does not count members or another company's admins", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, {
+      subject: "adm_mine",
+      org: { id: "org_acme", role: "admin" },
+    });
+    await seedUser(t, {
+      subject: "adm_member_only",
+      org: { id: "org_acme", role: "member" },
+    });
+    await seedUser(t, {
+      subject: "adm_elsewhere",
+      org: { id: "org_other", role: "admin" },
+    });
+
+    expect(await check(t, "adm_mine", "org_acme")).toBe(false);
+  });
+});
+
+describe("requireNotLastAdmin", () => {
+  async function run(t: TestConvex, subject: string, orgId: string) {
+    const { userId, companyId } = await idsFor(t, subject, orgId);
+    await t.run(async (ctx) => {
+      const membership = await getCompanyUser(ctx, userId, companyId);
+      if (membership === null) throw new Error(`expected seeded membership ${subject}`);
+      await requireNotLastAdmin(ctx, membership);
+    });
+  }
+
+  test("refuses the company's only admin", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, {
+      subject: "last_sole",
+      org: { id: "org_acme", role: "admin" },
+    });
+
+    await expectApiError(() => run(t, "last_sole", "org_acme"), "invalid_state", "last_admin");
+  });
+
+  test("allows an admin when another active admin remains", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, {
+      subject: "last_one",
+      org: { id: "org_acme", role: "admin" },
+    });
+    await seedUser(t, {
+      subject: "last_two",
+      org: { id: "org_acme", role: "admin" },
+    });
+
+    await expect(run(t, "last_one", "org_acme")).resolves.toBeUndefined();
+  });
+
+  test("allows a member regardless of how many admins there are", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, {
+      subject: "last_member",
+      org: { id: "org_acme", role: "member" },
+    });
+
+    await expect(run(t, "last_member", "org_acme")).resolves.toBeUndefined();
   });
 });

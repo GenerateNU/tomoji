@@ -1,42 +1,22 @@
 /// <reference types="vite/client" />
-import { WorkOS } from "@workos-inc/node";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { getCompanyByWorkosId } from "../models/companies";
 import { recordInvite } from "../models/invites";
+import { deactivateUser } from "../models/users";
 import schema from "../schema";
-import { expectApiError, seedOperator, seedUser, type TestConvex } from "./helpers";
+import {
+  expectApiError,
+  seedOperator,
+  seedUser,
+  stubWorkos,
+  workosError,
+  type TestConvex,
+} from "./helpers";
 
 const modules = import.meta.glob("../**/*.ts");
-
-// The SDK exports neither sub-client class, so the prototypes come from a
-// throwaway instance. Spying there intercepts every client the routes build.
-const client = new WorkOS("sk_test_tomoji");
-const userManagement = Object.getPrototypeOf(client.userManagement);
-const organizations = Object.getPrototypeOf(client.organizations);
-
-function stubWorkos() {
-  return {
-    sendInvitation: vi
-      .spyOn(userManagement, "sendInvitation")
-      .mockResolvedValue({ id: "invitation_sent" } as never),
-    revokeInvitation: vi
-      .spyOn(userManagement, "revokeInvitation")
-      .mockResolvedValue({ id: "invitation_revoked" } as never),
-    createOrganization: vi
-      .spyOn(organizations, "createOrganization")
-      .mockResolvedValue({ id: "org_created" } as never),
-  };
-}
-
-/** The errors WorkOS actually throws for a duplicate: a 400 carrying a code. */
-function workosDuplicateError(code: "email_already_invited" | "user_already_exists") {
-  const message =
-    code === "email_already_invited" ? "Email already invited." : "User already exists.";
-  return Object.assign(new Error(message), { status: 400, code, rawData: { message, code } });
-}
 
 let workos: ReturnType<typeof stubWorkos>;
 
@@ -151,7 +131,7 @@ describe("inviteCreator", () => {
   test("reports an email that already has an account as a conflict", async () => {
     const t = convexTest(schema, modules);
     const asOperator = await seedOperator(t, "op18");
-    workos.sendInvitation.mockRejectedValueOnce(workosDuplicateError("user_already_exists"));
+    workos.sendInvitation.mockRejectedValueOnce(workosError(400, "user_already_exists"));
 
     await expectApiError(
       () => asOperator.action(api.invites.inviteCreator, { email: "taken@example.com" }),
@@ -163,7 +143,7 @@ describe("inviteCreator", () => {
   test("reports an already pending invitation as a conflict", async () => {
     const t = convexTest(schema, modules);
     const asOperator = await seedOperator(t, "op4");
-    workos.sendInvitation.mockRejectedValueOnce(workosDuplicateError("email_already_invited"));
+    workos.sendInvitation.mockRejectedValueOnce(workosError(400, "email_already_invited"));
 
     await expectApiError(
       () => asOperator.action(api.invites.inviteCreator, { email: "dupe@example.com" }),
@@ -244,7 +224,7 @@ describe("inviteCompany", () => {
   test("reports the company it created when the invitation fails", async () => {
     const t = convexTest(schema, modules);
     const asOperator = await seedOperator(t, "op17");
-    workos.sendInvitation.mockRejectedValueOnce(workosDuplicateError("email_already_invited"));
+    workos.sendInvitation.mockRejectedValueOnce(workosError(400, "email_already_invited"));
 
     await expect(
       asOperator.action(api.invites.inviteCompany, {
@@ -340,6 +320,26 @@ describe("inviteTeammate", () => {
       roleSlug: "member",
       expiresInDays: 7,
     });
+  });
+
+  test("refuses an address that already has an account, without contacting WorkOS", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "admin_existing",
+      org: { id: "org_acme", role: "admin" },
+    });
+    await seedUser(t, { subject: "creator_existing", email: "creator@example.com" });
+
+    await expectApiError(
+      () =>
+        asAdmin.action(api.invites.inviteTeammate, {
+          email: " Creator@Example.com ",
+          role: "member",
+        }),
+      "conflict",
+      "already_registered",
+    );
+    expect(workos.sendInvitation).not.toHaveBeenCalled();
   });
 
   test("rejects a company member", async () => {
@@ -524,6 +524,308 @@ describe("revoke", () => {
       () => asOperator.action(api.invites.revoke, { inviteId: invite._id }),
       "upstream_failure",
       "workos_revoke_failed",
+    );
+  });
+});
+
+describe("resendMine", () => {
+  const RESENT_EXPIRES_AT = "2026-11-08T00:00:00.000Z";
+
+  async function seedAdminWithInvite(t: TestConvex, subject: string) {
+    const asAdmin = await seedUser(t, {
+      subject,
+      org: { id: "org_acme", role: "admin" },
+    });
+    const invite = await seedInvite(t, "i_acme", "org_acme");
+    return { asAdmin, invite };
+  }
+
+  function storedInvite(t: TestConvex, inviteId: Id<"invites">) {
+    return t.run(async (ctx) => await ctx.db.get("invites", inviteId));
+  }
+
+  test("resends the caller's company's invite and applies the new expiry from WorkOS", async () => {
+    const t = convexTest(schema, modules);
+    const { asAdmin, invite } = await seedAdminWithInvite(t, "resend_admin1");
+    workos.resendInvitation.mockResolvedValueOnce({
+      id: "i_acme",
+      email: "i_acme@example.com",
+      state: "pending",
+      expiresAt: RESENT_EXPIRES_AT,
+      organizationId: "org_acme",
+    } as never);
+
+    await asAdmin.action(api.invites.resendMine, { inviteId: invite._id });
+
+    expect(workos.resendInvitation).toHaveBeenCalledOnce();
+    expect(workos.resendInvitation.mock.calls[0][0]).toBe("i_acme");
+    expect((await storedInvite(t, invite._id))?.expiresAt).toBe(Date.parse(RESENT_EXPIRES_AT));
+    expect(Date.parse(RESENT_EXPIRES_AT)).toBeGreaterThan(EXPIRES_AT);
+  });
+
+  test("rejects another company's invite", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "resend_admin2",
+      org: { id: "org_acme", role: "admin" },
+    });
+    await seedCompany(t, "org_other");
+    const invite = await seedInvite(t, "i_other", "org_other");
+
+    await expectApiError(
+      () => asAdmin.action(api.invites.resendMine, { inviteId: invite._id }),
+      "not_found",
+    );
+    expect(workos.resendInvitation).not.toHaveBeenCalled();
+  });
+
+  test("rejects a company member", async () => {
+    const t = convexTest(schema, modules);
+    const asMember = await seedUser(t, {
+      subject: "resend_member",
+      org: { id: "org_acme", role: "member" },
+    });
+    const invite = await seedInvite(t, "i_acme", "org_acme");
+
+    await expectApiError(
+      () => asMember.action(api.invites.resendMine, { inviteId: invite._id }),
+      "forbidden",
+    );
+    expect(workos.resendInvitation).not.toHaveBeenCalled();
+  });
+
+  test.each([400, 422])(
+    "reports a WorkOS %i as an invite that can no longer be resent",
+    async (status) => {
+      const t = convexTest(schema, modules);
+      const { asAdmin, invite } = await seedAdminWithInvite(t, `resend_not_resendable_${status}`);
+      workos.resendInvitation.mockRejectedValueOnce(workosError(status));
+
+      await expectApiError(
+        () => asAdmin.action(api.invites.resendMine, { inviteId: invite._id }),
+        "invalid_state",
+        "invite_not_resendable",
+      );
+    },
+  );
+
+  test("reports an invitation WorkOS no longer has as not_found", async () => {
+    const t = convexTest(schema, modules);
+    const { asAdmin, invite } = await seedAdminWithInvite(t, "resend_admin3");
+    workos.resendInvitation.mockRejectedValueOnce(workosError(404));
+
+    await expectApiError(
+      () => asAdmin.action(api.invites.resendMine, { inviteId: invite._id }),
+      "not_found",
+    );
+  });
+
+  test("reports any other WorkOS failure as upstream_failure and keeps the old expiry", async () => {
+    const t = convexTest(schema, modules);
+    const { asAdmin, invite } = await seedAdminWithInvite(t, "resend_admin4");
+    workos.resendInvitation.mockRejectedValueOnce(workosError(500));
+
+    await expectApiError(
+      () => asAdmin.action(api.invites.resendMine, { inviteId: invite._id }),
+      "upstream_failure",
+      "workos_resend_failed",
+    );
+    expect((await storedInvite(t, invite._id))?.expiresAt).toBe(EXPIRES_AT);
+  });
+});
+
+describe("inviteTeammates", () => {
+  async function seedAdmin(t: TestConvex, subject: string) {
+    return await seedUser(t, {
+      subject,
+      org: { id: "org_acme", role: "admin" },
+    });
+  }
+
+  function sentTo() {
+    return workos.sendInvitation.mock.calls.map(([invite]) => (invite as { email: string }).email);
+  }
+
+  test("reports a result per address, in order, and keeps going after a failure", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedAdmin(t, "bulk_admin1");
+    workos.sendInvitation.mockImplementation((async ({ email }: { email: string }) => {
+      if (email === "pending@acme.com") throw workosError(400, "email_already_invited");
+      if (email === "taken@acme.com") throw workosError(400, "user_already_exists");
+      if (email === "broken@acme.com") throw workosError(500);
+      return { id: "invitation_sent" };
+    }) as never);
+
+    const results = await asAdmin.action(api.invites.inviteTeammates, {
+      emails: [
+        "new@acme.com",
+        "pending@acme.com",
+        "taken@acme.com",
+        "not-an-email",
+        "broken@acme.com",
+        "last@acme.com",
+      ],
+      role: "member",
+    });
+
+    expect(results).toEqual([
+      { email: "new@acme.com", result: "sent" },
+      { email: "pending@acme.com", result: "invite_already_pending" },
+      { email: "taken@acme.com", result: "already_registered" },
+      { email: "not-an-email", result: "invalid_email" },
+      { email: "broken@acme.com", result: "failed" },
+      { email: "last@acme.com", result: "sent" },
+    ]);
+  });
+
+  test("refuses addresses that already have an account anywhere, without contacting WorkOS", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedAdmin(t, "bulk_admin_existing");
+    await seedUser(t, { subject: "bulk_creator", email: "creator@example.com" });
+    await seedUser(t, {
+      subject: "bulk_rival",
+      email: "someone@rival.com",
+      org: { id: "org_rival", role: "member" },
+    });
+    await seedUser(t, {
+      subject: "bulk_teammate",
+      email: "teammate@acme.com",
+      org: { id: "org_acme", role: "member" },
+    });
+
+    const results = await asAdmin.action(api.invites.inviteTeammates, {
+      emails: ["creator@example.com", "someone@rival.com", "teammate@acme.com", "new@acme.com"],
+      role: "member",
+    });
+
+    expect(results).toEqual([
+      { email: "creator@example.com", result: "already_registered" },
+      { email: "someone@rival.com", result: "already_registered" },
+      { email: "teammate@acme.com", result: "already_registered" },
+      { email: "new@acme.com", result: "sent" },
+    ]);
+    expect(sentTo()).toEqual(["new@acme.com"]);
+  });
+
+  test("invites an address whose account was deleted", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedAdmin(t, "bulk_admin_deleted");
+    await seedUser(t, { subject: "bulk_deleted", email: "gone@example.com" });
+    await t.run(async (ctx) => await deactivateUser(ctx, "bulk_deleted"));
+
+    const results = await asAdmin.action(api.invites.inviteTeammates, {
+      emails: ["gone@example.com"],
+      role: "member",
+    });
+
+    expect(results).toEqual([{ email: "gone@example.com", result: "sent" }]);
+  });
+
+  test("invites into the caller's organization with the chosen role and never sends an invalid address", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedAdmin(t, "bulk_admin2");
+
+    await asAdmin.action(api.invites.inviteTeammates, {
+      emails: ["one@acme.com", "not-an-email"],
+      role: "admin",
+    });
+
+    expect(workos.sendInvitation).toHaveBeenCalledOnce();
+    expect(workos.sendInvitation).toHaveBeenCalledWith({
+      email: "one@acme.com",
+      organizationId: "org_acme",
+      roleSlug: "admin",
+      expiresInDays: 7,
+    });
+  });
+
+  test("trims, lowercases, and collapses duplicate addresses into one invitation", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedAdmin(t, "bulk_admin3");
+
+    const results = await asAdmin.action(api.invites.inviteTeammates, {
+      emails: ["  New@Acme.com ", "new@acme.com", "NEW@ACME.COM"],
+      role: "member",
+    });
+
+    expect(results).toEqual([{ email: "new@acme.com", result: "sent" }]);
+    expect(sentTo()).toEqual(["new@acme.com"]);
+  });
+
+  test("accepts the maximum of 20 addresses", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedAdmin(t, "bulk_admin4");
+    const emails = Array.from({ length: 20 }, (_, n) => `person${n}@acme.com`);
+
+    const results = await asAdmin.action(api.invites.inviteTeammates, {
+      emails,
+      role: "member",
+    });
+
+    expect(results).toHaveLength(20);
+    expect(results.every((entry) => entry.result === "sent")).toBe(true);
+  });
+
+  test("rejects 21 addresses before sending any", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedAdmin(t, "bulk_admin5");
+    const emails = Array.from({ length: 21 }, (_, n) => `person${n}@acme.com`);
+
+    await expectApiError(
+      () => asAdmin.action(api.invites.inviteTeammates, { emails, role: "member" }),
+      "invalid_state",
+      "too_many_invites",
+    );
+    expect(workos.sendInvitation).not.toHaveBeenCalled();
+  });
+
+  test("rejects an empty list", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedAdmin(t, "bulk_admin6");
+
+    await expectApiError(
+      () =>
+        asAdmin.action(api.invites.inviteTeammates, {
+          emails: [],
+          role: "member",
+        }),
+      "invalid_state",
+      "no_invites",
+    );
+    expect(workos.sendInvitation).not.toHaveBeenCalled();
+  });
+
+  test("rejects a company member", async () => {
+    const t = convexTest(schema, modules);
+    const asMember = await seedUser(t, {
+      subject: "bulk_member",
+      org: { id: "org_acme", role: "member" },
+    });
+
+    await expectApiError(
+      () =>
+        asMember.action(api.invites.inviteTeammates, {
+          emails: ["x@acme.com"],
+          role: "member",
+        }),
+      "forbidden",
+    );
+    expect(workos.sendInvitation).not.toHaveBeenCalled();
+  });
+
+  test("fails the whole call when the deployment has no WorkOS key", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedAdmin(t, "bulk_admin7");
+    vi.stubEnv("WORKOS_API_KEY", "");
+
+    await expectApiError(
+      () =>
+        asAdmin.action(api.invites.inviteTeammates, {
+          emails: ["x@acme.com", "y@acme.com"],
+          role: "member",
+        }),
+      "misconfigured",
+      "workos_api_key_missing",
     );
   });
 });

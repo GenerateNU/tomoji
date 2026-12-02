@@ -1,7 +1,8 @@
 import type { TestConvex as ConvexTest } from "convex-test";
 import type { UserIdentity, WithoutSystemFields } from "convex/server";
 import type { Infer } from "convex/values";
-import { expect } from "vitest";
+import { WorkOS } from "@workos-inc/node";
+import { expect, vi } from "vitest";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { DeliverableCreate } from "../models/deliverableDrafts";
 import { createSubmission, type SubmissionDraft } from "../models/submissions";
@@ -251,6 +252,65 @@ export function workosIdentity(claims: {
   role?: string;
 }): Partial<UserIdentity> {
   return claims as Partial<UserIdentity>;
+}
+
+/**
+ * Replaces every WorkOS call the routes make with a spy that resolves a
+ * plausible success. Tests override one call at a time to script a failure or a
+ * specific response. Restore with `vi.restoreAllMocks()`.
+ *
+ * The SDK exports neither sub-client class, so the prototypes come from a
+ * throwaway instance. Spying there intercepts every client the routes build.
+ */
+export function stubWorkos() {
+  const client = new WorkOS("sk_test_tomoji");
+  const userManagement = Object.getPrototypeOf(client.userManagement);
+  const organizations = Object.getPrototypeOf(client.organizations);
+  return {
+    sendInvitation: vi
+      .spyOn(userManagement, "sendInvitation")
+      .mockResolvedValue({ id: "invitation_sent" } as never),
+    revokeInvitation: vi
+      .spyOn(userManagement, "revokeInvitation")
+      .mockResolvedValue({ id: "invitation_revoked" } as never),
+    resendInvitation: vi
+      .spyOn(userManagement, "resendInvitation")
+      .mockResolvedValue({ id: "invitation_resent" } as never),
+    createOrganization: vi
+      .spyOn(organizations, "createOrganization")
+      .mockResolvedValue({ id: "org_created" } as never),
+    listOrganizationMemberships: vi
+      .spyOn(userManagement, "listOrganizationMemberships")
+      .mockResolvedValue({ data: [{ id: "om_1" }] } as never),
+    updateOrganizationMembership: vi
+      .spyOn(userManagement, "updateOrganizationMembership")
+      .mockResolvedValue({ id: "om_1" } as never),
+    deleteOrganizationMembership: vi
+      .spyOn(userManagement, "deleteOrganizationMembership")
+      .mockResolvedValue(undefined as never),
+    // Echoes the requested names back, as WorkOS does, for the seeded default email.
+    updateUser: vi.spyOn(userManagement, "updateUser").mockImplementation((async (options: {
+      userId: string;
+      firstName?: string;
+      lastName?: string;
+    }) => ({
+      id: options.userId,
+      email: `${options.userId}@example.com`,
+      firstName: options.firstName ?? null,
+      lastName: options.lastName ?? null,
+    })) as never),
+    deleteUser: vi.spyOn(userManagement, "deleteUser").mockResolvedValue(undefined as never),
+  };
+}
+
+/** An error shaped like the ones the WorkOS SDK throws: an HTTP status and, sometimes, a code. */
+export function workosError(status: number, code?: string): Error {
+  const message = code ?? `WorkOS responded ${status}.`;
+  return Object.assign(new Error(message), {
+    status,
+    ...(code === undefined ? {} : { code }),
+    rawData: { message, ...(code === undefined ? {} : { code }) },
+  });
 }
 
 /** Asserts a call fails with the expected code and optional reason, executing it once. */

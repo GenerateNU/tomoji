@@ -147,8 +147,10 @@ _sending_ stays webhook-only.
 `workosMembershipId`, `workosUpdatedAt` (WorkOS's `updatedAt`, in ms), and
 `workosMembershipDeleted` once that id has been deleted. A membership write, whether from a
 webhook or an action's response, is skipped when its `updatedAt` is older than the stored one,
-when it would keep or reopen a deleted membership id (WorkOS never revives one), or when it
-deletes a membership other than the one the row now holds. An equal `updatedAt` is the same
+or when it would keep or reopen a deleted membership id (WorkOS never revives one). A delete
+of a different membership than the row holds is skipped only when older than the stored version;
+otherwise it is applied and that id is marked deleted. A removal that finds no active WorkOS
+membership ends the row without marking the id deleted. An equal `updatedAt` is the same
 version and is re-applied. A rejoin is a new membership id with a newer `updatedAt`, so it
 reopens the row and undoes `left_company`. A membership WorkOS reactivates from `inactive` or
 `pending` keeps its id and is accepted when newer.
@@ -176,7 +178,7 @@ retrying reuses its reservation. Removing or promoting a member reserves nothing
 `removeMeStatus` reports the same reasons.
 
 A reservation ends when the action applies WorkOS's result, when the call fails before WorkOS
-was asked to change anything, or when WorkOS refuses the change with a 4xx. After a 5xx or a
+was asked to change anything, or when WorkOS refuses the change with a 4xx other than 408. After a 408, a 5xx, or a
 network error the reservation is held, because WorkOS may have made the change and the webhook
 will finish it. Every reservation expires after 10 minutes, the longest an action can run, so
 it never lapses under a live call and an interrupted call is recovered.

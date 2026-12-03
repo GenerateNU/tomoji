@@ -244,7 +244,8 @@ export const applyRemoval = internalMutation({
       workosUserId: args.workosUserId,
       organizationId: args.organizationId,
       workosMembershipId: args.workosMembershipId ?? undefined,
-      deleted: true,
+      // With no id, the lookup found no active membership, so WorkOS deleted nothing.
+      deleted: args.workosMembershipId !== null,
     });
     if (args.claimedAt !== null)
       await releaseAdminDropModel(ctx, args.companyUserId, args.claimedAt);

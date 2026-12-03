@@ -525,6 +525,7 @@ describe("team management", () => {
     test.each([
       ["remove", "remove"],
       ["demote", "remove"],
+      ["demote", "demote"],
     ] as const)(
       "when A's %s of B races B's %s of A, B's attempt is refused as last_admin",
       async (outer, inner) => {
@@ -544,6 +545,24 @@ describe("team management", () => {
         ).toBe(1);
       },
     );
+
+    test("when A's demotion of B races B deleting their own account, B's deletion is refused as change_in_progress", async () => {
+      const t = convexTest(schema, modules);
+      const team = await seedTeam(t, { a: "admin", b: "admin" });
+      mockMembershipIdPerUser();
+      let nested: unknown = "not attempted";
+      workos.updateOrganizationMembership.mockImplementationOnce((async () => {
+        nested = await settle(() => team.b.asMember.action(api.users.removeMe, {}));
+        return membershipResponse("b", "org_acme", "member", T1, "om_b");
+      }) as never);
+
+      await demote(team.a, team.b);
+
+      expect(nested).toMatchObject({
+        data: { code: "invalid_state", reason: "change_in_progress" },
+      });
+      expect((await requireSeededUser(t, "b")).isActive).toBe(true);
+    });
   });
 
   describe("changes to members who are not admins", () => {
@@ -628,17 +647,89 @@ describe("team management", () => {
       expect(row?.adminDropClaimedBy).toBeUndefined();
     });
 
-    test("keeps the reservation after a 500 on removal, since WorkOS may have applied it", async () => {
+    test.each([408, 500])(
+      "keeps the reservation after a %i on removal, since WorkOS may have applied it",
+      async (status) => {
+        const t = convexTest(schema, modules);
+        const team = await seedAdmins(t);
+        workos.deleteOrganizationMembership.mockRejectedValueOnce(workosError(status));
+
+        await expectApiError(() => removeMember(team.a, team.b), "upstream_failure");
+
+        const row = await storedMembership(t, team.b.membership._id);
+        expect(row).toMatchObject({ role: "admin", isActive: true });
+        expect(row?.adminDropClaimedAt).toEqual(expect.any(Number));
+        expect(row?.adminDropClaimedBy).toBe(team.a.membership._id);
+      },
+    );
+
+    test("releases the reservation when the membership lookup fails on a demotion", async () => {
       const t = convexTest(schema, modules);
       const team = await seedAdmins(t);
-      workos.deleteOrganizationMembership.mockRejectedValueOnce(workosError(500));
+      workos.listOrganizationMemberships.mockRejectedValueOnce(workosError(500));
 
-      await expectApiError(() => removeMember(team.a, team.b), "upstream_failure");
+      await expectApiError(() => demote(team.a, team.b), "upstream_failure");
 
       const row = await storedMembership(t, team.b.membership._id);
       expect(row).toMatchObject({ role: "admin", isActive: true });
-      expect(row?.adminDropClaimedAt).toEqual(expect.any(Number));
+      expect(row?.adminDropClaimedAt).toBeUndefined();
+      expect(workos.updateOrganizationMembership).not.toHaveBeenCalled();
+    });
+
+    test("releases the reservation after a 422 on a demotion", async () => {
+      const t = convexTest(schema, modules);
+      const team = await seedAdmins(t);
+      workos.updateOrganizationMembership.mockRejectedValueOnce(workosError(422));
+
+      await expectApiError(() => demote(team.a, team.b), "upstream_failure");
+
+      const row = await storedMembership(t, team.b.membership._id);
+      expect(row).toMatchObject({ role: "admin", isActive: true });
+      expect(row?.adminDropClaimedAt).toBeUndefined();
+    });
+
+    test("keeps the reservation after a 500 on a demotion, since WorkOS may have applied it", async () => {
+      const t = convexTest(schema, modules);
+      const team = await seedAdmins(t);
+      workos.updateOrganizationMembership.mockRejectedValueOnce(workosError(500));
+
+      await expectApiError(() => demote(team.a, team.b), "upstream_failure");
+
+      const row = await storedMembership(t, team.b.membership._id);
+      expect(row?.role).toBe("admin");
       expect(row?.adminDropClaimedBy).toBe(team.a.membership._id);
+    });
+  });
+
+  describe("removing a member WorkOS no longer lists as active", () => {
+    test("ends them without marking the membership deleted, so a newer active event reopens it", async () => {
+      const t = convexTest(schema, modules);
+      const team = await seedTeam(t, { a: "admin", m: "member" });
+      await t.run(async (ctx) => {
+        await ctx.db.patch("companyUsers", team.m.membership._id, {
+          workosMembershipId: "om_m",
+          workosUpdatedAt: Date.parse(T1),
+        });
+      });
+      workos.listOrganizationMemberships.mockResolvedValueOnce({
+        data: [],
+      } as never);
+
+      await removeMember(team.a, team.m);
+
+      const ended = await storedMembership(t, team.m.membership._id);
+      expect(ended?.isActive).toBe(false);
+      expect(ended?.workosMembershipDeleted).not.toBe(true);
+
+      await deliverMembershipEvent(t, "organization_membership.updated", {
+        id: "om_m",
+        userId: "m",
+        role: "member",
+        updatedAt: T2,
+      });
+
+      expect((await storedMembership(t, team.m.membership._id))?.isActive).toBe(true);
+      expect(await requireSeededUser(t, "m")).toMatchObject({ isActive: true });
     });
   });
 

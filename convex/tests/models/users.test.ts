@@ -1782,7 +1782,63 @@ describe("membership ordering", () => {
       isActive: true,
       workosMembershipId: "om_y",
     });
-    expect(await requireSeededUser(t, "ord_late_delete")).toMatchObject({ isActive: true });
+    expect(await requireSeededUser(t, "ord_late_delete")).toMatchObject({
+      isActive: true,
+    });
+  });
+
+  test("a delete of a newer membership id keeps a late active event for it out", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "ord_new_id_delete" });
+    await sync(t, "ord_new_id_delete", { id: "om_x", at: day(1) });
+    await end(t, "ord_new_id_delete", {
+      id: "om_x",
+      at: day(1),
+      deleted: true,
+    });
+
+    await end(t, "ord_new_id_delete", {
+      id: "om_y",
+      at: day(3),
+      deleted: true,
+    });
+    await sync(t, "ord_new_id_delete", { id: "om_y", at: day(2) });
+
+    expect(await onlyRow(t, "ord_new_id_delete")).toMatchObject({
+      isActive: false,
+      workosMembershipId: "om_y",
+      workosMembershipDeleted: true,
+    });
+    expect(await requireSeededUser(t, "ord_new_id_delete")).toMatchObject({
+      isActive: false,
+      deactivatedReason: "left_company",
+    });
+  });
+
+  test("an end event advances the timestamp of an already inactive membership", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "ord_inactive_advance" });
+    await sync(t, "ord_inactive_advance", { id: "om_x", at: day(1) });
+    await sync(t, "ord_inactive_advance", {
+      id: "om_x",
+      at: day(3),
+      status: "inactive",
+    });
+    await sync(t, "ord_inactive_advance", {
+      id: "om_x",
+      at: day(5),
+      status: "inactive",
+    });
+
+    await sync(t, "ord_inactive_advance", { id: "om_x", at: day(4) });
+
+    expect(await onlyRow(t, "ord_inactive_advance")).toMatchObject({
+      isActive: false,
+      workosUpdatedAt: day(5),
+    });
+    expect(await requireSeededUser(t, "ord_inactive_advance")).toMatchObject({
+      isActive: false,
+    });
   });
 
   test("an inactive membership is reactivated by a newer active event with the same id", async () => {

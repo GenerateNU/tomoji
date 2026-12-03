@@ -509,24 +509,27 @@ export async function removeMembership(
   const deleted = event.deleted === true;
   if (isStaleMembershipEvent(membership, event, deleted ? "delete" : "end")) return;
 
+  // Records the event's membership id and version. A deleted id is marked so a
+  // late upsert for it is rejected; a different, non-deleted id clears the mark.
+  const idChanged =
+    event.workosMembershipId !== undefined &&
+    event.workosMembershipId !== membership.workosMembershipId;
+  const updatedAt = Math.max(membership.workosUpdatedAt ?? 0, event.workosUpdatedAt ?? 0);
+  const version = {
+    ...(event.workosMembershipId !== undefined && { workosMembershipId: event.workosMembershipId }),
+    ...(updatedAt > 0 && { workosUpdatedAt: updatedAt }),
+    ...(deleted
+      ? { workosMembershipDeleted: true }
+      : idChanged && { workosMembershipDeleted: undefined }),
+  };
+
   if (!membership.isActive) {
-    // Already ended as inactive; only the fact that WorkOS deleted it is new.
-    if (deleted && event.workosMembershipId !== undefined) {
-      await ctx.db.patch("companyUsers", membership._id, {
-        workosMembershipId: event.workosMembershipId,
-        workosMembershipDeleted: true,
-      });
-    }
+    // Already ended as inactive; only the version and deleted mark can be new.
+    await ctx.db.patch("companyUsers", membership._id, version);
     return;
   }
 
-  const updatedAt = Math.max(membership.workosUpdatedAt ?? 0, event.workosUpdatedAt ?? 0);
-  await ctx.db.patch("companyUsers", membership._id, {
-    isActive: false,
-    ...(event.workosMembershipId !== undefined && { workosMembershipId: event.workosMembershipId }),
-    ...(updatedAt > 0 && { workosUpdatedAt: updatedAt }),
-    workosMembershipDeleted: deleted || undefined,
-  });
+  await ctx.db.patch("companyUsers", membership._id, { isActive: false, ...version });
   if (user.isActive) {
     await ctx.db.patch("users", user._id, {
       isActive: false,

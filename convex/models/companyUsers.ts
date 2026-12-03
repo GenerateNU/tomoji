@@ -231,12 +231,11 @@ type MembershipVersion = Pick<
  * and must be skipped. An `upsert` writes the membership active, an `end`
  * marks it inactive, and a `delete` is WorkOS deleting it.
  *
- * Stale means: the event would keep or reopen a membership id already deleted
- * (WorkOS never revives one); its `updatedAt` is older than the stored one; or
- * it deletes a membership other than the one the row now holds. An equal
- * `updatedAt` is the same version and is applied again. A delete of the held
- * membership is never skipped for its timestamp, since a deletion is final. A
- * row or event missing the fields is never stale.
+ * Stale means the event would keep or reopen a membership id already deleted
+ * (WorkOS never revives one), or its `updatedAt` is older than the stored one.
+ * An equal `updatedAt` is the same version and is applied again. A delete of
+ * the held membership is never stale, since a deletion is final. A row or
+ * event missing the fields is never stale.
  */
 export function isStaleMembershipEvent(
   row: MembershipVersion,
@@ -247,13 +246,8 @@ export function isStaleMembershipEvent(
     row.workosMembershipId !== undefined &&
     event.workosMembershipId !== undefined &&
     row.workosMembershipId === event.workosMembershipId;
-  const differentId =
-    row.workosMembershipId !== undefined &&
-    event.workosMembershipId !== undefined &&
-    row.workosMembershipId !== event.workosMembershipId;
 
   if (kind !== "delete" && row.workosMembershipDeleted === true && sameId) return true;
-  if (kind === "delete" && differentId) return true;
   if (kind === "delete" && sameId) return false;
   return (
     row.workosUpdatedAt !== undefined &&
@@ -268,8 +262,7 @@ export function isStaleMembershipEvent(
  * `not_found`, so an admin cannot probe other companies by id.
  *
  * Passing `nextRole` means a role change; omitting it means removal. Admins
- * cannot do either to themselves. Keeping another admin is `claimAdminDrop`'s
- * job, not this function's.
+ * cannot do either to themselves.
  *
  * @throws `not_found` with resource `member`.
  * @throws `invalid_state` with reason `cannot_change_own_role` or

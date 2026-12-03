@@ -624,9 +624,16 @@ describe("isStaleMembershipEvent", () => {
       stale: false,
     },
     {
-      name: "a delete of a different membership, however new",
+      name: "a delete of a different membership that is newer than the stored timestamp",
       row: stored,
       event: { workosMembershipId: "om_y", workosUpdatedAt: 9_000 },
+      kind: "delete",
+      stale: false,
+    },
+    {
+      name: "a delete of a different membership that is older than the stored timestamp",
+      row: stored,
+      event: { workosMembershipId: "om_y", workosUpdatedAt: 4_000 },
       kind: "delete",
       stale: true,
     },

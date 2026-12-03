@@ -110,12 +110,13 @@ function statusOf(error: unknown): number | undefined {
 }
 
 /**
- * Whether WorkOS definitely refused a request (a 4xx), so nothing changed. A
- * 5xx, a network error, or no status at all leaves the outcome unknown.
+ * Whether WorkOS definitely refused a request (a 4xx other than 408), so
+ * nothing changed. A timeout (408), a 5xx, a network error, or no status at all
+ * leaves the outcome unknown.
  */
 export function isDefiniteWorkosRefusal(error: unknown): boolean {
   const status = (error as { data?: { upstreamStatus?: unknown } } | null)?.data?.upstreamStatus;
-  return typeof status === "number" && status >= 400 && status < 500;
+  return typeof status === "number" && status >= 400 && status < 500 && status !== 408;
 }
 
 /** Changes a user's name in WorkOS and returns the profile WorkOS now holds. */

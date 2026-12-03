@@ -418,6 +418,9 @@ export type SeedCampaignOptions = {
   orgId?: string;
   role?: Infer<typeof companyRole>;
   status?: Doc<"campaigns">["status"];
+  // Companies need a valid saved card to open opportunities, so one is seeded
+  // by default. Set false to model a company that never added one.
+  savedCard?: false;
 };
 
 // Derive fixtures from the model without routing their types back through the generated API.
@@ -458,6 +461,7 @@ export async function seedCampaign(t: TestConvex, options: SeedCampaignOptions) 
     }
     return { campaignId, membership };
   });
+  if (options.savedCard !== false) await seedSavedCard(t, membership.companyId);
   return { asCompany, campaignId, membership };
 }
 
@@ -619,6 +623,9 @@ export async function seedAssignmentFixture(
   t: TestConvex,
   options: Partial<Pick<Doc<"assignments">, "status" | "usesAiReview">> & {
     opportunity?: Partial<OpportunityCreate>;
+    // False removes the card once the opportunity is open, for tests that set
+    // up the company's Stripe customer themselves.
+    savedCard?: false;
   } = {},
   companyRoleForFixture: Infer<typeof companyRole> = "member",
 ): Promise<AssignmentFixture> {
@@ -627,6 +634,7 @@ export async function seedAssignmentFixture(
     { subject: FIXTURE_COMPANY, orgId: "org_fixture", role: companyRoleForFixture },
     options.opportunity,
   );
+  if (options.savedCard === false) await removeSavedCard(t, membership.companyId);
   const creatorId = await seedCreatorId(t, FIXTURE_CREATOR);
   const assignmentId = await seedAssignment(t, {
     opportunityId,
@@ -1123,19 +1131,52 @@ export async function seedSavedCard(
   companyId: Id<"companies">,
   card: Partial<NonNullable<Doc<"stripeCustomers">["card"]>> = {},
 ): Promise<Id<"stripeCustomers">> {
-  return await t.run((ctx) =>
-    ctx.db.insert("stripeCustomers", {
+  const saved = {
+    paymentMethodId: "pm_test",
+    brand: "visa",
+    last4: "4242",
+    expMonth: 12,
+    expYear: new Date().getUTCFullYear() + 2,
+    ...card,
+  };
+  return await t.run(async (ctx) => {
+    // One customer per company: replace the card when the company already has one.
+    const existing = await ctx.db
+      .query("stripeCustomers")
+      .withIndex("by_companyId", (q) => q.eq("companyId", companyId))
+      .unique();
+    if (existing !== null) {
+      await ctx.db.patch("stripeCustomers", existing._id, { card: saved });
+      return existing._id;
+    }
+    return await ctx.db.insert("stripeCustomers", {
       companyId,
       stripeCustomerId: `cus_${crypto.randomUUID()}`,
-      card: {
-        paymentMethodId: "pm_test",
-        brand: "visa",
-        last4: "4242",
-        expMonth: 12,
-        expYear: new Date().getUTCFullYear() + 2,
-        ...card,
-      },
+      card: saved,
       stripeUpdatedAt: Date.now(),
-    }),
+    });
+  });
+}
+
+/** Gives the company behind a WorkOS org a valid card, for tests that seed users directly. */
+export async function seedSavedCardForOrg(t: TestConvex, orgId: string): Promise<void> {
+  const company = await t.run((ctx) =>
+    ctx.db
+      .query("companies")
+      .withIndex("by_workosId", (q) => q.eq("workosId", orgId))
+      .unique(),
   );
+  if (company === null) throw new Error(`expected a seeded company for ${orgId}`);
+  await seedSavedCard(t, company._id);
+}
+
+/** Removes the company's saved card, as for a company that never added one. */
+export async function removeSavedCard(t: TestConvex, companyId: Id<"companies">): Promise<void> {
+  await t.run(async (ctx) => {
+    const customers = await ctx.db
+      .query("stripeCustomers")
+      .withIndex("by_companyId", (q) => q.eq("companyId", companyId))
+      .take(10);
+    for (const customer of customers) await ctx.db.delete("stripeCustomers", customer._id);
+  });
 }

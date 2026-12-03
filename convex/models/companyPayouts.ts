@@ -5,7 +5,8 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { apiError } from "../lib/errors";
 import { amounts, sumAmounts } from "./companyHome";
 import { hasOpenDispute } from "./disputes";
-import { payoutView, requirePaymentMethod, toPayoutView, type PayoutViewer } from "./payouts";
+import { requirePaymentMethod } from "./stripeCustomers";
+import { payoutView, toPayoutView, type PayoutViewer } from "./payouts";
 
 /** Pay All approves at most this many payouts in one transaction. */
 export const MAX_APPROVE_MANY = 50;

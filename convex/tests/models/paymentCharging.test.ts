@@ -34,7 +34,7 @@ type Setup = { creatorAccount?: "ready" | "pending" | "none"; companyCard?: bool
  */
 async function seedChargeable(setup: Setup = {}, overrides: Parameters<typeof seedPayout>[2] = {}) {
   const t = convexTest(schema, modules);
-  const fixture = await seedAssignmentFixture(t);
+  const fixture = await seedAssignmentFixture(t, { savedCard: false });
   const payoutId = await seedPayout(t, fixture.assignmentId, {
     approvalStatus: "approved",
     approvalSource: "automatic",

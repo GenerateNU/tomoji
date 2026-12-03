@@ -313,25 +313,4 @@ describe("listPayoutPeriods", () => {
 
     expect((await t.run((ctx) => listPayoutPeriods(ctx, creatorId))).periods).toEqual([]);
   });
-
-  // Each payout counts by when it was finalized, the same rule as the chart, so a
-  // period that crosses `from` shows only what was earned in range.
-  test("counts only the part of a period finalized since `from`", async () => {
-    const { t, fixture, creatorId } = await setup();
-    await seedPayout(t, fixture.assignmentId, {
-      amount: 2_000,
-      earningPeriod: week,
-      reviewRequestedAt: FROM + DAY,
-    });
-    await seedPayout(t, fixture.assignmentId, {
-      amount: 500,
-      earningPeriod: week,
-      reviewRequestedAt: FROM - DAY,
-    });
-
-    const { periods } = await t.run((ctx) => listPayoutPeriods(ctx, creatorId, FROM));
-
-    expect(periods).toHaveLength(1);
-    expect(periods[0]).toMatchObject({ earningPeriod: week, amount: 2_000, postCount: 1 });
-  });
 });

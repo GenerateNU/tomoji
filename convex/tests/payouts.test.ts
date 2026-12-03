@@ -881,23 +881,6 @@ describe("payouts.periods", () => {
     expect(periods.map((period) => period.amount)).toEqual([1_234]);
   });
 
-  test("lists only payouts finalized since `from`, or all of them without it", async () => {
-    const t = convexTest(schema, modules);
-    const fixture = await seedAssignmentFixture(t);
-    const from = Date.UTC(2026, 10, 1);
-    await seedPayout(t, fixture.assignmentId, { amount: 1_000, reviewRequestedAt: from + 1 });
-    await seedPayout(t, fixture.assignmentId, { amount: 2_000, reviewRequestedAt: from - 1 });
-
-    const amounts = async (args: { from?: number | null }) =>
-      (await fixture.asCreator.query(api.payouts.periods, args)).periods
-        .map((period) => period.amount)
-        .toSorted((a, b) => a - b);
-
-    expect(await amounts({ from })).toEqual([1_000]);
-    expect(await amounts({ from: null })).toEqual([1_000, 2_000]);
-    expect(await amounts({})).toEqual([1_000, 2_000]);
-  });
-
   test("refuses company users", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t);

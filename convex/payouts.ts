@@ -145,14 +145,12 @@ export const summary = creatorQuery({
  * The calling creator's payout history grouped by earning period, newest first,
  * with what each period earned, what has reached their Stripe balance, Stripe's
  * fee, and when it was approved. A payout without an earning period is its own
- * row. With `from` (in the creator's timezone), only payouts finalized since
- * then; omitted or `null` is all time. Reads at most the 500 most recent
- * payouts in range; `isPartial` says more exist.
+ * row. Reads at most the 500 most recent payouts; `isPartial` says more exist.
  */
 export const periods = creatorQuery({
-  args: { from: v.optional(v.union(v.number(), v.null())) },
+  args: {},
   returns: payoutPeriods,
-  handler: async (ctx, { from }) => {
-    return await listPayoutPeriods(ctx, await requireCallerCreatorId(ctx, ctx.user), from ?? null);
+  handler: async (ctx) => {
+    return await listPayoutPeriods(ctx, await requireCallerCreatorId(ctx, ctx.user));
   },
 });

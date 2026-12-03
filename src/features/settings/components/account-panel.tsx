@@ -7,6 +7,7 @@ import { requestPasswordResetAction, type ForgotPasswordState } from "@/app/auth
 import { Button } from "@/components/ui/button";
 import type { Me } from "@/features/users/hooks/use-me";
 import { DeleteAccountDialog } from "./delete-account-dialog";
+import { OWN_ACCESS_CHANGING_MESSAGE } from "../lib/settings-errors";
 import { SettingsPanelFrame } from "./settings-panel-frame";
 
 const initialResetState: ForgotPasswordState = {
@@ -73,16 +74,16 @@ export function AccountPanel({
         <p className="text-body-sm text-gray-500">
           Removes your access to {companyName}. Campaigns and payments stay with the company.
         </p>
-        {blockedReason === "last_admin" ? (
-          <p id={deleteBlockedId} className="text-body-sm text-gray-700">
-            You’re the only admin of {companyName}. Make someone else an admin in Workspace members
-            before deleting your account.
-          </p>
-        ) : blockedReason === "change_in_progress" ? (
-          <p id={deleteBlockedId} className="text-body-sm text-gray-700">
-            Another admin is changing your access right now. Try again in a few minutes.
-          </p>
-        ) : null}
+        <div id={deleteBlockedId} role="status">
+          {blockedReason === "last_admin" ? (
+            <p className="text-body-sm text-gray-700">
+              You’re the only admin of {companyName}. Make someone else an admin in Workspace
+              members before deleting your account.
+            </p>
+          ) : blockedReason === "change_in_progress" ? (
+            <p className="text-body-sm text-gray-700">{OWN_ACCESS_CHANGING_MESSAGE}</p>
+          ) : null}
+        </div>
         <Button
           type="button"
           variant="destructive-subtle"

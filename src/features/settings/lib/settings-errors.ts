@@ -1,12 +1,16 @@
 import { errorCode, errorMessage, errorReason } from "@/lib/errors";
 import { invitationError } from "@/features/team/lib/invitation-errors";
 
+/** Shown to the signed-in user when their own access is being changed elsewhere. */
+export const OWN_ACCESS_CHANGING_MESSAGE =
+  "Another admin is changing your access right now. Try again in about 10 minutes.";
+
 const REASONS: Record<string, string> = {
   name_blank: "Enter your name.",
   name_too_long: "Use 100 characters or fewer for your name.",
   last_admin: "Make someone else an admin first. A company needs at least one admin.",
   change_in_progress:
-    "Another admin is already changing this person's access. Try again in a few minutes.",
+    "This person's access is already being changed. Try again in about 10 minutes.",
   cannot_change_own_role: "You can't change your own role.",
   cannot_remove_self: "You can't remove yourself. Delete your account instead.",
   invite_not_resendable: "This invitation can no longer be resent. Revoke it and invite again.",

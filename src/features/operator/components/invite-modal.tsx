@@ -12,6 +12,7 @@ import { SegmentedControl, Segment } from "@/components/ui/segmented-control";
 import { FormAlert } from "@/features/auth/components/form-alert";
 import { email as emailRule, required, validateField } from "@/features/auth/lib/form";
 import { invitationError } from "@/features/team/lib/invitation-errors";
+import { errorReason } from "@/lib/errors";
 import { CompanyPicker } from "./company-picker";
 import type { DirectoryCompany } from "../lib/labels";
 
@@ -121,12 +122,13 @@ export function InviteModal({
       onOpenChange(false);
       reset();
     } catch (failure) {
+      const company = draft.companyName.trim();
       setError(
         kind === "company" && hasCompanyCreated(failure)
-          ? `${draft.companyName.trim()} was created, but the invitation didn't send. Invite its admin from the Companies list instead of sending this again.`
-          : invitationError(failure, "send", {
-              alreadyRegistered: "That email already has an account.",
-            }),
+          ? errorReason(failure) === "already_registered"
+            ? `${company} was created, but that admin email already has an account. Invite a different admin from the Companies list.`
+            : `${company} was created, but the invitation didn't send. Invite its admin from the Companies list instead of sending this again.`
+          : invitationError(failure, "send"),
       );
     } finally {
       inFlight.current = false;

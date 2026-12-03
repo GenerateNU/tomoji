@@ -140,6 +140,9 @@ full screen and the section list becomes a scrolling row.
   load 100 at a time with Load more, and are sorted by name on the client, so sorting covers
   only the rows loaded. Invitations past their expiry show "Invite expired". Removing a member
   and revoking an invitation ask for confirmation.
+- **Delete is blocked** for a company's last admin and while another change to your access is
+  in progress. Invite results tell people already in the workspace apart from addresses that
+  already have an account; neither is put back in the invite field.
 - **Deleting an account** signs the user out straight away. The account is already gone on
   the server, so the dialog stays pending rather than reading anything further.
 

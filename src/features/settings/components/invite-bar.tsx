@@ -45,10 +45,16 @@ export function InviteBar({ onSent }: { onSent: (results: InviteResults) => void
     setError(null);
     try {
       const results = await invite({ emails: parsed.emails, role });
-      // Keep what did not go out, so it can be fixed and sent again.
+      // Keep what did not go out so it can be fixed and sent again, except
+      // addresses that can never succeed.
       setText(
         results
-          .filter((entry) => entry.result !== "sent")
+          .filter(
+            (entry) =>
+              entry.result !== "sent" &&
+              entry.result !== "already_in_company" &&
+              entry.result !== "already_registered",
+          )
           .map((entry) => entry.email)
           .join(", "),
       );

@@ -7,7 +7,7 @@ import { signOutAction } from "@/app/auth/actions";
 import { ConfirmDialog } from "@/features/company-opportunities/components/confirm-dialog";
 import { errorCode, errorReason } from "@/lib/errors";
 import { useSettingsSession } from "../hooks/use-settings-session";
-import { settingsError } from "../lib/settings-errors";
+import { OWN_ACCESS_CHANGING_MESSAGE, settingsError } from "../lib/settings-errors";
 
 /**
  * Confirms, deletes the account, and signs out. After success the dialog stays
@@ -41,7 +41,7 @@ export function DeleteAccountDialog({
       if (errorCode(failure) !== "account_deactivated") {
         setError(
           errorReason(failure) === "change_in_progress"
-            ? "Another admin is changing your access right now. Try again in a few minutes."
+            ? OWN_ACCESS_CHANGING_MESSAGE
             : settingsError(failure, "We couldn't delete your account. Try again."),
         );
         setPending(false);

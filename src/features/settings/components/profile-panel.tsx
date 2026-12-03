@@ -19,7 +19,7 @@ import { SettingsSkeleton } from "./settings-skeleton";
 
 type CompanyMe = Extract<Me, { synced: true; role: "company" }>;
 
-export function fullName(me: Pick<CompanyMe, "firstName" | "lastName">): string {
+function fullName(me: Pick<CompanyMe, "firstName" | "lastName">): string {
   return [me.firstName.trim(), me.lastName.trim()].filter(Boolean).join(" ");
 }
 

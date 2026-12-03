@@ -3,7 +3,7 @@ import { isEmailAddress } from "@convex/lib/validation";
 /** Matches `MAX_TEAMMATE_INVITES` in `convex/invites.ts`. */
 export const MAX_INVITES = 20;
 
-export type ParsedInvites = {
+type ParsedInvites = {
   emails: string[];
   invalid: string[];
   tooMany: boolean;

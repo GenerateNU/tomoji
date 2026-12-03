@@ -10,7 +10,3 @@ export const SETTINGS_TABS: readonly {
   { id: "company", label: "Company profile", group: "company" },
   { id: "team", label: "Workspace members", group: "company" },
 ];
-
-export function tabLabel(tab: SettingsTab): string {
-  return SETTINGS_TABS.find((entry) => entry.id === tab)?.label ?? "Settings";
-}

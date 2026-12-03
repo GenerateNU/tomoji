@@ -5,6 +5,8 @@ const REASONS: Record<string, string> = {
   name_blank: "Enter your name.",
   name_too_long: "Use 100 characters or fewer for your name.",
   last_admin: "Make someone else an admin first. A company needs at least one admin.",
+  change_in_progress:
+    "Another admin is already changing this person's access. Try again in a few minutes.",
   cannot_change_own_role: "You can't change your own role.",
   cannot_remove_self: "You can't remove yourself. Delete your account instead.",
   invite_not_resendable: "This invitation can no longer be resent. Revoke it and invite again.",

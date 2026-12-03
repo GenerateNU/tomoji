@@ -32,7 +32,7 @@ export function AccountPanel({
   const [deleting, setDeleting] = useState(false);
   const deleteStatus = useQuery(api.users.removeMeStatus);
   const deleteBlockedId = useId();
-  const lastAdmin = deleteStatus?.reason === "last_admin";
+  const blockedReason = deleteStatus?.allowed === false ? deleteStatus.reason : null;
   const error = state.formError ?? state.fieldErrors.email;
   const linkSent = state.sentTo !== null;
 
@@ -73,19 +73,23 @@ export function AccountPanel({
         <p className="text-body-sm text-gray-500">
           Removes your access to {companyName}. Campaigns and payments stay with the company.
         </p>
-        {lastAdmin ? (
+        {blockedReason === "last_admin" ? (
           <p id={deleteBlockedId} className="text-body-sm text-gray-700">
             You’re the only admin of {companyName}. Make someone else an admin in Team before
             deleting your account.
+          </p>
+        ) : blockedReason === "change_in_progress" ? (
+          <p id={deleteBlockedId} className="text-body-sm text-gray-700">
+            Another admin is changing your access right now. Try again in a few minutes.
           </p>
         ) : null}
         <Button
           type="button"
           variant="destructive-subtle"
           size="sm"
-          // Disabled until the check loads, and for the last admin; removeMe enforces it too.
-          disabled={deleteStatus === undefined || lastAdmin}
-          aria-describedby={lastAdmin ? deleteBlockedId : undefined}
+          // Disabled until the check loads, and while blocked; removeMe enforces it too.
+          disabled={deleteStatus === undefined || blockedReason !== null}
+          aria-describedby={blockedReason !== null ? deleteBlockedId : undefined}
           onClick={() => setDeleting(true)}
         >
           Delete account

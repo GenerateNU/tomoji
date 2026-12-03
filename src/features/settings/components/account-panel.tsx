@@ -74,7 +74,8 @@ export function AccountPanel({
         <p className="text-body-sm text-gray-500">
           Removes your access to {companyName}. Campaigns and payments stay with the company.
         </p>
-        <div id={deleteBlockedId} role="status">
+        {/* Cancels the column gap while empty, so it only takes space when blocked. */}
+        <div id={deleteBlockedId} role="status" className="empty:-mt-3">
           {blockedReason === "last_admin" ? (
             <p className="text-body-sm text-gray-700">
               You’re the only admin of {companyName}. Make someone else an admin in Workspace

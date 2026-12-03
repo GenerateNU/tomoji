@@ -45,8 +45,9 @@ export function InviteBar({ onSent }: { onSent: (results: InviteResults) => void
     setError(null);
     try {
       const results = await invite({ emails: parsed.emails, role });
-      // Keep what did not go out so it can be fixed and sent again, except
-      // addresses that can never succeed.
+      // Keep what did not go out so it can be fixed and sent again. Addresses
+      // that already belong to an account are dropped; a pending invite stays,
+      // since it can be revoked and sent again.
       setText(
         results
           .filter(

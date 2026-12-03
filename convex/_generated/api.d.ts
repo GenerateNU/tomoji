@@ -102,6 +102,7 @@ import type * as models_opportunityStars from "../models/opportunityStars.js";
 import type * as models_payments from "../models/payments.js";
 import type * as models_payoutSummaries from "../models/payoutSummaries.js";
 import type * as models_payouts from "../models/payouts.js";
+import type * as models_postSummaries from "../models/postSummaries.js";
 import type * as models_posts from "../models/posts.js";
 import type * as models_profileCompletion from "../models/profileCompletion.js";
 import type * as models_skills from "../models/skills.js";
@@ -235,6 +236,7 @@ declare const fullApi: ApiFromModules<{
   "models/payments": typeof models_payments;
   "models/payoutSummaries": typeof models_payoutSummaries;
   "models/payouts": typeof models_payouts;
+  "models/postSummaries": typeof models_postSummaries;
   "models/posts": typeof models_posts;
   "models/profileCompletion": typeof models_profileCompletion;
   "models/skills": typeof models_skills;

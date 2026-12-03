@@ -17,7 +17,7 @@ const DAY = 86_400_000;
 /** Caller-selected period boundaries, in Unix milliseconds; at most 31 days. */
 export const companyHomeRange = v.object({ from: v.number(), to: v.number() });
 type CompanyHomeRange = Infer<typeof companyHomeRange>;
-const amounts = v.array(v.object({ currency: v.string(), amount: v.number() }));
+export const amounts = v.array(v.object({ currency: v.string(), amount: v.number() }));
 
 export const companyOverview = v.object({
   liveCampaigns: v.object({ value: v.number(), capped: v.boolean() }),
@@ -51,7 +51,7 @@ function requireDisplayTime(asOf: number) {
 }
 
 /** Currency minor units stay separate; no implicit conversion between currencies. */
-function sumAmounts(payouts: Doc<"payouts">[]): Infer<typeof amounts> {
+export function sumAmounts(payouts: Doc<"payouts">[]): Infer<typeof amounts> {
   const totals = new Map<string, number>();
   for (const payout of payouts) {
     totals.set(payout.currency, (totals.get(payout.currency) ?? 0) + payout.amount);

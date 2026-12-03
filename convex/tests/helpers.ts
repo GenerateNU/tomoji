@@ -1113,3 +1113,29 @@ export async function seedScheduledEarnings(
     );
   return { ...fixture, postId, earningsId, scheduleId, startedAt, snapshot };
 }
+
+/**
+ * Saves a card for a company, as the Stripe webhook would. Paying creators
+ * needs one; `expYear` in the past models an expired card.
+ */
+export async function seedSavedCard(
+  t: TestConvex,
+  companyId: Id<"companies">,
+  card: Partial<NonNullable<Doc<"stripeCustomers">["card"]>> = {},
+): Promise<Id<"stripeCustomers">> {
+  return await t.run((ctx) =>
+    ctx.db.insert("stripeCustomers", {
+      companyId,
+      stripeCustomerId: `cus_${crypto.randomUUID()}`,
+      card: {
+        paymentMethodId: "pm_test",
+        brand: "visa",
+        last4: "4242",
+        expMonth: 12,
+        expYear: new Date().getUTCFullYear() + 2,
+        ...card,
+      },
+      stripeUpdatedAt: Date.now(),
+    }),
+  );
+}

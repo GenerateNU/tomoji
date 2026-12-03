@@ -2,9 +2,8 @@
 
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
-import { Panel } from "@/components/panel";
+import { Panel, PanelLoading } from "@/components/panel";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { notificationsPanel } from "../hooks/use-notifications-panel";
 import { formatUnreadCount } from "../lib/notification-display";
 import { NotificationItem, useNotificationReads } from "./notification-item";
@@ -30,14 +29,8 @@ export function NotificationsCard() {
   return (
     <Panel
       title="Notifications"
-      count={
-        unreadCount ? (
-          <>
-            {formatUnreadCount(unreadCount)}
-            <span className="sr-only"> unread</span>
-          </>
-        ) : undefined
-      }
+      count={unreadCount ? formatUnreadCount(unreadCount) : undefined}
+      countLabel="unread"
       description="Keep up to date with current notifications"
     >
       {reads.error && (
@@ -46,14 +39,7 @@ export function NotificationsCard() {
         </p>
       )}
       {loading ? (
-        <div aria-busy className="flex flex-col gap-2">
-          <span role="status" className="sr-only">
-            Loading notifications…
-          </span>
-          {[0, 1, 2].map((key) => (
-            <Skeleton key={key} className="h-16 rounded-lg" />
-          ))}
-        </div>
+        <PanelLoading label="Loading notifications…" itemClassName="h-16 rounded-lg" />
       ) : shown.length === 0 ? (
         <p className="py-4 text-body-sm text-gray-500">No notifications yet.</p>
       ) : (

@@ -263,6 +263,16 @@ test("assignments show five and say there are more", async ({ page }) => {
   ).toHaveCount(5);
 });
 
+// The server filters before paging, so a first page can be short with more to come.
+test("a short first page counts what's shown, not five", async ({ page }) => {
+  await openHome(page, "?assignments=short");
+  const card = page.getByRole("region", { name: "Assignments" });
+  await expect(
+    card.getByRole("list", { name: "Current assignments" }).getByRole("listitem"),
+  ).toHaveCount(3);
+  await expect(card.getByText("3+ current")).toBeVisible();
+});
+
 test("no current assignments explains how to get one", async ({ page }) => {
   await openHome(page, "?assignments=empty");
   const card = page.getByRole("region", { name: "Assignments" });

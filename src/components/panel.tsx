@@ -1,5 +1,6 @@
 import { useId, type ComponentProps, type ReactNode } from "react";
 import { Tag } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
 type PanelProps = Omit<ComponentProps<"section">, "title"> & {
@@ -7,6 +8,8 @@ type PanelProps = Omit<ComponentProps<"section">, "title"> & {
   title?: ReactNode;
   /** A small count tag beside the title, e.g. unread notifications. Hidden when undefined. */
   count?: ReactNode;
+  /** What the count is, read after it by screen readers: "2 unread". */
+  countLabel?: string;
   /** Muted line under the title. */
   description?: ReactNode;
   /** Controls at the header's right, such as previous/next buttons. */
@@ -22,6 +25,7 @@ type PanelProps = Omit<ComponentProps<"section">, "title"> & {
 export function Panel({
   title,
   count,
+  countLabel,
   description,
   actions,
   className,
@@ -49,7 +53,12 @@ export function Panel({
               <h2 id={headingId} className="text-body font-medium text-gray-950">
                 {title}
               </h2>
-              {count !== undefined && <Tag>{count}</Tag>}
+              {count !== undefined && (
+                <Tag>
+                  {count}
+                  {countLabel && <span className="sr-only"> {countLabel}</span>}
+                </Tag>
+              )}
             </div>
             {description !== undefined && (
               <p className="text-body-sm text-gray-500">{description}</p>
@@ -60,5 +69,31 @@ export function Panel({
       )}
       {children}
     </section>
+  );
+}
+
+/**
+ * A panel's loading placeholder: three skeletons, announced to screen readers
+ * as `label` and marked busy. `className` lays them out (a column by default);
+ * `itemClassName` sizes each one.
+ */
+export function PanelLoading({
+  label,
+  className = "flex flex-col gap-2",
+  itemClassName,
+}: {
+  label: string;
+  className?: string;
+  itemClassName: string;
+}) {
+  return (
+    <div aria-busy className={className}>
+      <span role="status" className="sr-only">
+        {label}
+      </span>
+      {[0, 1, 2].map((key) => (
+        <Skeleton key={key} className={itemClassName} />
+      ))}
+    </div>
   );
 }

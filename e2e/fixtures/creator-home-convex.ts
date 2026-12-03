@@ -8,7 +8,8 @@ import type { Doc, Id } from "../../convex/_generated/dataModel";
  *
  * - `?notifications=sample` gives the bell and the Notifications card five
  *   notifications (two unread). Off by default, so other specs keep an empty bell.
- * - `?assignments=empty|loading|many` changes the Assignments card's three sample rows.
+ * - `?assignments=empty|loading|many|short` changes the Assignments card's three
+ *   sample rows; `short` is a first page cut short with more still to come.
  * - `?earnings=empty|long` changes the Earnings and Posts figures; `long` has the
  *   widest values the post tiles have to fit.
  */
@@ -189,6 +190,10 @@ export function homePage(
 ): { results: unknown[]; status: "LoadingFirstPage" | "CanLoadMore" | "Exhausted" } | undefined {
   if (name === "assignments:listMineSummaries") {
     if (modes.assignments === "loading") return { results: [], status: "LoadingFirstPage" };
+    // Like a first page the server's filtering cut short: three rows, more to come.
+    if (modes.assignments === "short") {
+      return { results: ASSIGNMENTS.sample, status: "CanLoadMore" };
+    }
     const rows = ASSIGNMENTS[modes.assignments] ?? ASSIGNMENTS.sample;
     return {
       results: rows.slice(0, initialNumItems),

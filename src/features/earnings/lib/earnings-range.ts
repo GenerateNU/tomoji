@@ -36,6 +36,17 @@ export function rangeStarts(
   };
 }
 
+/**
+ * A rolling window of `days` ending today, for queries that compare it with the
+ * window before (Home's posts card). Both start at local midnight; days are
+ * counted on the calendar, so a daylight-saving change can't shift them off it.
+ */
+export function lastDaysStarts(days: number, now: Date): { from: number; previousFrom: number } {
+  const daysAgo = (count: number) =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() - count).getTime();
+  return { from: daysAgo(days), previousFrom: daysAgo(2 * days) };
+}
+
 /** The change from `previous` to `current` in percent, or null when there's nothing to compare. */
 export function percentChange(current: number, previous: number | null): number | null {
   if (previous === null || previous === 0) return null;

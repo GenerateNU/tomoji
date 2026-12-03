@@ -4,9 +4,8 @@ import { usePaginatedQuery } from "convex/react";
 import Link from "next/link";
 import { api } from "@convex/_generated/api";
 import { AssignmentRow } from "@/components/assignment-row";
-import { Panel } from "@/components/panel";
+import { Panel, PanelLoading } from "@/components/panel";
 import { buttonVariants } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { QUEUE_LABELS, type Queue } from "../lib/assignment-queues";
 
 // The design lists a handful; the Assignments page has the rest.
@@ -36,25 +35,13 @@ export function AssignmentsCard() {
   return (
     <Panel
       title="Assignments"
-      count={
-        loading || shown.length === 0 ? undefined : (
-          <>
-            {hasMore ? `${SHOWN}+` : shown.length}
-            <span className="sr-only"> current</span>
-          </>
-        )
-      }
+      // A first page can come back short with more to come, so count what's shown.
+      count={loading || shown.length === 0 ? undefined : `${shown.length}${hasMore ? "+" : ""}`}
+      countLabel="current"
       description="Assignment list"
     >
       {loading ? (
-        <div aria-busy className="flex flex-col gap-2">
-          <span role="status" className="sr-only">
-            Loading assignments…
-          </span>
-          {[0, 1, 2].map((key) => (
-            <Skeleton key={key} className="h-11 rounded" />
-          ))}
-        </div>
+        <PanelLoading label="Loading assignments…" itemClassName="h-11 rounded" />
       ) : shown.length === 0 ? (
         <p className="py-4 text-body-sm text-gray-500">
           No current assignments. Claim a spot on an opportunity to start one.

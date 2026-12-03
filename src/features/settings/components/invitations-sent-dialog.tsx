@@ -6,7 +6,8 @@ import type { InviteResults } from "./invite-bar";
 
 const PROBLEM_COPY = {
   invite_already_pending: "already has a pending invitation",
-  already_registered: "already has an account and can't join another workspace",
+  already_in_company: "is already in this workspace",
+  already_registered: "already has an account as a creator or with another company",
   invalid_email: "is not a valid email address",
   failed: "could not be invited. Try again",
 } as const;

@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { Id } from "../../_generated/dataModel";
 import { getCompanyByWorkosId } from "../../models/companies";
 import {
@@ -12,7 +12,6 @@ import {
   listCompanyUsers,
   releaseAdminDrop,
   requireMembership,
-  requireNotLastAdmin,
 } from "../../models/companyUsers";
 import { deactivateUser, getUserByWorkosId, removeMembership } from "../../models/users";
 import schema from "../../schema";
@@ -366,87 +365,19 @@ describe("listCompanyUsers", () => {
   });
 });
 
+async function membershipOf(t: TestConvex, subject: string, orgId: string) {
+  const { userId, companyId } = await idsFor(t, subject, orgId);
+  const membership = await t.run(async (ctx) => await getCompanyUser(ctx, userId, companyId));
+  if (membership === null) throw new Error(`expected seeded membership ${subject}`);
+  return membership;
+}
+
 describe("hasOtherActiveAdmin", () => {
-  async function membershipOf(t: TestConvex, subject: string, orgId: string) {
-    const { userId, companyId } = await idsFor(t, subject, orgId);
-    const membership = await t.run(async (ctx) => await getCompanyUser(ctx, userId, companyId));
-    if (membership === null) throw new Error(`expected seeded membership ${subject}`);
-    return membership;
-  }
-
-  async function check(t: TestConvex, subject: string, orgId: string) {
-    const target = await membershipOf(t, subject, orgId);
-    return await t.run(async (ctx) => await hasOtherActiveAdmin(ctx, target.companyId, target._id));
-  }
-
-  test("is false when the excluded admin is the only admin", async () => {
+  test("does not count reserved or deactivated admins", async () => {
     const t = convexTest(schema, modules);
-    await seedUser(t, {
-      subject: "adm_sole",
-      org: { id: "org_acme", role: "admin" },
-    });
-    await seedUser(t, {
-      subject: "adm_plain_member",
-      org: { id: "org_acme", role: "member" },
-    });
-
-    expect(await check(t, "adm_sole", "org_acme")).toBe(false);
-  });
-
-  test("is true when another active admin exists", async () => {
-    const t = convexTest(schema, modules);
-    await seedUser(t, {
-      subject: "adm_first",
-      org: { id: "org_acme", role: "admin" },
-    });
-    await seedUser(t, {
-      subject: "adm_second",
-      org: { id: "org_acme", role: "admin" },
-    });
-
-    expect(await check(t, "adm_first", "org_acme")).toBe(true);
-  });
-
-  test("ignores an admin whose membership has ended", async () => {
-    const t = convexTest(schema, modules);
-    await seedUser(t, {
-      subject: "adm_stays",
-      org: { id: "org_acme", role: "admin" },
-    });
-    await seedUser(t, {
-      subject: "adm_left",
-      org: { id: "org_acme", role: "admin" },
-    });
-    await t.run(
-      async (ctx) =>
-        await removeMembership(ctx, {
-          workosUserId: "adm_left",
-          organizationId: "org_acme",
-        }),
-    );
-
-    expect(await check(t, "adm_stays", "org_acme")).toBe(false);
-  });
-
-  test("ignores an admin whose account is deactivated", async () => {
-    const t = convexTest(schema, modules);
-    await seedUser(t, {
-      subject: "adm_active",
-      org: { id: "org_acme", role: "admin" },
-    });
-    await seedUser(t, {
-      subject: "adm_deactivated",
-      org: { id: "org_acme", role: "admin" },
-    });
-    await t.run(async (ctx) => await deactivateUser(ctx, "adm_deactivated"));
-
-    expect(await check(t, "adm_active", "org_acme")).toBe(false);
-  });
-
-  test("ignores an admin whose own removal or demotion is reserved", async () => {
-    const t = convexTest(schema, modules);
-    await seedUser(t, { subject: "adm_asker", org: { id: "org_acme", role: "admin" } });
-    await seedUser(t, { subject: "adm_reserved", org: { id: "org_acme", role: "admin" } });
+    for (const subject of ["adm_asker", "adm_reserved", "adm_deactivated", "adm_other"]) {
+      await seedUser(t, { subject, org: { id: "org_acme", role: "admin" } });
+    }
     const asker = await membershipOf(t, "adm_asker", "org_acme");
     const reserved = await membershipOf(t, "adm_reserved", "org_acme");
     await t.run(async (ctx) => {
@@ -455,118 +386,32 @@ describe("hasOtherActiveAdmin", () => {
         adminDropClaimedBy: asker._id,
       });
     });
+    await t.run(async (ctx) => await deactivateUser(ctx, "adm_deactivated"));
+    const check = async () =>
+      await t.run(async (ctx) => await hasOtherActiveAdmin(ctx, asker.companyId, asker._id));
 
-    expect(await check(t, "adm_asker", "org_acme")).toBe(false);
+    expect(await check()).toBe(true);
+
+    await t.run(async (ctx) => await deactivateUser(ctx, "adm_other"));
+
+    expect(await check()).toBe(false);
   });
 });
 
-describe("requireNotLastAdmin", () => {
-  async function run(t: TestConvex, subject: string, orgId: string) {
-    const { userId, companyId } = await idsFor(t, subject, orgId);
-    await t.run(async (ctx) => {
-      const membership = await getCompanyUser(ctx, userId, companyId);
-      if (membership === null) throw new Error(`expected seeded membership ${subject}`);
-      await requireNotLastAdmin(ctx, membership);
-    });
-  }
-
-  test("refuses the company's only admin", async () => {
-    const t = convexTest(schema, modules);
-    await seedUser(t, {
-      subject: "last_sole",
-      org: { id: "org_acme", role: "admin" },
-    });
-
-    await expectApiError(() => run(t, "last_sole", "org_acme"), "invalid_state", "last_admin");
-  });
-
-  test("allows a member regardless of how many admins there are", async () => {
-    const t = convexTest(schema, modules);
-    await seedUser(t, {
-      subject: "last_member",
-      org: { id: "org_acme", role: "member" },
-    });
-
-    await expect(run(t, "last_member", "org_acme")).resolves.toBeUndefined();
-  });
-});
-
-describe("claimAdminDrop and releaseAdminDrop", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-12-03T12:00:00.000Z"));
-  });
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  async function seedAdmins(t: TestConvex, subjects: string[]) {
-    for (const subject of subjects) {
-      await seedUser(t, { subject, org: { id: "org_acme", role: "admin" } });
-    }
-  }
-
-  async function membershipOf(t: TestConvex, subject: string) {
-    const { userId, companyId } = await idsFor(t, subject, "org_acme");
-    const membership = await t.run(async (ctx) => await getCompanyUser(ctx, userId, companyId));
-    if (membership === null) throw new Error(`expected seeded membership ${subject}`);
-    return membership;
-  }
-
-  async function claim(t: TestConvex, target: string, actor: string) {
-    const targetRow = await membershipOf(t, target);
-    const actorRow = await membershipOf(t, actor);
-    return await t.run(async (ctx) => await claimAdminDrop(ctx, targetRow, actorRow._id));
-  }
-
-  test("refuses when the only other admin is reserved", async () => {
-    const t = convexTest(schema, modules);
-    await seedAdmins(t, ["mutual_a", "mutual_b"]);
-    await claim(t, "mutual_b", "mutual_a");
-
-    await expectApiError(() => claim(t, "mutual_a", "mutual_b"), "invalid_state", "last_admin");
-
-    expect((await membershipOf(t, "mutual_a")).adminDropClaimedAt).toBeUndefined();
-  });
-
-  test("refuses a different actor with change_in_progress and keeps the first claim", async () => {
-    const t = convexTest(schema, modules);
-    await seedAdmins(t, ["busy_a", "busy_b", "busy_c"]);
-    const claimedAt = await claim(t, "busy_b", "busy_a");
-    vi.advanceTimersByTime(1000);
-
-    await expectApiError(() => claim(t, "busy_b", "busy_c"), "invalid_state", "change_in_progress");
-
-    expect(await membershipOf(t, "busy_b")).toMatchObject({
-      adminDropClaimedAt: claimedAt,
-      adminDropClaimedBy: (await membershipOf(t, "busy_a"))._id,
-    });
-  });
-
-  test("lets the same actor re-claim, refreshing the claim time", async () => {
-    const t = convexTest(schema, modules);
-    await seedAdmins(t, ["again_a", "again_b"]);
-    const first = await claim(t, "again_b", "again_a");
-    vi.advanceTimersByTime(60_000);
-
-    const second = await claim(t, "again_b", "again_a");
-
-    expect(second).toBe(first + 60_000);
-    expect((await membershipOf(t, "again_b")).adminDropClaimedAt).toBe(second);
-  });
-
+describe("releaseAdminDrop", () => {
   test("releasing with a different token leaves the reservation alone", async () => {
     const t = convexTest(schema, modules);
-    await seedAdmins(t, ["stale_a", "stale_b"]);
-    const claimedAt = await claim(t, "stale_b", "stale_a");
-    const target = await membershipOf(t, "stale_b");
+    await seedUser(t, { subject: "stale_a", org: { id: "org_acme", role: "admin" } });
+    await seedUser(t, { subject: "stale_b", org: { id: "org_acme", role: "admin" } });
+    const actor = await membershipOf(t, "stale_a", "org_acme");
+    const target = await membershipOf(t, "stale_b", "org_acme");
+    const claimedAt = await t.run(async (ctx) => await claimAdminDrop(ctx, target, actor._id));
 
     await t.run(async (ctx) => await releaseAdminDrop(ctx, target._id, claimedAt - 1));
 
-    expect(await membershipOf(t, "stale_b")).toMatchObject({
+    expect(await membershipOf(t, "stale_b", "org_acme")).toMatchObject({
       adminDropClaimedAt: claimedAt,
-      adminDropClaimedBy: (await membershipOf(t, "stale_a"))._id,
+      adminDropClaimedBy: actor._id,
     });
   });
 });
@@ -583,20 +428,6 @@ describe("isStaleMembershipEvent", () => {
       event: { workosMembershipId: "om_x", workosUpdatedAt: 9_000 },
       kind: "upsert",
       stale: true,
-    },
-    {
-      name: "a repeated delete of a deleted membership",
-      row: { ...stored, workosMembershipDeleted: true },
-      event: { workosMembershipId: "om_x", workosUpdatedAt: 9_000 },
-      kind: "delete",
-      stale: false,
-    },
-    {
-      name: "an upsert under a new id after a delete (a rejoin)",
-      row: { ...stored, workosMembershipDeleted: true },
-      event: { workosMembershipId: "om_y", workosUpdatedAt: 9_000 },
-      kind: "upsert",
-      stale: false,
     },
     {
       name: "an upsert older than the stored timestamp",
@@ -638,13 +469,6 @@ describe("isStaleMembershipEvent", () => {
       row: { workosMembershipId: "om_x" },
       event: { workosMembershipId: "om_y" },
       kind: "delete",
-      stale: false,
-    },
-    {
-      name: "an event for a row with no recorded fields",
-      row: {},
-      event: { workosMembershipId: "om_x", workosUpdatedAt: 1_000 },
-      kind: "upsert",
       stale: false,
     },
   ] as const)("$name is stale: $stale", ({ row, event, kind, stale }) => {

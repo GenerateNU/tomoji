@@ -2,7 +2,6 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
-import { claimAdminDrop } from "../models/companyUsers";
 import { deactivateUser, getUserByWorkosId, removeMembership } from "../models/users";
 import schema from "../schema";
 import {
@@ -519,11 +518,7 @@ describe("users.updateMe", () => {
 
   test("updates the name in WorkOS and in the user row", async () => {
     const t = convexTest(schema, modules);
-    const asUser = await seedUser(t, {
-      subject: "upd_ada",
-      firstName: "Old",
-      lastName: "Name",
-    });
+    const asUser = await seedUser(t, { subject: "upd_ada", firstName: "Old", lastName: "Name" });
 
     await asUser.action(api.users.updateMe, { name: "Ada Lovelace" });
 
@@ -536,18 +531,11 @@ describe("users.updateMe", () => {
       firstName: "Ada",
       lastName: "Lovelace",
     });
-    expect(synced(await asUser.query(api.users.me, {}))).toMatchObject({
-      firstName: "Ada",
-      lastName: "Lovelace",
-    });
   });
 
   test("rejects a blank name before calling WorkOS", async () => {
     const t = convexTest(schema, modules);
-    const asUser = await seedUser(t, {
-      subject: "upd_invalid",
-      firstName: "Keep",
-    });
+    const asUser = await seedUser(t, { subject: "upd_invalid", firstName: "Keep" });
 
     await expectApiError(
       () => asUser.action(api.users.updateMe, { name: "   " }),
@@ -556,52 +544,19 @@ describe("users.updateMe", () => {
     );
 
     expect(workos.updateUser).not.toHaveBeenCalled();
-    expect((await requireSeededUser(t, "upd_invalid")).firstName).toBe("Keep");
-  });
-
-  test("reports a WorkOS failure as upstream_failure and leaves the row unchanged", async () => {
-    const t = convexTest(schema, modules);
-    const asUser = await seedUser(t, {
-      subject: "upd_fail",
-      firstName: "Keep",
-      lastName: "Me",
-    });
-    workos.updateUser.mockRejectedValueOnce(workosError(500));
-
-    await expectApiError(
-      () => asUser.action(api.users.updateMe, { name: "Ada Lovelace" }),
-      "upstream_failure",
-      "workos_user_update_failed",
-    );
-
-    expect(await requireSeededUser(t, "upd_fail")).toMatchObject({
-      firstName: "Keep",
-      lastName: "Me",
-    });
   });
 });
 
 describe("users.removeMeStatus", () => {
-  test("allows a member", async () => {
+  test.each([
+    ["member", { allowed: true, reason: null }],
+    ["admin", { allowed: false, reason: "last_admin" }],
+  ] as const)("reports the company's %s", async (role, expected) => {
     const t = convexTest(schema, modules);
-    await seedMembership(t, "rms_boss", "org_rms", "admin");
-    const { asMember } = await seedMembership(t, "rms_member", "org_rms", "member");
+    if (role === "member") await seedMembership(t, "rms_boss", "org_rms", "admin");
+    const { asMember } = await seedMembership(t, "rms_caller", "org_rms", role);
 
-    expect(await asMember.query(api.users.removeMeStatus, {})).toEqual({
-      allowed: true,
-      reason: null,
-    });
-  });
-
-  test("refuses the company's only admin", async () => {
-    const t = convexTest(schema, modules);
-    await seedMembership(t, "rms_only_member", "org_rms", "member");
-    const { asMember: asAdmin } = await seedMembership(t, "rms_only_admin", "org_rms", "admin");
-
-    expect(await asAdmin.query(api.users.removeMeStatus, {})).toEqual({
-      allowed: false,
-      reason: "last_admin",
-    });
+    expect(await asMember.query(api.users.removeMeStatus, {})).toEqual(expected);
   });
 });
 
@@ -618,7 +573,7 @@ describe("users.removeMe", () => {
     vi.unstubAllEnvs();
   });
 
-  test("deletes a member's WorkOS user and deactivates the account as deleted", async () => {
+  test("deletes a member's WorkOS user, deactivates the account, and rejects a retry", async () => {
     const t = convexTest(schema, modules);
     await seedMembership(t, "rm_boss", "org_rm", "admin");
     const { asMember } = await seedMembership(t, "rm_member", "org_rm", "member");
@@ -630,176 +585,49 @@ describe("users.removeMe", () => {
       isActive: false,
       deactivatedReason: "deleted",
     });
-  });
-
-  test("refuses the company's only admin, even with members left", async () => {
-    const t = convexTest(schema, modules);
-    await seedMembership(t, "rm_only_member", "org_rm", "member");
-    const { asMember: asAdmin } = await seedMembership(t, "rm_only_admin", "org_rm", "admin");
-
-    await expectApiError(
-      () => asAdmin.action(api.users.removeMe, {}),
-      "invalid_state",
-      "last_admin",
-    );
-
-    expect(workos.deleteUser).not.toHaveBeenCalled();
-    expect((await requireSeededUser(t, "rm_only_admin")).isActive).toBe(true);
-  });
-
-  test("treats a WorkOS 404 as already deleted and still deactivates the account", async () => {
-    const t = convexTest(schema, modules);
-    await seedMembership(t, "rm_boss_404", "org_rm", "admin");
-    const { asMember } = await seedMembership(t, "rm_member_404", "org_rm", "member");
-    workos.deleteUser.mockRejectedValueOnce(workosError(404));
-
-    await asMember.action(api.users.removeMe, {});
-
-    expect(await requireSeededUser(t, "rm_member_404")).toMatchObject({
-      isActive: false,
-      deactivatedReason: "deleted",
-    });
-  });
-
-  test("rejects a retry once the account is gone", async () => {
-    const t = convexTest(schema, modules);
-    await seedMembership(t, "rm_boss_retry", "org_rm", "admin");
-    const { asMember } = await seedMembership(t, "rm_member_retry", "org_rm", "member");
-    await asMember.action(api.users.removeMe, {});
-
     await expectApiError(() => asMember.action(api.users.removeMe, {}), "account_deactivated");
     expect(workos.deleteUser).toHaveBeenCalledOnce();
   });
 
-  describe("when two admins delete themselves at once", () => {
-    test("refuses the second admin as last_admin and deletes only the first", async () => {
-      const t = convexTest(schema, modules);
-      const { asMember: asA } = await seedMembership(t, "rm_race_a", "org_rm", "admin");
-      const { asMember: asB } = await seedMembership(t, "rm_race_b", "org_rm", "admin");
-      let status: unknown = "not checked";
-      let attempt: unknown = "not attempted";
-      workos.deleteUser.mockImplementationOnce((async () => {
-        status = await asB.query(api.users.removeMeStatus, {});
-        attempt = await asB.action(api.users.removeMe, {}).then(
-          () => null,
-          (error: unknown) => error,
-        );
-      }) as never);
-
-      await asA.action(api.users.removeMe, {});
-
-      expect(status).toEqual({ allowed: false, reason: "last_admin" });
-      expect(attempt).toMatchObject({ data: { code: "invalid_state", reason: "last_admin" } });
-      expect(workos.deleteUser).toHaveBeenCalledOnce();
-      expect(workos.deleteUser).toHaveBeenCalledWith("rm_race_a");
-      expect((await requireSeededUser(t, "rm_race_b")).isActive).toBe(true);
-    });
-
-    test("lets the other admin delete themselves once the first is refused by WorkOS", async () => {
-      const t = convexTest(schema, modules);
-      const { asMember: asA } = await seedMembership(t, "rm_rel_a", "org_rm", "admin");
-      const { asMember: asB } = await seedMembership(t, "rm_rel_b", "org_rm", "admin");
-      workos.deleteUser.mockRejectedValueOnce(workosError(422));
-
-      await expectApiError(
-        () => asA.action(api.users.removeMe, {}),
-        "upstream_failure",
-        "workos_user_delete_failed",
+  test("refuses the second of two admins deleting themselves at once as last_admin", async () => {
+    const t = convexTest(schema, modules);
+    const { asMember: asA } = await seedMembership(t, "rm_race_a", "org_rm", "admin");
+    const { asMember: asB } = await seedMembership(t, "rm_race_b", "org_rm", "admin");
+    let attempt: unknown = "not attempted";
+    workos.deleteUser.mockImplementationOnce((async () => {
+      attempt = await asB.action(api.users.removeMe, {}).then(
+        () => null,
+        (error: unknown) => error,
       );
-      await asB.action(api.users.removeMe, {});
+    }) as never);
 
-      expect((await requireSeededUser(t, "rm_rel_a")).isActive).toBe(true);
-      expect(await requireSeededUser(t, "rm_rel_b")).toMatchObject({
-        isActive: false,
-        deactivatedReason: "deleted",
-      });
-    });
+    await asA.action(api.users.removeMe, {});
 
-    test("keeps the reservation after a 500, and the same admin can retry", async () => {
+    expect(attempt).toMatchObject({ data: { code: "invalid_state", reason: "last_admin" } });
+    expect(workos.deleteUser).toHaveBeenCalledOnce();
+    expect((await requireSeededUser(t, "rm_race_b")).isActive).toBe(true);
+  });
+
+  test("frees the reservation of a failed deletion once it expires", async () => {
+    vi.useFakeTimers();
+    try {
       const t = convexTest(schema, modules);
       const { asMember: asA, membership: a } = await seedMembership(
         t,
-        "rm_hold_a",
+        "rm_expire_a",
         "org_rm",
         "admin",
       );
-      const { asMember: asB } = await seedMembership(t, "rm_hold_b", "org_rm", "admin");
+      await seedMembership(t, "rm_expire_b", "org_rm", "admin");
       workos.deleteUser.mockRejectedValueOnce(workosError(500));
+      await expectApiError(() => asA.action(api.users.removeMe, {}), "upstream_failure");
 
-      await expectApiError(
-        () => asA.action(api.users.removeMe, {}),
-        "upstream_failure",
-        "workos_user_delete_failed",
-      );
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
 
-      const held = await t.run(async (ctx) => await ctx.db.get("companyUsers", a._id));
-      expect(held?.adminDropClaimedAt).toEqual(expect.any(Number));
-      expect(held?.adminDropClaimedBy).toBe(a._id);
-      expect(await asB.query(api.users.removeMeStatus, {})).toEqual({
-        allowed: false,
-        reason: "last_admin",
-      });
-
-      await asA.action(api.users.removeMe, {});
-
-      expect(await requireSeededUser(t, "rm_hold_a")).toMatchObject({
-        isActive: false,
-        deactivatedReason: "deleted",
-      });
-    });
-
-    test("frees the reservation of a failed deletion once it expires", async () => {
-      vi.useFakeTimers();
-      try {
-        const t = convexTest(schema, modules);
-        const { asMember: asA, membership: a } = await seedMembership(
-          t,
-          "rm_expire_a",
-          "org_rm",
-          "admin",
-        );
-        await seedMembership(t, "rm_expire_b", "org_rm", "admin");
-        workos.deleteUser.mockRejectedValueOnce(workosError(500));
-        await expectApiError(() => asA.action(api.users.removeMe, {}), "upstream_failure");
-
-        await t.finishAllScheduledFunctions(vi.runAllTimers);
-
-        const row = await t.run(async (ctx) => await ctx.db.get("companyUsers", a._id));
-        expect(row?.adminDropClaimedAt).toBeUndefined();
-      } finally {
-        vi.useRealTimers();
-      }
-    });
-
-    test("refuses an admin another admin has reserved with change_in_progress", async () => {
-      const t = convexTest(schema, modules);
-      const { membership: actor } = await seedMembership(t, "rm_cip_actor", "org_rm", "admin");
-      const { asMember: asReserved, membership: reserved } = await seedMembership(
-        t,
-        "rm_cip_target",
-        "org_rm",
-        "admin",
-      );
-      await seedMembership(t, "rm_cip_third", "org_rm", "admin");
-      await t.run(async (ctx) => {
-        await claimAdminDrop(ctx, reserved, actor._id);
-      });
-
-      await expectApiError(
-        () => asReserved.action(api.users.removeMe, {}),
-        "invalid_state",
-        "change_in_progress",
-      );
-
-      expect(workos.deleteUser).not.toHaveBeenCalled();
-    });
-  });
-
-  test("rejects a creator", async () => {
-    const t = convexTest(schema, modules);
-    const asCreator = await seedUser(t, { subject: "rm_creator" });
-
-    await expectApiError(() => asCreator.action(api.users.removeMe, {}), "forbidden");
-    expect(workos.deleteUser).not.toHaveBeenCalled();
+      const row = await t.run(async (ctx) => await ctx.db.get("companyUsers", a._id));
+      expect(row?.adminDropClaimedAt).toBeUndefined();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

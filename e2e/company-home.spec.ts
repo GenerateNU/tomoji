@@ -222,3 +222,19 @@ test("company branding reads its uploaded logo through company media access", as
   ).toBe(false);
   await expect(page.getByRole("complementary").locator('img[src^="blob:"]')).toBeVisible();
 });
+
+test("renders Host Grotesk without external font requests", async ({ page }) => {
+  const externalRequests: string[] = [];
+  await page.route("**/*", async (route) => {
+    const url = new URL(route.request().url());
+    if (url.protocol.startsWith("http") && url.hostname !== "company-home.test") {
+      externalRequests.push(url.href);
+      await route.abort();
+    } else await route.continue();
+  });
+  await openHome(page, "first");
+  await expect(page.getByRole("heading", { name: "Welcome to Ohani" })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  expect(externalRequests).toEqual([]);
+  expect(await page.evaluate(() => document.fonts.check('500 18px "Host Grotesk"'))).toBe(true);
+});

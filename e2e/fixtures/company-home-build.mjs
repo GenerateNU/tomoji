@@ -37,7 +37,9 @@ const cssPath = resolve("src/app/globals.css");
 const css = await postcss([tailwindcss()]).process(await readFile(cssPath, "utf8"), {
   from: cssPath,
 });
+// Embed the pinned, OFL-licensed font so route-isolated tests need no network.
+const font = await readFile(new URL("./fonts/host-grotesk-latin.woff2", import.meta.url));
 await writeFile(
   resolve(outputDirectory, "company-home.css"),
-  `@import url("https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500;600&display=swap");\n${css.css}\n:root { --font-host-grotesk: "Host Grotesk", sans-serif; }`,
+  `@font-face { font-family: "Host Grotesk"; font-style: normal; font-weight: 400 600; font-display: swap; src: url("data:font/woff2;base64,${font.toString("base64")}") format("woff2"); }\n${css.css}\n:root { --font-host-grotesk: "Host Grotesk", sans-serif; }`,
 );

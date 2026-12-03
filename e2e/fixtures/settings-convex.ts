@@ -5,6 +5,7 @@ import type { Id } from "../../convex/_generated/dataModel";
 import { measureProfileCompletion } from "../../convex/models/profileCompletion";
 // Not a hook here: the feed fixture's useQuery is a plain lookup.
 import { FEED, useQuery as readFeedQuery } from "./opportunity-feed-convex";
+import { homeMutation, homePage, homeQuery } from "./creator-home-convex";
 
 const OPPORTUNITY_POPUP_QUERIES = new Set([
   "opportunities:get",
@@ -146,7 +147,11 @@ export function useConvex() {
 // The shell's notification panel shares this stable empty page across renders.
 const emptyNotifications: never[] = [];
 
-export function usePaginatedQuery(reference: FunctionReference<"query">, args: unknown) {
+export function usePaginatedQuery(
+  reference: FunctionReference<"query">,
+  args: unknown,
+  options?: unknown,
+) {
   useRevision();
   const name = getFunctionName(reference);
   if (name === "opportunities:discover") {
@@ -179,15 +184,33 @@ export function usePaginatedQuery(reference: FunctionReference<"query">, args: u
       loadMore() {},
     };
   }
-  if (name !== "notifications:list") throw new Error(`Unexpected paginated query: ${name}`);
   if (args !== "skip" && !queries.some((query) => query.name === name)) {
     queries.push({ name, args: args as Record<string, unknown> });
   }
+  if (session.failedQuery === name) throw new Error("Simulated query failure");
+  if (args === "skip") {
+    return { results: emptyNotifications, status: "LoadingFirstPage" as const, loadMore() {} };
+  }
+  // Notifications and Home's assignment list come from the Home sample data.
+  const { initialNumItems = 20 } = (options ?? {}) as { initialNumItems?: number };
+  const page = homePage(name, args, initialNumItems);
+  if (page === undefined) throw new Error(`Unexpected paginated query: ${name}`);
   return {
-    results: emptyNotifications,
-    status: args === "skip" ? ("LoadingFirstPage" as const) : ("Exhausted" as const),
+    results: stable(`${name}:${JSON.stringify(args)}:${initialNumItems}`, () => page.results),
+    status: page.status,
     loadMore() {},
   };
+}
+
+// Convex returns the same result until the data changes, and hooks such as
+// useStablePaginatedQuery rely on that, so Home's results are cached per revision.
+const stableResults = new Map<string, { revision: number; value: unknown }>();
+function stable<T>(key: string, compute: () => T): T {
+  const cached = stableResults.get(key);
+  if (cached?.revision === revision) return cached.value as T;
+  const value = compute();
+  stableResults.set(key, { revision, value });
+  return value;
 }
 
 export function useQueries(
@@ -212,7 +235,8 @@ function queryResult(reference: FunctionReference<"query">, args: unknown) {
     queries.push({ name, args: args as Record<string, unknown> });
   }
   if (session.failedQuery === name) throw new Error("Simulated query failure");
-  if (name === "notifications:unreadCount") return 0;
+  const home = homeQuery(name, args);
+  if (home !== undefined) return stable(`${name}:${JSON.stringify(args)}`, () => home.value);
   if (name === "xAccounts:me") return xAccount;
   if (name === "stripeAccounts:me") {
     return session.stripe === "loading" ? undefined : { status: session.stripe };
@@ -261,6 +285,10 @@ function operation(reference: FunctionReference<"mutation" | "action">) {
       if (delays.has(name)) await delays.get(name)!.promise;
       const failure = failures.get(name)?.shift();
       if (failure) throw failure;
+      if (homeMutation(name, args)) {
+        notify();
+        return null;
+      }
       if (name === "xAccounts:start") {
         return {
           authorizationUrl: "https://x.com/i/oauth2/authorize?state=fixture",

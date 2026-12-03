@@ -45,3 +45,13 @@ export function percentChange(current: number, previous: number | null): number 
 export function formatPercent(value: number): string {
   return `${Math.abs(value).toLocaleString("en-US", { maximumFractionDigits: 1 })}%`;
 }
+
+/**
+ * A percentage change as Home's trend tags show it, e.g. "+12%" or "−47.4%",
+ * with the direction for screen readers and the tag's tone. Matches `StatTile`'s
+ * `trend` shape. No change counts as up.
+ */
+export function formatChange(change: number): { text: string; direction: "up" | "down" } {
+  const direction = change >= 0 ? "up" : "down";
+  return { text: `${direction === "up" ? "+" : "−"}${formatPercent(change)}`, direction };
+}

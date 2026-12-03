@@ -109,6 +109,15 @@ function statusOf(error: unknown): number | undefined {
   return (error as { status?: number } | null)?.status;
 }
 
+/**
+ * Whether WorkOS definitely refused a request (a 4xx), so nothing changed. A
+ * 5xx, a network error, or no status at all leaves the outcome unknown.
+ */
+export function isDefiniteWorkosRefusal(error: unknown): boolean {
+  const status = (error as { data?: { upstreamStatus?: unknown } } | null)?.data?.upstreamStatus;
+  return typeof status === "number" && status >= 400 && status < 500;
+}
+
 /** Changes a user's name in WorkOS and returns the profile WorkOS now holds. */
 export async function updateWorkosUser(
   workosUserId: string,
@@ -129,13 +138,17 @@ export async function deleteWorkosUser(workosUserId: string): Promise<void> {
     await client.userManagement.deleteUser(workosUserId);
   } catch (error) {
     if (statusOf(error) === 404) return;
-    throw apiError("upstream_failure", { reason: "workos_user_delete_failed" });
+    throw apiError("upstream_failure", {
+      reason: "workos_user_delete_failed",
+      upstreamStatus: statusOf(error) ?? null,
+    });
   }
 }
 
 /**
- * The id of a user's active membership in an organization, or null. We do not
- * store membership ids, so every change to a membership looks it up first.
+ * The id of a user's active membership in an organization, or null. The id we
+ * store on `companyUsers` is for ordering only, so every change to a membership
+ * still looks up the current one first.
  */
 export async function findWorkosMembershipId(
   organizationId: string,
@@ -162,8 +175,11 @@ export async function updateWorkosMembershipRole(
   const client = workosClient();
   try {
     return await client.userManagement.updateOrganizationMembership(membershipId, { roleSlug });
-  } catch {
-    throw apiError("upstream_failure", { reason: "workos_membership_failed" });
+  } catch (error) {
+    throw apiError("upstream_failure", {
+      reason: "workos_membership_failed",
+      upstreamStatus: statusOf(error) ?? null,
+    });
   }
 }
 
@@ -174,7 +190,10 @@ export async function removeWorkosMembership(membershipId: string): Promise<void
     await client.userManagement.deleteOrganizationMembership(membershipId);
   } catch (error) {
     if (statusOf(error) === 404) return;
-    throw apiError("upstream_failure", { reason: "workos_membership_failed" });
+    throw apiError("upstream_failure", {
+      reason: "workos_membership_failed",
+      upstreamStatus: statusOf(error) ?? null,
+    });
   }
 }
 

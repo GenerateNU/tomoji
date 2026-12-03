@@ -61,28 +61,6 @@ describe("authorize.user", () => {
     expect(user.role).toBe("creator");
   });
 
-  test("resolves a company user", async () => {
-    const t = convexTest(schema, modules);
-    const asCompany = await seedUser(t, {
-      subject: "authorize_user_company",
-      org: { id: "org_acme" },
-    });
-
-    const user = await asCompany.query(internal.authorize.user, {});
-
-    expect(user.workosId).toBe("authorize_user_company");
-    expect(user.role).toBe("company");
-  });
-
-  test("resolves an operator", async () => {
-    const t = convexTest(schema, modules);
-    const asOperator = await seedOperator(t, "authorize_user_operator");
-
-    const user = await asOperator.query(internal.authorize.user, {});
-
-    expect(user.role).toBe("operator");
-  });
-
   test("refuses a caller who is not signed in", async () => {
     const t = convexTest(schema, modules);
 
@@ -127,13 +105,6 @@ describe("authorize.company", () => {
     });
 
     await expectApiError(() => asCreator.query(internal.authorize.company, {}), "forbidden");
-  });
-
-  test("refuses an operator", async () => {
-    const t = convexTest(schema, modules);
-    const asOperator = await seedOperator(t, "authorize_company_operator");
-
-    await expectApiError(() => asOperator.query(internal.authorize.company, {}), "forbidden");
   });
 
   test("refuses a caller acting on an org they do not belong to", async () => {

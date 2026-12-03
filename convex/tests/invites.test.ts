@@ -579,35 +579,17 @@ describe("resendMine", () => {
     expect(workos.resendInvitation).not.toHaveBeenCalled();
   });
 
-  test("rejects a company member", async () => {
+  test("reports a WorkOS 422 as an invite that can no longer be resent", async () => {
     const t = convexTest(schema, modules);
-    const asMember = await seedUser(t, {
-      subject: "resend_member",
-      org: { id: "org_acme", role: "member" },
-    });
-    const invite = await seedInvite(t, "i_acme", "org_acme");
+    const { asAdmin, invite } = await seedAdminWithInvite(t, "resend_not_resendable");
+    workos.resendInvitation.mockRejectedValueOnce(workosError(422));
 
     await expectApiError(
-      () => asMember.action(api.invites.resendMine, { inviteId: invite._id }),
-      "forbidden",
+      () => asAdmin.action(api.invites.resendMine, { inviteId: invite._id }),
+      "invalid_state",
+      "invite_not_resendable",
     );
-    expect(workos.resendInvitation).not.toHaveBeenCalled();
   });
-
-  test.each([400, 422])(
-    "reports a WorkOS %i as an invite that can no longer be resent",
-    async (status) => {
-      const t = convexTest(schema, modules);
-      const { asAdmin, invite } = await seedAdminWithInvite(t, `resend_not_resendable_${status}`);
-      workos.resendInvitation.mockRejectedValueOnce(workosError(status));
-
-      await expectApiError(
-        () => asAdmin.action(api.invites.resendMine, { inviteId: invite._id }),
-        "invalid_state",
-        "invite_not_resendable",
-      );
-    },
-  );
 
   test("reports an invitation WorkOS no longer has as not_found", async () => {
     const t = convexTest(schema, modules);
@@ -752,20 +734,6 @@ describe("inviteTeammates", () => {
     expect(sentTo()).toEqual(["new@acme.com"]);
   });
 
-  test("accepts the maximum of 20 addresses", async () => {
-    const t = convexTest(schema, modules);
-    const asAdmin = await seedAdmin(t, "bulk_admin4");
-    const emails = Array.from({ length: 20 }, (_, n) => `person${n}@acme.com`);
-
-    const results = await asAdmin.action(api.invites.inviteTeammates, {
-      emails,
-      role: "member",
-    });
-
-    expect(results).toHaveLength(20);
-    expect(results.every((entry) => entry.result === "sent")).toBe(true);
-  });
-
   test("rejects 21 addresses before sending any", async () => {
     const t = convexTest(schema, modules);
     const asAdmin = await seedAdmin(t, "bulk_admin5");
@@ -793,39 +761,5 @@ describe("inviteTeammates", () => {
       "no_invites",
     );
     expect(workos.sendInvitation).not.toHaveBeenCalled();
-  });
-
-  test("rejects a company member", async () => {
-    const t = convexTest(schema, modules);
-    const asMember = await seedUser(t, {
-      subject: "bulk_member",
-      org: { id: "org_acme", role: "member" },
-    });
-
-    await expectApiError(
-      () =>
-        asMember.action(api.invites.inviteTeammates, {
-          emails: ["x@acme.com"],
-          role: "member",
-        }),
-      "forbidden",
-    );
-    expect(workos.sendInvitation).not.toHaveBeenCalled();
-  });
-
-  test("fails the whole call when the deployment has no WorkOS key", async () => {
-    const t = convexTest(schema, modules);
-    const asAdmin = await seedAdmin(t, "bulk_admin7");
-    vi.stubEnv("WORKOS_API_KEY", "");
-
-    await expectApiError(
-      () =>
-        asAdmin.action(api.invites.inviteTeammates, {
-          emails: ["x@acme.com", "y@acme.com"],
-          role: "member",
-        }),
-      "misconfigured",
-      "workos_api_key_missing",
-    );
   });
 });

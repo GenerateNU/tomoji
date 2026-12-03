@@ -11,6 +11,20 @@ export const companyUsersTable = defineTable({
   // opportunities, submissions, and assignments all attribute work to a
   // companyUsers id.
   isActive: v.boolean(),
+  // The WorkOS membership this row mirrors, recorded so a response or webhook
+  // that arrives out of order cannot undo a newer change (docs/BACKEND.md,
+  // "Membership ordering"). Rows written before these existed leave them unset.
+  workosMembershipId: v.optional(v.string()),
+  // WorkOS's `updatedAt` for that membership, in ms. The row only moves forward.
+  workosUpdatedAt: v.optional(v.number()),
+  // Set once WorkOS has deleted `workosMembershipId`. WorkOS never revives a
+  // membership id, so later events for it are ignored; a rejoin is a new id.
+  workosMembershipDeleted: v.optional(v.boolean()),
+  // A reservation taken before an admin is demoted, removed, or deletes their
+  // own account, so two admins cannot each drop the other. `...ClaimedAt` doubles
+  // as the token that releases it; `...ClaimedBy` is the admin who took it.
+  adminDropClaimedAt: v.optional(v.number()),
+  adminDropClaimedBy: v.optional(v.id("companyUsers")),
 })
   // Convex indexes are not unique; applyMembership enforces one company per user.
   .index("by_userId", ["userId"])

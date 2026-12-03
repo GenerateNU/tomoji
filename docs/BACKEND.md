@@ -140,22 +140,51 @@ write what WorkOS returned.
 
 **Write-through.** After WorkOS succeeds, the action applies WorkOS's _response_ with the
 same model function the webhook uses (`upsertUser`, `syncMembership`, `removeMembership`,
-`refreshInvite`, `deactivateUser`), so the UI updates without waiting for the webhook. The
-webhook then re-applies the same data, which is idempotent. A late webhook from an earlier
-change can briefly overwrite a newer write; the two converge. Invite _sending_ stays
-webhook-only.
+`refreshInvite`, `deactivateUser`), so the UI updates without waiting for the webhook. Invite
+_sending_ stays webhook-only.
 
-**Membership lookup.** `companyUsers` does not store WorkOS membership ids. Role changes and
-removals look the id up with `listOrganizationMemberships({ organizationId, userId,
-statuses: ["active"] })`. A role change for someone WorkOS has no active membership for is
-`not_found`; removal treats that, and a WorkOS 404, as already done.
+**Membership ordering.** Each `companyUsers` row records the WorkOS membership it mirrors:
+`workosMembershipId`, `workosUpdatedAt` (WorkOS's `updatedAt`, in ms), and
+`workosMembershipDeleted` once that id has been deleted. A membership write, whether from a
+webhook or an action's response, is skipped when its `updatedAt` is older than the stored one,
+when it would keep or reopen a deleted membership id (WorkOS never revives one), or when it
+deletes a membership other than the one the row now holds. An equal `updatedAt` is the same
+version and is re-applied. A rejoin is a new membership id with a newer `updatedAt`, so it
+reopens the row and undoes `left_company`. A membership WorkOS reactivates from `inactive` or
+`pending` keeps its id and is accepted when newer.
+
+What this guarantees: for one user in one company, the row only moves forward in WorkOS's
+`updatedAt` order, and a removal is never undone by a response or webhook from before it. What
+it does not: rows written before these fields existed, and seed data, accept whatever event
+comes first. Ordering trusts WorkOS's clock, so two writes in the same millisecond are not
+ordered. Staff-org membership has no row and is not ordered.
+
+**Membership lookup.** The stored `workosMembershipId` is for ordering only. Role changes and
+removals still look up the current id with `listOrganizationMemberships({ organizationId,
+userId, statuses: ["active"] })`. A role change for someone WorkOS has no active membership for
+is `not_found`; removal treats that, and a WorkOS 404, as already done.
 
 **Self and last-admin rules.** Admins cannot change their own role or remove themselves
-(`invalid_state`: `cannot_change_own_role`, `cannot_remove_self`). `users.removeMe` refuses
-a company's only active admin (`last_admin`); `hasOtherActiveAdmin` ignores admins whose
-membership or account is inactive. The check and the WorkOS call are separate steps, so two
-admins deleting themselves at once can both pass; an operator recovers the company with
-`invites.inviteCompanyUser`.
+(`invalid_state`: `cannot_change_own_role`, `cannot_remove_self`). Demoting an admin, removing
+an admin, and an admin's `users.removeMe` each drop an admin. Each one first runs a mutation
+that checks the company keeps another active admin and reserves the target
+(`adminDropClaimedAt`, `adminDropClaimedBy`), before WorkOS is called. A reserved admin does
+not count as remaining, so when two admins drop each other, or both delete themselves, Convex
+runs the two mutations one after the other and the second is refused with `last_admin`.
+Dropping an admin another admin has already reserved is `change_in_progress`; the same caller
+retrying reuses its reservation. Removing or promoting a member reserves nothing.
+`removeMeStatus` reports the same reasons.
+
+A reservation ends when the action applies WorkOS's result, when the call fails before WorkOS
+was asked to change anything, or when WorkOS refuses the change with a 4xx. After a 5xx or a
+network error the reservation is held, because WorkOS may have made the change and the webhook
+will finish it. Every reservation expires after 10 minutes, the longest an action can run, so
+it never lapses under a live call and an interrupted call is recovered.
+
+**Limits.** Changes made in the WorkOS dashboard or API outside these routes skip reservations
+and can still leave a company without an admin; an operator recovers it with
+`invites.inviteCompanyUser`. A member promoted while their removal is in flight ends up
+removed.
 
 **Deleting an account.** Deactivates rather than erases, so campaigns and payments stay
 with the company. Retrying after success fails with `account_deactivated`, which clients

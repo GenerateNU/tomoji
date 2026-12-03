@@ -13,6 +13,7 @@ import {
   seedOpportunity,
   seedPayout,
   seedSavedCard,
+  removeSavedCard,
   type AssignmentFixture,
   type TestConvex,
 } from "./helpers";
@@ -215,7 +216,6 @@ describe("paying creators", () => {
   test("Pay All approves pending payouts and reports disputed ones as skipped", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t, {}, "admin");
-    await seedSavedCard(t, fixture.membership.companyId);
     const payable = await seedPayout(t, fixture.assignmentId);
 
     const result = await fixture.asCompany.mutation(api.payouts.approveMany, {
@@ -233,7 +233,6 @@ describe("paying creators", () => {
   test("Pay All skips disputed, already approved, and other companies' payouts", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t, {}, "admin");
-    await seedSavedCard(t, fixture.membership.companyId);
     const approvedAt = Date.now() - DAY;
     const done = await seedPayout(t, fixture.assignmentId, {
       approvalStatus: "approved",
@@ -268,7 +267,6 @@ describe("paying creators", () => {
   test("Pay All is for company admins", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t, {}, "member");
-    await seedSavedCard(t, fixture.membership.companyId);
     const payoutId = await seedPayout(t, fixture.assignmentId);
     await expectApiError(
       () => fixture.asCompany.mutation(api.payouts.approveMany, { payoutIds: [payoutId] }),
@@ -280,7 +278,6 @@ describe("paying creators", () => {
   test("Pay All takes at most 50 payouts", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t, {}, "admin");
-    await seedSavedCard(t, fixture.membership.companyId);
     const payoutId = await seedPayout(t, fixture.assignmentId);
     await expectApiError(
       () =>
@@ -298,7 +295,8 @@ describe("paying creators", () => {
   ] as const)("paying is refused with %s", async (_label, card) => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t, {}, "admin");
-    if (card !== null) await seedSavedCard(t, fixture.membership.companyId, card);
+    if (card === null) await removeSavedCard(t, fixture.membership.companyId);
+    else await seedSavedCard(t, fixture.membership.companyId, card);
     const payoutId = await seedPayout(t, fixture.assignmentId);
 
     await expectApiError(

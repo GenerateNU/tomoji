@@ -35,7 +35,7 @@ const COMPANY_CUSTOMER = "cus_company";
 /** A queued payout for a creator and company set up as `setup` says. */
 async function seedQueued(setup: { creatorReady?: boolean; companyCard?: boolean } = {}) {
   const t = convexTest(schema, modules);
-  const fixture = await seedAssignmentFixture(t);
+  const fixture = await seedAssignmentFixture(t, { savedCard: false });
   const payoutId = await seedPayout(t, fixture.assignmentId, {
     approvalStatus: "approved",
     approvalSource: "automatic",

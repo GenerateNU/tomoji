@@ -351,6 +351,12 @@ order they were added, at most 20 per opportunity.
   `notStarted`, `next: null`).
 - A deliverable's description is its guidelines: AI review snapshots it as the
   attempt's `contentRequirements`, falling back to the opportunity's when blank.
+- Opening an opportunity also needs a valid saved company card, since creators can
+  then apply for paid work: `opportunities.create` with `status: "open"`, `publish`,
+  and `resume` return `invalid_state` with reason `payment_method_required` without
+  one, or when the card has expired. Drafts need no card. Only company admins can
+  add a card (`stripeCustomers.setupPaymentMethod`), so a member sees the same error
+  until an admin adds one. Resuming a paused campaign doesn't recheck the card.
 - Once the opportunity has an assignment, in any status, its deliverables can't be
   edited or removed, so the work a creator agreed to never changes under them and
   their drafts keep pointing at real rows. New deliverables can still be added.
@@ -657,7 +663,8 @@ missing parent records do not independently block review of an existing obligati
 - Already-approved payouts are unchanged on repeated calls, preserving the first
   approval's source, time, and actor even if another dispute is opened later.
   Manual approval and the automatic sweep can safely race; the first approval wins.
-- Manual approval needs a card the company can be charged to. Without a saved card,
+- Manual approval needs a card the company can be charged to. Companies need one to
+  open an opportunity at all, so this guards a card that expired since. Without a saved card,
   or with an expired one, `payouts.approve` and `payouts.approveMany` return
   `invalid_state` with reason `payment_method_required` and nothing is approved.
   This is checked after disputes, so a disputed payout still reports

@@ -8,7 +8,7 @@ import { withRowsReadCap } from "../lib/pagination";
 import { requireNonBlank } from "../lib/validation";
 import schema from "../schema";
 import { hasOpenDispute } from "./disputes";
-import { getStripeCustomerByCompanyId, toPaymentMethodStatus } from "./stripeCustomers";
+import { requirePaymentMethod } from "./stripeCustomers";
 
 export const payoutCreate = schema
   .doc("payouts")
@@ -182,23 +182,6 @@ export async function requirePayout(
     throw apiError("not_found", { resource: "payout" });
   }
   return toPayoutView(payout, viewer, await hasOpenDispute(ctx, payout.assignmentId));
-}
-
-/**
- * Approval is the company's go-ahead to charge it, so it needs a card that can
- * be charged. Without one an approved payout would only stall at collection.
- *
- * @throws `invalid_state` with `payment_method_required` when the company has
- * no saved card or the saved card has expired.
- */
-export async function requirePaymentMethod(
-  ctx: QueryCtx,
-  companyId: Id<"companies">,
-): Promise<void> {
-  const customer = await getStripeCustomerByCompanyId(ctx, companyId);
-  if (toPaymentMethodStatus(customer, Date.now()).status !== "ready") {
-    throw apiError("invalid_state", { reason: "payment_method_required" });
-  }
 }
 
 /** Approves an owned payout; the route supplies a verified company-admin membership. */

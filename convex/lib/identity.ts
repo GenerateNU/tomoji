@@ -22,9 +22,8 @@ export function toCompanyRole(slug: unknown): Infer<typeof companyRole> {
 
 /**
  * What a WorkOS organization membership carries, whether it arrives in a
- * webhook or as an API response. There is deliberately no organization name:
- * WorkOS does not send one, and claiming otherwise is how `applyMembership`
- * came to read `undefined` and fail on every delivery.
+ * webhook or as an API response. It has no organization name because WorkOS
+ * does not send one.
  */
 export type WorkosMembership = {
   id: string;

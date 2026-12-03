@@ -801,6 +801,19 @@ describe("team management", () => {
       expect((await storedMembership(t, team.b.membership._id))?.isActive).toBe(false);
     });
 
+    test("frees a reservation held by a failed demotion", async () => {
+      const t = convexTest(schema, modules);
+      const team = await seedTeam(t, { a: "admin", b: "admin" });
+      workos.updateOrganizationMembership.mockRejectedValueOnce(workosError(500));
+      await expectApiError(() => demote(team.a, team.b), "upstream_failure");
+
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+      expect(
+        (await storedMembership(t, team.b.membership._id))?.adminDropClaimedAt,
+      ).toBeUndefined();
+    });
+
     test("a refreshed claim is not cleared by the earlier claim's expiry", async () => {
       const t = convexTest(schema, modules);
       const team = await seedTeam(t, { a: "admin", b: "admin" });

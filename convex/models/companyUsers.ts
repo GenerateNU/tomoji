@@ -173,8 +173,8 @@ export const ADMIN_DROP_CLAIM_MS = 10 * 60_000;
  *
  * The same actor claiming again, as a retry does, takes the reservation over
  * with a fresh time. Returns the claim time, which is the token
- * `releaseAdminDrop` needs. The caller must schedule `releaseAdminDrop` at
- * `claimedAt + ADMIN_DROP_CLAIM_MS` so the reservation expires on its own.
+ * `releaseAdminDrop` needs. Call it through `claimAndScheduleAdminDrop`
+ * (`lib/adminDrop.ts`), which also schedules the reservation's expiry.
  *
  * @throws `invalid_state` with reason `change_in_progress` if another admin
  * holds the reservation, or `last_admin` if no other unreserved admin remains.
@@ -230,10 +230,10 @@ type MembershipVersion = Pick<
  * (WorkOS never revives one), or its `updatedAt` is older than the stored one.
  * An equal `updatedAt` is the same version and is applied again. A delete of
  * the held membership is never stale, since a deletion is final. A delete of
- * a different membership is also stale when the row has a version and the
- * event has none, because a write-through removal carries no timestamp and
- * cannot be shown to be newer. A row without a version, or an event without
- * one that is not such a delete, is never stale.
+ * a different membership is stale when it is older than the stored version,
+ * or when it carries no timestamp and the row has one (a write-through
+ * removal has none, so it cannot be shown to be newer). Otherwise, a missing
+ * version on either side is never stale.
  */
 export function isStaleMembershipEvent(
   row: MembershipVersion,

@@ -31,6 +31,7 @@ import type * as earningsSchedules from "../earningsSchedules.js";
 import type * as http from "../http.js";
 import type * as invites from "../invites.js";
 import type * as languages from "../languages.js";
+import type * as lib_adminDrop from "../lib/adminDrop.js";
 import type * as lib_ai_aiProvider from "../lib/ai/aiProvider.js";
 import type * as lib_ai_assemblyAi from "../lib/ai/assemblyAi.js";
 import type * as lib_ai_jev from "../lib/ai/jev.js";
@@ -162,6 +163,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   invites: typeof invites;
   languages: typeof languages;
+  "lib/adminDrop": typeof lib_adminDrop;
   "lib/ai/aiProvider": typeof lib_ai_aiProvider;
   "lib/ai/assemblyAi": typeof lib_ai_assemblyAi;
   "lib/ai/jev": typeof lib_ai_jev;

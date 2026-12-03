@@ -2,6 +2,7 @@ import { paginationOptsValidator, paginationResultValidator } from "convex/serve
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation, query } from "./_generated/server";
+import { claimAndScheduleAdminDrop, releaseAfterFailure } from "./lib/adminDrop";
 import { requireIdentity } from "./lib/authz";
 import { apiError } from "./lib/errors";
 import {
@@ -11,16 +12,9 @@ import {
   operatorMutation,
   operatorQuery,
 } from "./lib/functions";
-import { releaseAfterFailure } from "./companyUsers";
 import { findOrgId } from "./lib/identity";
 import { deleteWorkosUser, isDefiniteWorkosRefusal, updateWorkosUser } from "./lib/workos";
-import {
-  ADMIN_DROP_CLAIM_MS,
-  claimAdminDrop,
-  hasOtherActiveAdmin,
-  releaseAdminDrop,
-  requireMembership,
-} from "./models/companyUsers";
+import { hasOtherActiveAdmin, releaseAdminDrop, requireMembership } from "./models/companyUsers";
 import {
   deactivateUser,
   getUserByWorkosId,
@@ -266,13 +260,9 @@ export const reserveSelfDeletion = internalMutation({
     const user = await ctx.db.get("users", membership.userId);
     if (user === null) throw apiError("not_found", { resource: "user" });
     const claimedAt =
-      membership.role === "admin" ? await claimAdminDrop(ctx, membership, membership._id) : null;
-    if (claimedAt !== null) {
-      await ctx.scheduler.runAfter(ADMIN_DROP_CLAIM_MS, internal.companyUsers.releaseAdminDrop, {
-        membershipId: membership._id,
-        claimedAt,
-      });
-    }
+      membership.role === "admin"
+        ? await claimAndScheduleAdminDrop(ctx, membership, membership._id)
+        : null;
     return { workosId: user.workosId, claimedAt };
   },
 });

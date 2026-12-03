@@ -148,10 +148,9 @@ _sending_ stays webhook-only.
 `workosMembershipDeleted` once that id has been deleted. A membership write, whether from a
 webhook or an action's response, is skipped when its `updatedAt` is older than the stored one,
 or when it would keep or reopen a deleted membership id (WorkOS never revives one). A delete
-of a different membership than the row holds is skipped only when older than the stored version;
-otherwise it is applied and that id is marked deleted. A delete of a different
-membership than a timestamped row holds is also skipped when it carries no timestamp, as a
-write-through delete does. A removal that finds no active WorkOS
+of a different membership than the row holds is skipped when it is older than the stored version,
+or when it carries no timestamp (as a write-through delete does) and the row has one; otherwise
+it is applied and that id is marked deleted. A removal that finds no active WorkOS
 membership ends the row without marking the id deleted. An equal `updatedAt` is the same
 version and is re-applied. A rejoin is a new membership id with a newer `updatedAt`, so it
 reopens the row and undoes `left_company`. A membership WorkOS reactivates from `inactive` or

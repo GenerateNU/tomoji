@@ -1,8 +1,8 @@
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
-import { internalMutation, type ActionCtx } from "./_generated/server";
+import { internalMutation } from "./_generated/server";
+import { claimAndScheduleAdminDrop, releaseAfterFailure } from "./lib/adminDrop";
 import { companyAdminAction, companyQuery } from "./lib/functions";
 import { membershipFrom } from "./lib/identity";
 import { apiError } from "./lib/errors";
@@ -13,8 +13,6 @@ import {
   updateWorkosMembershipRole,
 } from "./lib/workos";
 import {
-  ADMIN_DROP_CLAIM_MS,
-  claimAdminDrop,
   companyMember,
   listCompanyUsers,
   releaseAdminDrop as releaseAdminDropModel,
@@ -37,24 +35,6 @@ type PreparedChange = {
   currentRole: "admin" | "member";
   claimedAt: number | null;
 };
-
-/**
- * Releases an admin-drop reservation after a failure. The caller rethrows the
- * original error whatever happens here: a failed release only means the
- * reservation lives until it expires.
- */
-export async function releaseAfterFailure(
-  ctx: Pick<ActionCtx, "runMutation">,
-  membershipId: Id<"companyUsers">,
-  claimedAt: number | null,
-): Promise<void> {
-  if (claimedAt === null) return;
-  try {
-    await ctx.runMutation(internal.companyUsers.releaseAdminDrop, { membershipId, claimedAt });
-  } catch (releaseError) {
-    console.error("could not release admin drop reservation", { membershipId, releaseError });
-  }
-}
 
 /**
  * Changes a teammate's role. WorkOS holds the role, so it is changed there and
@@ -193,14 +173,8 @@ export const prepareChange = internalMutation({
     const dropsAdmin =
       membership.role === "admin" && (args.nextRole === undefined || args.nextRole === "member");
     const claimedAt = dropsAdmin
-      ? await claimAdminDrop(ctx, membership, args.actorMembershipId)
+      ? await claimAndScheduleAdminDrop(ctx, membership, args.actorMembershipId)
       : null;
-    if (claimedAt !== null) {
-      await ctx.scheduler.runAfter(ADMIN_DROP_CLAIM_MS, internal.companyUsers.releaseAdminDrop, {
-        membershipId: membership._id,
-        claimedAt,
-      });
-    }
     return { workosUserId: user.workosId, currentRole: membership.role, claimedAt };
   },
 });

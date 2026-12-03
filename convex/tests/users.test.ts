@@ -748,6 +748,29 @@ describe("users.removeMe", () => {
       });
     });
 
+    test("frees the reservation of a failed deletion once it expires", async () => {
+      vi.useFakeTimers();
+      try {
+        const t = convexTest(schema, modules);
+        const { asMember: asA, membership: a } = await seedMembership(
+          t,
+          "rm_expire_a",
+          "org_rm",
+          "admin",
+        );
+        await seedMembership(t, "rm_expire_b", "org_rm", "admin");
+        workos.deleteUser.mockRejectedValueOnce(workosError(500));
+        await expectApiError(() => asA.action(api.users.removeMe, {}), "upstream_failure");
+
+        await t.finishAllScheduledFunctions(vi.runAllTimers);
+
+        const row = await t.run(async (ctx) => await ctx.db.get("companyUsers", a._id));
+        expect(row?.adminDropClaimedAt).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     test("refuses an admin another admin has reserved with change_in_progress", async () => {
       const t = convexTest(schema, modules);
       const { membership: actor } = await seedMembership(t, "rm_cip_actor", "org_rm", "admin");

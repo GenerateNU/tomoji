@@ -23,7 +23,12 @@ async function openHome(page: Page, scenario = "populated") {
   await page.clock.install({ time: new Date("2026-10-14T12:00:00Z") });
   await page.route("http://company-home.test/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === "/app.js")
+    if (path === "/images/company-home/megaphone.svg")
+      await route.fulfill({
+        contentType: "image/svg+xml",
+        body: readFileSync("public/images/company-home/megaphone.svg"),
+      });
+    else if (path === "/app.js")
       await route.fulfill({ contentType: "application/javascript", body: bundle });
     else if (path === "/app.css") await route.fulfill({ contentType: "text/css", body: css });
     else
@@ -159,4 +164,61 @@ test("captures desktop and mobile without horizontal overflow", async ({ page })
     fullPage: true,
   });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+for (const width of [1512, 390]) {
+  test(`first company welcome at ${width}px opens the existing invitation flow`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 982 });
+    await openHome(page, "first");
+    await expect(page.getByRole("heading", { name: "Welcome to Ohani" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Spend", exact: true })).toBeHidden();
+    await expect(
+      page.getByRole("button", { name: "Create a campaign", exact: true }),
+    ).toHaveAttribute("href", "/campaigns/new");
+    await expect(
+      page.getByRole("region", { name: "Invite team members", exact: true }).locator("img"),
+    ).toHaveJSProperty("naturalWidth", 16);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({
+      path: test.info().outputPath(`company-welcome-${width}.png`),
+      fullPage: true,
+    });
+    await page.getByRole("button", { name: "Invite team members", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Invite a teammate" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByRole("button", { name: "Invite team members", exact: true }),
+    ).toBeFocused();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+      true,
+    );
+  });
+}
+
+test("new company members see setup guidance without admin controls", async ({ page }) => {
+  await openHome(page, "first-member");
+  await expect(page.getByRole("heading", { name: "Welcome to Ohani" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Invite team members", exact: true })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Create a campaign", exact: true })).toBeHidden();
+  await expect(page.getByText("Ask an admin to invite team members.")).toBeVisible();
+});
+
+test("company branding reads its uploaded logo through company media access", async ({ page }) => {
+  await openHome(page, "logo");
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          window.companyHomeFixture.calls.filter((c) => c.name === "media:getCompanyMedia").length,
+      ),
+    )
+    .toBe(1);
+  expect(
+    await page.evaluate(() =>
+      window.companyHomeFixture.calls.some((c) => c.name === "media:getProfilePicture"),
+    ),
+  ).toBe(false);
+  await expect(page.getByRole("complementary").locator('img[src^="blob:"]')).toBeVisible();
 });

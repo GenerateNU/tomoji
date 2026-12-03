@@ -18,6 +18,7 @@ import { HomePerformance } from "./home-performance";
 import { HomeDetails } from "./home-details";
 import { DraftThumbnail } from "./draft-thumbnail";
 
+import { CompanyWelcome } from "./company-welcome";
 import { OfferRow } from "./offer-row";
 
 /** Matches the summary tile geometry while allowing long currency totals to wrap. */
@@ -105,8 +106,15 @@ function CompanyHomeContent({ firstName, canCreate }: { firstName: string; canCr
   const { data: offers } = useStableQuery(api.companyHome.offers, { asOf: now });
   const { data: drafts } = useStableQuery(api.companyHome.drafts, {});
   const { data: earnings } = useStableQuery(api.companyHome.earnings, range);
+  const { data: campaigns } = useStableQuery(api.campaigns.list, {
+    paginationOpts: { numItems: 1, cursor: null },
+  });
   const [details, setDetails] = useState<HomeDetailsState>(null);
-  if (!company || !overview || !offers || !drafts || !earnings) return <HomeSkeleton />;
+  if (!company || !overview || !offers || !drafts || !earnings || !campaigns)
+    return <HomeSkeleton />;
+  // Closed and draft campaigns still mean this is an existing company.
+  if (campaigns.page.length === 0 && campaigns.isDone)
+    return <CompanyWelcome canCreate={canCreate} />;
   const quiet =
     overview.liveCampaigns.value === 0 &&
     overview.performance.views === 0 &&

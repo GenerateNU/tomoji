@@ -11,7 +11,8 @@ let approveFailure = false;
 const calls: { name: string; args: Record<string, unknown> }[] = [];
 const now = Date.now();
 const day = 86_400_000;
-const empty = scenario === "empty";
+const first = scenario === "first" || scenario === "first-member";
+const empty = scenario === "empty" || first;
 const me = {
   synced: true,
   role: "company",
@@ -20,7 +21,12 @@ const me = {
   lastName: "Thomas",
   email: "aaron@example.test",
   orgId: "org_home",
-  companyRole: scenario === "member" ? "member" : "admin",
+  companyRole: scenario === "member" || scenario === "first-member" ? "member" : "admin",
+};
+const campaigns = {
+  page: first ? [] : [{ _id: "campaign-home", status: empty ? "closed" : "open" }],
+  isDone: true,
+  continueCursor: "",
 };
 const names = ["Jake Shane", "Kendall Jenner", "Charli D’Amelio", "Omar Reyes", "Leana Gonzalez"];
 const offers = {
@@ -119,7 +125,14 @@ function notify() {
 function read(name: string, args: Record<string, unknown>): unknown {
   if (name === "users:me") return scenario === "creator" ? { ...me, role: "creator" } : me;
   if (name === "companies:me")
-    return { _id: "company-home", _creationTime: now, name: "Anthropic", isActive: true };
+    return {
+      _id: "company-home",
+      _creationTime: now,
+      name: "Anthropic",
+      isActive: true,
+      profilePictureMediaId: scenario === "logo" ? "company-logo" : undefined,
+    };
+  if (name === "campaigns:list") return loading ? undefined : campaigns;
   if (name === "notifications:unreadCount") return 0;
   if (name.startsWith("companyHome:")) {
     if (loading) return undefined;
@@ -276,12 +289,20 @@ export function useMutation(query: FunctionReference<"mutation">) {
     });
   return mutations.get(name)!;
 }
-const actions = new Map<string, () => Promise<unknown>>();
+const actions = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
 /** Keeps private media unavailable so the actual component exercises its fallback. */
 export function useAction(query: FunctionReference<"action">) {
   const name = getFunctionName(query);
   if (!actions.has(name))
-    actions.set(name, async () => {
+    actions.set(name, async (args) => {
+      calls.push({ name, args });
+      if (name === "media:getCompanyMedia" && scenario === "logo")
+        return {
+          contentType: "image/svg+xml",
+          bytes: new TextEncoder().encode(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="blue"/></svg>',
+          ).buffer,
+        };
       throw new Error("Fixture has no private media");
     });
   return actions.get(name)!;

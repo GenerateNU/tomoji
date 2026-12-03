@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type SubmitEvent } from "react";
+import { useRef, useState, type ReactElement, type SubmitEvent } from "react";
 import {
   Dialog,
   DialogTrigger,
@@ -20,7 +20,7 @@ import { email, required, validateField } from "@/features/auth/lib/form";
 import { invitationError } from "@/features/team/lib/invitation-errors";
 
 /** Lets company admins invite one teammate without changing existing members. */
-export function InviteTeammate() {
+export function InviteTeammate({ trigger }: { trigger?: ReactElement }) {
   const invite = useAction(api.invites.inviteTeammate);
   const [open, setOpen] = useState(false);
   const [address, setAddress] = useState("");
@@ -67,8 +67,8 @@ export function InviteTeammate() {
           if (!inFlight.current) setOpen(next);
         }}
       >
-        <DialogTrigger render={<Button className="min-h-11 rounded-full px-5" />}>
-          Invite New Members
+        <DialogTrigger render={trigger ?? <Button className="min-h-11 rounded-full px-5" />}>
+          {trigger ? undefined : "Invite New Members"}
         </DialogTrigger>
         <DialogContent
           showCloseButton={false}

@@ -60,6 +60,15 @@ does not run it.
 
 Our routes should describe the resource being accessed rather than the role of the person accessing it, so keep URLs independent of user roles. For example, `/opportunities` serves as the discovery feed for creators and the company's opportunity list for company users. The page determines which component to render based on the current user.
 
+### Company Home
+
+Companies with no campaigns see the first-company welcome tasks. The company-scoped
+`campaigns.list` read checks one campaign across all statuses, so an existing company
+with only draft or closed campaigns retains its dashboard. Admins can open the existing
+teammate invitation dialog or campaign builder; members see guidance to ask an admin.
+Sidebar logos use `useCompanyLogo` and company-media access, rather than the creator
+profile-picture operation.
+
 ### Creator profile and settings
 
 The creator account menu opens Profile in a dialog over the current page; `/profile`

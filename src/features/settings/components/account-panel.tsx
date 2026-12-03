@@ -75,8 +75,8 @@ export function AccountPanel({
         </p>
         {blockedReason === "last_admin" ? (
           <p id={deleteBlockedId} className="text-body-sm text-gray-700">
-            You’re the only admin of {companyName}. Make someone else an admin in Team before
-            deleting your account.
+            You’re the only admin of {companyName}. Make someone else an admin in Workspace members
+            before deleting your account.
           </p>
         ) : blockedReason === "change_in_progress" ? (
           <p id={deleteBlockedId} className="text-body-sm text-gray-700">

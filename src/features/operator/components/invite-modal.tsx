@@ -124,7 +124,9 @@ export function InviteModal({
       setError(
         kind === "company" && hasCompanyCreated(failure)
           ? `${draft.companyName.trim()} was created, but the invitation didn't send. Invite its admin from the Companies list instead of sending this again.`
-          : invitationError(failure, "send"),
+          : invitationError(failure, "send", {
+              alreadyRegistered: "That email already has an account.",
+            }),
       );
     } finally {
       inFlight.current = false;

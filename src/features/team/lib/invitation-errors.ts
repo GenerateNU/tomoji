@@ -2,7 +2,11 @@ import { ConvexError } from "convex/values";
 import { errorCode, errorMessage } from "@/lib/errors";
 
 /** Separates known invitation conflicts from results that may still sync later. */
-export function invitationError(error: unknown, operation: "send" | "cancel"): string {
+export function invitationError(
+  error: unknown,
+  operation: "send" | "cancel",
+  copy?: { alreadyRegistered?: string },
+): string {
   const code = errorCode(error);
   if (operation === "send" && error instanceof ConvexError && code === "conflict") {
     const data: unknown = error.data;
@@ -10,7 +14,10 @@ export function invitationError(error: unknown, operation: "send" | "cancel"): s
     if (reason === "invite_already_pending") return "That email already has a pending invitation.";
     if (reason === "already_in_company") return "That person is already in this workspace.";
     if (reason === "already_registered")
-      return "That email already has an account as a creator or with another company, so it can't be invited to this workspace.";
+      return (
+        copy?.alreadyRegistered ??
+        "That email already has an account, so it can't be invited to this workspace."
+      );
   }
   if (operation === "cancel" && code === "not_found")
     return "This invitation is no longer available. Check the pending list.";

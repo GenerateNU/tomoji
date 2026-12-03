@@ -5,7 +5,7 @@ import { useAction } from "convex/react";
 import { api } from "@convex/_generated/api";
 import { signOutAction } from "@/app/auth/actions";
 import { ConfirmDialog } from "@/features/company-opportunities/components/confirm-dialog";
-import { errorCode } from "@/lib/errors";
+import { errorCode, errorReason } from "@/lib/errors";
 import { useSettingsSession } from "../hooks/use-settings-session";
 import { settingsError } from "../lib/settings-errors";
 
@@ -39,7 +39,11 @@ export function DeleteAccountDialog({
     } catch (failure) {
       // A retry after success finds the account already deactivated.
       if (errorCode(failure) !== "account_deactivated") {
-        setError(settingsError(failure, "We couldn't delete your account. Try again."));
+        setError(
+          errorReason(failure) === "change_in_progress"
+            ? "Another admin is changing your access right now. Try again in a few minutes."
+            : settingsError(failure, "We couldn't delete your account. Try again."),
+        );
         setPending(false);
         return;
       }

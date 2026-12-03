@@ -492,6 +492,47 @@ describe("team management", () => {
     });
   });
 
+  describe("a removal whose WorkOS delete races the member rejoining", () => {
+    test("does not undo the rejoin when the removal's own write-through lands last", async () => {
+      const t = convexTest(schema, modules);
+      const team = await seedTeam(t, { a: "admin", c: "member" });
+      workos.listOrganizationMemberships.mockImplementation((async ({
+        userId,
+      }: {
+        userId: string;
+      }) => ({ data: [{ id: userId === "c" ? "om_old" : `om_${userId}` }] })) as never);
+      workos.deleteOrganizationMembership.mockImplementationOnce((async () => {
+        await t.mutation(internal.auth.authKitEvent, {
+          event: "organization_membership.deleted",
+          data: {
+            id: "om_old",
+            userId: "c",
+            organizationId: "org_acme",
+            organizationName: "Acme",
+            role: { slug: "member" },
+            status: "inactive",
+            createdAt: "2026-11-01T00:00:00.000Z",
+            updatedAt: T1,
+          },
+        });
+        await deliverMembershipEvent(t, "organization_membership.created", {
+          id: "om_new",
+          userId: "c",
+          role: "member",
+          updatedAt: T3,
+        });
+      }) as never);
+
+      await removeMember(team.a, team.c);
+
+      expect(await storedMembership(t, team.c.membership._id)).toMatchObject({
+        isActive: true,
+        workosMembershipId: "om_new",
+      });
+      expect((await requireSeededUser(t, "c")).isActive).toBe(true);
+    });
+  });
+
   describe("two admins dropping admin at the same time", () => {
     type Drop = "demote" | "remove";
 

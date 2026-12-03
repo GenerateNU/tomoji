@@ -149,7 +149,9 @@ _sending_ stays webhook-only.
 webhook or an action's response, is skipped when its `updatedAt` is older than the stored one,
 or when it would keep or reopen a deleted membership id (WorkOS never revives one). A delete
 of a different membership than the row holds is skipped only when older than the stored version;
-otherwise it is applied and that id is marked deleted. A removal that finds no active WorkOS
+otherwise it is applied and that id is marked deleted. A delete of a different
+membership than a timestamped row holds is also skipped when it carries no timestamp, as a
+write-through delete does. A removal that finds no active WorkOS
 membership ends the row without marking the id deleted. An equal `updatedAt` is the same
 version and is re-applied. A rejoin is a new membership id with a newer `updatedAt`, so it
 reopens the row and undoes `left_company`. A membership WorkOS reactivates from `inactive` or
@@ -186,7 +188,8 @@ it never lapses under a live call and an interrupted call is recovered.
 **Limits.** Changes made in the WorkOS dashboard or API outside these routes skip reservations
 and can still leave a company without an admin; an operator recovers it with
 `invites.inviteCompanyUser`. A member promoted while their removal is in flight ends up
-removed.
+removed, and a removal whose lookup finds no active WorkOS membership ends the row even if the
+person rejoins in that moment.
 
 **Deleting an account.** Deactivates rather than erases, so campaigns and payments stay
 with the company. Retrying after success fails with `account_deactivated`, which clients

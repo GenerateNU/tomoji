@@ -13,6 +13,7 @@ import {
   updateWorkosMembershipRole,
 } from "./lib/workos";
 import {
+  ADMIN_DROP_CLAIM_MS,
   claimAdminDrop,
   companyMember,
   listCompanyUsers,
@@ -42,7 +43,7 @@ type PreparedChange = {
  * original error whatever happens here: a failed release only means the
  * reservation lives until it expires.
  */
-async function releaseAfterFailure(
+export async function releaseAfterFailure(
   ctx: Pick<ActionCtx, "runMutation">,
   membershipId: Id<"companyUsers">,
   claimedAt: number | null,
@@ -194,6 +195,12 @@ export const prepareChange = internalMutation({
     const claimedAt = dropsAdmin
       ? await claimAdminDrop(ctx, membership, args.actorMembershipId)
       : null;
+    if (claimedAt !== null) {
+      await ctx.scheduler.runAfter(ADMIN_DROP_CLAIM_MS, internal.companyUsers.releaseAdminDrop, {
+        membershipId: membership._id,
+        claimedAt,
+      });
+    }
     return { workosUserId: user.workosId, currentRole: membership.role, claimedAt };
   },
 });

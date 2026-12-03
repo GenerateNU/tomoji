@@ -492,8 +492,6 @@ describe("requireNotLastAdmin", () => {
 });
 
 describe("claimAdminDrop and releaseAdminDrop", () => {
-  const CLAIM_MS = 10 * 60_000;
-
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-03T12:00:00.000Z"));
@@ -522,13 +520,6 @@ describe("claimAdminDrop and releaseAdminDrop", () => {
     return await t.run(async (ctx) => await claimAdminDrop(ctx, targetRow, actorRow._id));
   }
 
-  async function scheduledReleases(t: TestConvex) {
-    return await t.run(async (ctx) => {
-      const scheduled = await ctx.db.system.query("_scheduled_functions").collect();
-      return scheduled.filter((job) => job.name.includes("releaseAdminDrop"));
-    });
-  }
-
   test("refuses when the only other admin is reserved", async () => {
     const t = convexTest(schema, modules);
     await seedAdmins(t, ["mutual_a", "mutual_b"]);
@@ -553,7 +544,7 @@ describe("claimAdminDrop and releaseAdminDrop", () => {
     });
   });
 
-  test("lets the same actor re-claim, refreshing the claim time and scheduling a new expiry", async () => {
+  test("lets the same actor re-claim, refreshing the claim time", async () => {
     const t = convexTest(schema, modules);
     await seedAdmins(t, ["again_a", "again_b"]);
     const first = await claim(t, "again_b", "again_a");
@@ -563,8 +554,6 @@ describe("claimAdminDrop and releaseAdminDrop", () => {
 
     expect(second).toBe(first + 60_000);
     expect((await membershipOf(t, "again_b")).adminDropClaimedAt).toBe(second);
-    const times = (await scheduledReleases(t)).map((job) => job.scheduledTime).sort();
-    expect(times).toEqual([first + CLAIM_MS, second + CLAIM_MS]);
   });
 
   test("releasing with a different token leaves the reservation alone", async () => {
@@ -636,6 +625,20 @@ describe("isStaleMembershipEvent", () => {
       event: { workosMembershipId: "om_y", workosUpdatedAt: 4_000 },
       kind: "delete",
       stale: true,
+    },
+    {
+      name: "a timestamp-less delete of a different membership than a timestamped row holds",
+      row: stored,
+      event: { workosMembershipId: "om_y" },
+      kind: "delete",
+      stale: true,
+    },
+    {
+      name: "a timestamp-less delete of a different membership than a legacy row holds",
+      row: { workosMembershipId: "om_x" },
+      event: { workosMembershipId: "om_y" },
+      kind: "delete",
+      stale: false,
     },
     {
       name: "an event for a row with no recorded fields",

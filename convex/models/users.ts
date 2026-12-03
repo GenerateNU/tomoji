@@ -515,13 +515,13 @@ export async function removeMembership(
     event.workosMembershipId !== undefined &&
     event.workosMembershipId !== membership.workosMembershipId;
   const updatedAt = Math.max(membership.workosUpdatedAt ?? 0, event.workosUpdatedAt ?? 0);
-  const version = {
-    ...(event.workosMembershipId !== undefined && { workosMembershipId: event.workosMembershipId }),
-    ...(updatedAt > 0 && { workosUpdatedAt: updatedAt }),
-    ...(deleted
-      ? { workosMembershipDeleted: true }
-      : idChanged && { workosMembershipDeleted: undefined }),
-  };
+  const version: Partial<
+    Pick<Doc<"companyUsers">, "workosMembershipId" | "workosUpdatedAt" | "workosMembershipDeleted">
+  > = {};
+  if (event.workosMembershipId !== undefined) version.workosMembershipId = event.workosMembershipId;
+  if (updatedAt > 0) version.workosUpdatedAt = updatedAt;
+  if (deleted) version.workosMembershipDeleted = true;
+  else if (idChanged) version.workosMembershipDeleted = undefined;
 
   if (!membership.isActive) {
     // Already ended as inactive; only the version and deleted mark can be new.

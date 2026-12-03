@@ -1,6 +1,5 @@
 import type { PaginationOptions, PaginationResult } from "convex/server";
 import { v, type Infer } from "convex/values";
-import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { apiError } from "../lib/errors";
@@ -173,9 +172,9 @@ export const ADMIN_DROP_CLAIM_MS = 10 * 60_000;
  * longer counts as remaining, so the second is refused.
  *
  * The same actor claiming again, as a retry does, takes the reservation over
- * with a fresh time. The reservation expires on its own after
- * `ADMIN_DROP_CLAIM_MS`. Returns the claim time, which is the token
- * `releaseAdminDrop` needs.
+ * with a fresh time. Returns the claim time, which is the token
+ * `releaseAdminDrop` needs. The caller must schedule `releaseAdminDrop` at
+ * `claimedAt + ADMIN_DROP_CLAIM_MS` so the reservation expires on its own.
  *
  * @throws `invalid_state` with reason `change_in_progress` if another admin
  * holds the reservation, or `last_admin` if no other unreserved admin remains.
@@ -196,10 +195,6 @@ export async function claimAdminDrop(
   await ctx.db.patch("companyUsers", membership._id, {
     adminDropClaimedAt: claimedAt,
     adminDropClaimedBy: actorMembershipId,
-  });
-  await ctx.scheduler.runAfter(ADMIN_DROP_CLAIM_MS, internal.companyUsers.releaseAdminDrop, {
-    membershipId: membership._id,
-    claimedAt,
   });
   return claimedAt;
 }
@@ -234,8 +229,11 @@ type MembershipVersion = Pick<
  * Stale means the event would keep or reopen a membership id already deleted
  * (WorkOS never revives one), or its `updatedAt` is older than the stored one.
  * An equal `updatedAt` is the same version and is applied again. A delete of
- * the held membership is never stale, since a deletion is final. A row or
- * event missing the fields is never stale.
+ * the held membership is never stale, since a deletion is final. A delete of
+ * a different membership is also stale when the row has a version and the
+ * event has none, because a write-through removal carries no timestamp and
+ * cannot be shown to be newer. A row without a version, or an event without
+ * one that is not such a delete, is never stale.
  */
 export function isStaleMembershipEvent(
   row: MembershipVersion,
@@ -249,6 +247,8 @@ export function isStaleMembershipEvent(
 
   if (kind !== "delete" && row.workosMembershipDeleted === true && sameId) return true;
   if (kind === "delete" && sameId) return false;
+  if (kind === "delete" && row.workosUpdatedAt !== undefined && event.workosUpdatedAt === undefined)
+    return true;
   return (
     row.workosUpdatedAt !== undefined &&
     event.workosUpdatedAt !== undefined &&

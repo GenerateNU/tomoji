@@ -11,9 +11,11 @@ import {
   operatorMutation,
   operatorQuery,
 } from "./lib/functions";
+import { releaseAfterFailure } from "./companyUsers";
 import { findOrgId } from "./lib/identity";
 import { deleteWorkosUser, isDefiniteWorkosRefusal, updateWorkosUser } from "./lib/workos";
 import {
+  ADMIN_DROP_CLAIM_MS,
   claimAdminDrop,
   hasOtherActiveAdmin,
   releaseAdminDrop,
@@ -220,20 +222,10 @@ export const removeMe = companyAction({
     try {
       await deleteWorkosUser(reserved.workosId);
     } catch (error) {
-      // After a 5xx or a network error WorkOS may have deleted the user, so the
+      // Unless WorkOS definitely refused, it may have deleted the user, so the
       // reservation stays until it expires.
-      if (reserved.claimedAt !== null && isDefiniteWorkosRefusal(error)) {
-        try {
-          await ctx.runMutation(internal.companyUsers.releaseAdminDrop, {
-            membershipId: ctx.membership._id,
-            claimedAt: reserved.claimedAt,
-          });
-        } catch (releaseError) {
-          console.error("could not release admin drop reservation", {
-            membershipId: ctx.membership._id,
-            releaseError,
-          });
-        }
+      if (isDefiniteWorkosRefusal(error)) {
+        await releaseAfterFailure(ctx, ctx.membership._id, reserved.claimedAt);
       }
       throw error;
     }
@@ -275,6 +267,12 @@ export const reserveSelfDeletion = internalMutation({
     if (user === null) throw apiError("not_found", { resource: "user" });
     const claimedAt =
       membership.role === "admin" ? await claimAdminDrop(ctx, membership, membership._id) : null;
+    if (claimedAt !== null) {
+      await ctx.scheduler.runAfter(ADMIN_DROP_CLAIM_MS, internal.companyUsers.releaseAdminDrop, {
+        membershipId: membership._id,
+        claimedAt,
+      });
+    }
     return { workosId: user.workosId, claimedAt };
   },
 });

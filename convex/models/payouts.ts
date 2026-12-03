@@ -8,6 +8,7 @@ import { withRowsReadCap } from "../lib/pagination";
 import { requireNonBlank } from "../lib/validation";
 import schema from "../schema";
 import { hasOpenDispute } from "./disputes";
+import { getStripeCustomerByCompanyId, toPaymentMethodStatus } from "./stripeCustomers";
 
 export const payoutCreate = schema
   .doc("payouts")
@@ -134,7 +135,7 @@ export const payoutView = schema
 export type PayoutView = Infer<typeof payoutView>;
 
 /** Selects fields explicitly so future stored fields are private by default. */
-function toPayoutView(
+export function toPayoutView(
   payout: Doc<"payouts">,
   viewer: PayoutViewer,
   hasOpenAssignmentDispute: boolean,
@@ -183,6 +184,23 @@ export async function requirePayout(
   return toPayoutView(payout, viewer, await hasOpenDispute(ctx, payout.assignmentId));
 }
 
+/**
+ * Approval is the company's go-ahead to charge it, so it needs a card that can
+ * be charged. Without one an approved payout would only stall at collection.
+ *
+ * @throws `invalid_state` with `payment_method_required` when the company has
+ * no saved card or the saved card has expired.
+ */
+export async function requirePaymentMethod(
+  ctx: QueryCtx,
+  companyId: Id<"companies">,
+): Promise<void> {
+  const customer = await getStripeCustomerByCompanyId(ctx, companyId);
+  if (toPaymentMethodStatus(customer, Date.now()).status !== "ready") {
+    throw apiError("invalid_state", { reason: "payment_method_required" });
+  }
+}
+
 /** Approves an owned payout; the route supplies a verified company-admin membership. */
 export async function approvePayout(
   ctx: MutationCtx,
@@ -204,6 +222,7 @@ export async function approvePayout(
   if (isDisputed) {
     throw apiError("invalid_state", { reason: "payout_disputed" });
   }
+  await requirePaymentMethod(ctx, membership.companyId);
   const approval = {
     approvalStatus: "approved" as const,
     approvalSource: "company" as const,

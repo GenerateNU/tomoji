@@ -12,6 +12,7 @@ import {
   seedDispute,
   seedOperator,
   seedPayout,
+  seedSavedCard,
   seedPost,
   seedUser,
   seedWrongOrgCaller,
@@ -93,6 +94,7 @@ describe("payout history review information", () => {
   test("refreshes dispute holds and rechecks approval after an earlier allowed read", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t, {}, "admin");
+    await seedSavedCard(t, fixture.membership.companyId);
     const payoutId = await seedPayout(t, fixture.assignmentId);
     const before = await fixture.asCompany.query(api.payouts.get, { payoutId });
     expect(before.review).toEqual({ hasOpenDispute: false, canApprove: true });
@@ -157,6 +159,7 @@ describe("payouts.approve", () => {
   test("lets a company admin approve its payout and returns the public view", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t, {}, "admin");
+    await seedSavedCard(t, fixture.membership.companyId);
     const payoutId = await seedPayout(t, fixture.assignmentId);
     const before = await t.run((ctx) => ctx.db.get("payouts", payoutId));
     const startedAt = Date.now();
@@ -326,6 +329,7 @@ describe("internal payouts.autoApprove", () => {
     try {
       const t = convexTest(schema, modules);
       const fixture = await seedAssignmentFixture(t, {}, "admin");
+      await seedSavedCard(t, fixture.membership.companyId);
       const dueId = await seedPayout(t, fixture.assignmentId, { approvalDueAt: now });
       const futureId = await seedPayout(t, fixture.assignmentId, { approvalDueAt: now + 1 });
       const manualId = await seedPayout(t, fixture.assignmentId, { approvalDueAt: now });

@@ -22,6 +22,7 @@ import {
   seedDispute,
   seedOpportunity,
   seedPayout,
+  seedSavedCard,
   seedPost,
   seedSubmission,
   type TestConvex,
@@ -38,6 +39,7 @@ describe("payout approval", () => {
   test("company approval records its actor and leaves the amount, deadline, and payment status intact", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t, {}, "admin");
+    await seedSavedCard(t, fixture.membership.companyId);
     const payoutId = await seedPayout(t, fixture.assignmentId);
     const before = (await t.run(async (ctx) => await ctx.db.get("payouts", payoutId)))!;
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -191,6 +193,7 @@ describe("payout approval", () => {
     async (source) => {
       const t = convexTest(schema, modules);
       const fixture = await seedAssignmentFixture(t, {}, "admin");
+      await seedSavedCard(t, fixture.membership.companyId);
       const payoutId = await seedPayout(t, fixture.assignmentId, { approvalDueAt: Date.now() - 1 });
       await t.run(async (ctx) =>
         source === "company"

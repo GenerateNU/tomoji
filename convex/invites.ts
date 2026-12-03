@@ -18,6 +18,7 @@ import {
   sendInvite,
 } from "./lib/workos";
 import { createCompany, requireCompany } from "./models/companies";
+import { getCompanyUser } from "./models/companyUsers";
 import {
   invitationFrom,
   listCompanyInvites,
@@ -117,29 +118,40 @@ export const inviteTeammate = companyAdminAction({
   returns: v.null(),
   handler: async (ctx, args) => {
     const email = normalizeEmail(requireNonBlank(args.email, "email"));
-    const registered: string[] = await ctx.runQuery(internal.invites.registeredEmails, {
+    const [taken]: RegisteredEmail[] = await ctx.runQuery(internal.invites.registeredEmails, {
       emails: [email],
+      companyId: ctx.membership.companyId,
     });
-    if (registered.length > 0) throw apiError("conflict", { reason: "already_registered" });
+    if (taken !== undefined) throw apiError("conflict", { reason: taken.result });
     await sendInvite({ email, organizationId: ctx.orgId, roleSlug: args.role });
     return null;
   },
 });
 
+const registeredResult = v.union(v.literal("already_in_company"), v.literal("already_registered"));
+type RegisteredEmail = { email: string; result: Infer<typeof registeredResult> };
+
 /**
  * The addresses that already belong to an account: a creator, an operator, or
  * anyone in any company, this one included. WorkOS would happily invite them
  * into another organization, but one email is one account here, so teammate
- * invites refuse them first. Deleted accounts release their email, as in
+ * invites refuse them first. Someone active in `companyId` is
+ * `already_in_company`, so the inviter can be told they're already on the team;
+ * everyone else (creators, operators, other companies, former teammates) is
+ * `already_registered`. Deleted accounts release their email, as in
  * `getEmailOwner`.
  */
 export const registeredEmails = internalQuery({
-  args: { emails: v.array(v.string()) },
-  returns: v.array(v.string()),
+  args: { emails: v.array(v.string()), companyId: v.id("companies") },
+  returns: v.array(v.object({ email: v.string(), result: registeredResult })),
   handler: async (ctx, args) => {
-    const registered: string[] = [];
+    const registered: RegisteredEmail[] = [];
     for (const email of args.emails) {
-      if ((await getEmailOwner(ctx, email)) !== null) registered.push(email);
+      const owner = await getEmailOwner(ctx, email);
+      if (owner === null) continue;
+      const membership = await getCompanyUser(ctx, owner._id, args.companyId);
+      const inCompany = owner.isActive && membership !== null && membership.isActive;
+      registered.push({ email, result: inCompany ? "already_in_company" : "already_registered" });
     }
     return registered;
   },
@@ -151,6 +163,7 @@ const MAX_TEAMMATE_INVITES = 20;
 const inviteOutcome = v.union(
   v.literal("sent"),
   v.literal("invite_already_pending"),
+  v.literal("already_in_company"),
   v.literal("already_registered"),
   v.literal("invalid_email"),
   v.literal("failed"),
@@ -176,11 +189,11 @@ export const inviteTeammates = companyAdminAction({
       throw apiError("invalid_state", { reason: "too_many_invites" });
     }
 
-    const registered = new Set<string>(
-      await ctx.runQuery(internal.invites.registeredEmails, {
-        emails: emails.filter(isEmailAddress),
-      }),
-    );
+    const taken: RegisteredEmail[] = await ctx.runQuery(internal.invites.registeredEmails, {
+      emails: emails.filter(isEmailAddress),
+      companyId: ctx.membership.companyId,
+    });
+    const registered = new Map(taken.map(({ email, result }) => [email, result]));
 
     const results: { email: string; result: Infer<typeof inviteOutcome> }[] = [];
     for (const email of emails) {
@@ -188,8 +201,9 @@ export const inviteTeammates = companyAdminAction({
         results.push({ email, result: "invalid_email" });
         continue;
       }
-      if (registered.has(email)) {
-        results.push({ email, result: "already_registered" });
+      const refusal = registered.get(email);
+      if (refusal !== undefined) {
+        results.push({ email, result: refusal });
         continue;
       }
       try {

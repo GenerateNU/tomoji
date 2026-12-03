@@ -342,6 +342,27 @@ describe("inviteTeammate", () => {
     expect(workos.sendInvitation).not.toHaveBeenCalled();
   });
 
+  test("refuses someone already in the company as already_in_company", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "admin_teammate",
+      org: { id: "org_acme", role: "admin" },
+    });
+    await seedUser(t, {
+      subject: "teammate_existing",
+      email: "teammate@acme.com",
+      org: { id: "org_acme", role: "member" },
+    });
+
+    await expectApiError(
+      () =>
+        asAdmin.action(api.invites.inviteTeammate, { email: "teammate@acme.com", role: "member" }),
+      "conflict",
+      "already_in_company",
+    );
+    expect(workos.sendInvitation).not.toHaveBeenCalled();
+  });
+
   test("rejects a company member", async () => {
     const t = convexTest(schema, modules);
     const asMember = await seedUser(t, {
@@ -660,7 +681,7 @@ describe("inviteTeammates", () => {
     ]);
   });
 
-  test("refuses addresses that already have an account anywhere, without contacting WorkOS", async () => {
+  test("refuses addresses that already have an account, telling teammates apart, without contacting WorkOS", async () => {
     const t = convexTest(schema, modules);
     const asAdmin = await seedAdmin(t, "bulk_admin_existing");
     await seedUser(t, { subject: "bulk_creator", email: "creator@example.com" });
@@ -683,7 +704,7 @@ describe("inviteTeammates", () => {
     expect(results).toEqual([
       { email: "creator@example.com", result: "already_registered" },
       { email: "someone@rival.com", result: "already_registered" },
-      { email: "teammate@acme.com", result: "already_registered" },
+      { email: "teammate@acme.com", result: "already_in_company" },
       { email: "new@acme.com", result: "sent" },
     ]);
     expect(sentTo()).toEqual(["new@acme.com"]);

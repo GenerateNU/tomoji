@@ -191,12 +191,14 @@ with the company. Retrying after success fails with `account_deactivated`, which
 treat as done.
 
 **Batch invites.** `inviteTeammates` trims, lowercases, and de-duplicates addresses, then
-sends one at a time. Each result is `sent`, `invite_already_pending`, `already_registered`,
-`invalid_email` (no WorkOS call), or `failed`.
+sends one at a time. Each result is `sent`, `invite_already_pending`, `already_in_company`,
+`already_registered`, `invalid_email` (no WorkOS call), or `failed`.
 
 **One email, one account.** `inviteTeammate` and `inviteTeammates` refuse an address that
 already belongs to any account (a creator, an operator, or a member of any company,
-including this one) as `already_registered`, before calling WorkOS. WorkOS would otherwise
+including this one), before calling WorkOS: someone active in this company is
+`already_in_company`, anyone else (a creator, an operator, another company's user, a former
+teammate) is `already_registered`. WorkOS would otherwise
 invite an existing user into a second organization. The check is `getEmailOwner`, so a
 deleted account's email can be invited again, but a former teammate who left the company
 cannot. A missing WorkOS API key (`misconfigured`)

@@ -4,6 +4,7 @@ import { api } from "@convex/_generated/api";
 import { RiMoreLine } from "@remixicon/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { useState } from "react";
+import { SelectField } from "@/components/select-field";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   DropdownMenu,
@@ -23,6 +24,12 @@ import { formatMoney } from "@/lib/money";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { formatDate, formatPeriod } from "../lib/earnings-format";
+import {
+  RANGE_CAPTIONS,
+  RANGE_OPTIONS,
+  rangeStarts,
+  type EarningsRange,
+} from "../lib/earnings-range";
 import { PayoutReceipt, type PayoutPeriod } from "./payout-receipt";
 
 type SortKey = "period" | "amount";
@@ -32,7 +39,10 @@ const startOf = (period: PayoutPeriod) => period.earningPeriod?.startsAt ?? peri
 
 /** The creator's payouts by earning period, newest first, each with its receipt. */
 export function PayoutHistory() {
-  const result = useQuery(api.payouts.periods);
+  const [range, setRange] = useState<EarningsRange>("all");
+  // Fixed when the page opens so the query's arguments stay the same between renders.
+  const [now] = useState(() => new Date());
+  const result = useQuery(api.payouts.periods, { from: rangeStarts(range, now).from });
   const [sort, setSort] = useState<Sort>({ key: "period", direction: "descending" });
   const [receipt, setReceipt] = useState<PayoutPeriod | null>(null);
 
@@ -50,12 +60,24 @@ export function PayoutHistory() {
 
   return (
     <section aria-labelledby="payout-history" className="flex flex-col gap-4">
-      <h2 id="payout-history" className="text-body-lg font-medium text-gray-950">
-        Payout History
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h2 id="payout-history" className="text-body-lg font-medium text-gray-950">
+          Payout History
+        </h2>
+        <SelectField
+          // The design has no visible label; screen readers still need one.
+          label={<span className="sr-only">Payout history range</span>}
+          options={RANGE_OPTIONS}
+          value={range}
+          onValueChange={(next) => next && setRange(next as EarningsRange)}
+          className="w-50 gap-0"
+        />
+      </div>
 
       {periods?.length === 0 ? (
-        <p className="py-6 text-center text-body-sm text-gray-500">No payouts yet.</p>
+        <p className="py-6 text-center text-body-sm text-gray-500">
+          {range === "all" ? "No payouts yet." : `No payouts ${RANGE_CAPTIONS[range]}.`}
+        </p>
       ) : (
         <Table bare aria-labelledby="payout-history" className="min-w-xl">
           <TableHeader>

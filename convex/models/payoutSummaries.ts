@@ -130,14 +130,23 @@ export const payoutPeriods = v.object({
   isPartial: v.boolean(),
 });
 
-/** The creator's payouts grouped by earning period, newest first. */
+/**
+ * The creator's payouts grouped by earning period, newest first. With `from`,
+ * only payouts finalized since then, so a period that started earlier shows
+ * only its part in range.
+ */
 export async function listPayoutPeriods(
   ctx: QueryCtx,
   creatorId: Id<"creators">,
+  from: number | null = null,
 ): Promise<Infer<typeof payoutPeriods>> {
   const rows = await ctx.db
     .query("payouts")
-    .withIndex("by_creatorId_and_reviewRequestedAt", (q) => q.eq("creatorId", creatorId))
+    .withIndex("by_creatorId_and_reviewRequestedAt", (q) =>
+      from === null
+        ? q.eq("creatorId", creatorId)
+        : q.eq("creatorId", creatorId).gte("reviewRequestedAt", from),
+    )
     .order("desc")
     .take(MAX_PERIOD_PAYOUTS + 1);
   const payouts = rows.slice(0, MAX_PERIOD_PAYOUTS);

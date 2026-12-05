@@ -6,6 +6,7 @@ import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { useMutation } from "convex/react";
 import { RiAddLine, RiDeleteBinLine } from "@remixicon/react";
+import { errorReason } from "@/lib/errors";
 import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
 import { iconProps } from "@/lib/icons";
@@ -40,13 +41,18 @@ export function PortfolioStep({
   const completeOnboarding = useMutation(api.creators.completeOnboarding);
   const [errors, setErrors] = useState<Errors>({ additional: {} });
   const [pending, setPending] = useState(false);
-  // Shown as soon as a duplicate is on screen, not only after Continue, and on
-  // every copy: each repeated row, and the GitHub or LinkedIn field it repeats.
+  const [showDuplicates, setShowDuplicates] = useState(false);
+  // Computed every render but only shown once a link field loses focus or
+  // Continue is pressed, so typing doesn't flash errors. Editing any link hides
+  // them again until the next blur. Only the later copy is marked: a row that
+  // repeats an earlier row, GitHub or LinkedIn.
   const duplicates = duplicateLinks(draft.additionalLinks, [draft.githubLink, draft.linkedinLink]);
-  const duplicateError = (isDuplicate: boolean) => (isDuplicate ? DUPLICATE_LINK_ERROR : undefined);
+  const duplicateError = (isDuplicate: boolean) =>
+    showDuplicates && isDuplicate ? DUPLICATE_LINK_ERROR : undefined;
 
   function setLink(index: number, value: string) {
     // A duplicate error depends on every row, so editing one clears them all.
+    setShowDuplicates(false);
     setErrors((current) => ({ ...current, additional: {} }));
     setDraft({
       additionalLinks: draft.additionalLinks.map((link, position) =>
@@ -57,6 +63,7 @@ export function PortfolioStep({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    setShowDuplicates(true);
     const additional = additionalLinkErrors(draft.additionalLinks, [
       draft.githubLink,
       draft.linkedinLink,
@@ -86,8 +93,13 @@ export function PortfolioStep({
       });
       await completeOnboarding({});
       router.push("/onboarding/ready");
-    } catch {
-      setErrors({ ...found, github: "We couldn't save your profile. Try again." });
+    } catch (error) {
+      const duplicate = errorReason(error) === "duplicate_link";
+      if (duplicate) setShowDuplicates(true);
+      setErrors({
+        ...found,
+        github: duplicate ? DUPLICATE_LINK_ERROR : "We couldn't save your profile. Try again.",
+      });
       setPending(false);
     }
   }
@@ -118,9 +130,11 @@ export function PortfolioStep({
             placeholder="Enter URL"
             inputMode="url"
             value={draft.githubLink}
-            error={errors.github ?? duplicateError(duplicates.otherLinks.includes(0))}
+            error={errors.github}
+            onBlur={() => setShowDuplicates(true)}
             onChange={(event) => {
               setDraft({ githubLink: event.target.value });
+              setShowDuplicates(false);
               setErrors((current) => ({ ...current, github: undefined, additional: {} }));
             }}
           />
@@ -129,9 +143,11 @@ export function PortfolioStep({
             placeholder="Enter URL"
             inputMode="url"
             value={draft.linkedinLink}
-            error={errors.linkedin ?? duplicateError(duplicates.otherLinks.includes(1))}
+            error={errors.linkedin}
+            onBlur={() => setShowDuplicates(true)}
             onChange={(event) => {
               setDraft({ linkedinLink: event.target.value });
+              setShowDuplicates(false);
               setErrors((current) => ({ ...current, linkedin: undefined, additional: {} }));
             }}
           />
@@ -144,7 +160,8 @@ export function PortfolioStep({
                 placeholder="Enter URL"
                 inputMode="url"
                 value={link}
-                error={errors.additional[index] ?? duplicateError(duplicates.links.includes(index))}
+                error={errors.additional[index] ?? duplicateError(duplicates.includes(index))}
+                onBlur={() => setShowDuplicates(true)}
                 onChange={(event) => setLink(index, event.target.value)}
               />
               <button

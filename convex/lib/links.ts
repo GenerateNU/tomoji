@@ -15,68 +15,29 @@ function linkKey(link: string): string | null {
   }
 }
 
-/** Positions in each list that share their link with another entry. */
-export type DuplicateLinks = { links: number[]; otherLinks: number[] };
-
 /**
- * Every position involved in a repeat, so a form can mark both copies: rows of
- * `links` that match another row or one of the profile's other links (GitHub,
- * LinkedIn), and the other links they match. Other links are only reported
- * against `links`, never against each other. Entries in either list that are
- * blank or not URLs (a row still being typed, an older saved value) are
- * skipped, and positions refer to the original lists.
+ * Rows of `links` that repeat an earlier entry, in ascending order. Entries are
+ * read in a fixed order: the profile's other links (GitHub, LinkedIn) first,
+ * then the rows top to bottom. A row is reported only when its link was already
+ * seen, so the later copy is marked and the earlier one, including any other
+ * link, never is. Entries that are blank or not URLs (a row still being typed,
+ * an older saved value) are skipped, and indices refer to the original `links`.
  */
 export function findDuplicateLinks(
   links: readonly string[],
   otherLinks: readonly (string | null | undefined)[] = [],
-): DuplicateLinks {
-  const groups = new Map<string, DuplicateLinks>();
-  function group(key: string) {
-    let found = groups.get(key);
-    if (found === undefined) {
-      found = { links: [], otherLinks: [] };
-      groups.set(key, found);
-    }
-    return found;
-  }
-  for (const [index, link] of otherLinks.entries()) {
-    const key = link ? linkKey(link) : null;
-    if (key !== null) group(key).otherLinks.push(index);
-  }
-  for (const [index, link] of links.entries()) {
-    const key = linkKey(link);
-    if (key !== null) group(key).links.push(index);
-  }
-  const duplicates: DuplicateLinks = { links: [], otherLinks: [] };
-  for (const found of groups.values()) {
-    if (found.links.length === 0 || found.links.length + found.otherLinks.length < 2) continue;
-    duplicates.links.push(...found.links);
-    duplicates.otherLinks.push(...found.otherLinks);
-  }
-  duplicates.links.sort((a, b) => a - b);
-  duplicates.otherLinks.sort((a, b) => a - b);
-  return duplicates;
-}
-
-/**
- * Position of the first link that repeats an earlier one, or one of the
- * profile's other links (GitHub, LinkedIn), or null. Skips the same entries
- * as `findDuplicateLinks`.
- */
-export function findDuplicateLink(
-  links: readonly string[],
-  otherLinks: readonly (string | null | undefined)[] = [],
-): number | null {
+): number[] {
   const seen = new Set<string>();
   for (const link of otherLinks) {
     const key = link ? linkKey(link) : null;
     if (key !== null) seen.add(key);
   }
+  const repeated: number[] = [];
   for (const [index, link] of links.entries()) {
     const key = linkKey(link);
     if (key === null) continue;
-    if (seen.has(key)) return index;
-    seen.add(key);
+    if (seen.has(key)) repeated.push(index);
+    else seen.add(key);
   }
-  return null;
+  return repeated;
 }

@@ -2,24 +2,20 @@ import { describe, expect, test } from "vitest";
 import { duplicateLinks, parseAdditionalLinks } from "@/features/profile/lib/links";
 
 describe("duplicateLinks", () => {
-  test("finds both copies as typed, skipping rows that aren't valid yet", () => {
-    expect(duplicateLinks(["https://a.example", "https://b", "", "https://A.example/"])).toEqual({
-      links: [0, 3],
-      otherLinks: [],
-    });
-    expect(duplicateLinks(["https://a.example", "a.example"])).toEqual({
-      links: [],
-      otherLinks: [],
-    });
+  test("finds the later copy as typed, skipping rows that aren't valid yet", () => {
+    expect(duplicateLinks(["https://a.example", "https://b", "", "https://A.example/"])).toEqual([
+      3,
+    ]);
+    expect(duplicateLinks(["https://a.example", "a.example"])).toEqual([]);
   });
 
-  test("finds a row and the LinkedIn field it repeats", () => {
+  test("finds a row that repeats the LinkedIn field", () => {
     expect(
       duplicateLinks(
         ["https://www.linkedin.com/in/creator"],
         [null, "https://www.linkedin.com/in/creator"],
       ),
-    ).toEqual({ links: [0], otherLinks: [1] });
+    ).toEqual([0]);
   });
 });
 
@@ -27,7 +23,11 @@ describe("parseAdditionalLinks", () => {
   test("marks the second of two matching links", () => {
     expect(
       parseAdditionalLinks(["https://a.example", "https://b.example", "https://A.example/"]),
-    ).toEqual({ ok: false, error: "You've already added this link.", index: 2 });
+    ).toEqual({
+      ok: false,
+      error: "You've already added this link.",
+      index: 2,
+    });
   });
 
   test("points at the typed row even with a blank row between", () => {
@@ -42,7 +42,11 @@ describe("parseAdditionalLinks", () => {
         ["https://a.example", "https://www.linkedin.com/in/creator/"],
         ["https://github.com/creator", "https://www.linkedin.com/in/creator"],
       ),
-    ).toEqual({ ok: false, error: "You've already added this link.", index: 1 });
+    ).toEqual({
+      ok: false,
+      error: "You've already added this link.",
+      index: 1,
+    });
   });
 
   test("ignores empty GitHub and LinkedIn fields", () => {

@@ -2,26 +2,19 @@ import { describe, expect, test } from "vitest";
 import { additionalLinkErrors, duplicateLinks } from "@/features/onboarding/lib/validation";
 
 describe("duplicateLinks", () => {
-  test("finds both copies as typed, skipping invalid and blank rows", () => {
-    expect(duplicateLinks(["a.example", "not a url", "", "https://A.example/"])).toEqual({
-      links: [0, 3],
-      otherLinks: [],
-    });
-    expect(duplicateLinks(["a.example", "b.example"])).toEqual({ links: [], otherLinks: [] });
+  test("finds the later copy as typed, skipping invalid and blank rows", () => {
+    expect(duplicateLinks(["a.example", "not a url", "", "https://A.example/"])).toEqual([3]);
+    expect(duplicateLinks(["a.example", "b.example"])).toEqual([]);
   });
 
-  test("finds a row and the GitHub field it repeats", () => {
-    expect(duplicateLinks(["github.com/creator"], ["https://github.com/creator", ""])).toEqual({
-      links: [0],
-      otherLinks: [0],
-    });
+  test("finds a row that repeats the GitHub field", () => {
+    expect(duplicateLinks(["github.com/creator"], ["https://github.com/creator", ""])).toEqual([0]);
   });
 });
 
 describe("additionalLinkErrors", () => {
-  test("marks both copies when a bare domain matches its https form", () => {
+  test("marks only the later copy when a bare domain matches its https form", () => {
     expect(additionalLinkErrors(["example.com", "https://Example.com/"])).toEqual({
-      0: "You've already added this link.",
       1: "You've already added this link.",
     });
   });

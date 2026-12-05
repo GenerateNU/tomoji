@@ -15,7 +15,7 @@ import { requireCountry } from "./countries";
 import { requireAdultBirthdate } from "../lib/birthdate";
 import schema from "../schema";
 import { followerRange, MAX_ADDITIONAL_LINKS } from "../schemas/creators.schema";
-import { findDuplicateLink } from "../lib/links";
+import { findDuplicateLinks } from "../lib/links";
 
 /**
  * What anyone who may see a creator gets, companies included. Private fields
@@ -342,8 +342,8 @@ export async function updateCreatorProfile(
     // Fields left out of the update keep their saved values, so compare against those.
     const final = { ...creator, ...patch };
     if (
-      findDuplicateLink(final.additionalLinks ?? [], [final.githubLink, final.linkedinLink]) !==
-      null
+      findDuplicateLinks(final.additionalLinks ?? [], [final.githubLink, final.linkedinLink])
+        .length > 0
     ) {
       throw apiError("invalid_state", { reason: "duplicate_link" });
     }

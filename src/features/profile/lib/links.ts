@@ -1,5 +1,5 @@
 import { MAX_ADDITIONAL_LINKS } from "@convex/schemas/creators.schema";
-import { findDuplicateLink, findDuplicateLinks, type DuplicateLinks } from "@convex/lib/links";
+import { findDuplicateLinks } from "@convex/lib/links";
 
 type LinkResult = { ok: true; value: string | null } | { ok: false; error: string };
 type LinksResult =
@@ -66,9 +66,9 @@ export function parseAdditionalLinks(
     }
     links.push(url.href);
   }
-  // The save error marks the later copy; the form marks every copy as it renders.
-  const duplicate = findDuplicateLink(parsedRows(inputs), otherLinks);
-  if (duplicate !== null) {
+  // The save error marks the first later copy; the form marks every later copy as it renders.
+  const [duplicate] = findDuplicateLinks(parsedRows(inputs), otherLinks);
+  if (duplicate !== undefined) {
     return { ok: false, error: DUPLICATE_LINK_ERROR, index: duplicate };
   }
   return { ok: true, value: links };
@@ -82,14 +82,13 @@ function parsedRows(inputs: string[]): string[] {
 }
 
 /**
- * Every row that repeats another row or the GitHub/LinkedIn link, and which of
- * those two it repeats (0 GitHub, 1 LinkedIn), so the form marks both copies.
- * Rows that aren't valid links yet are skipped, so this can run on every
+ * Every row that repeats an earlier row or the GitHub/LinkedIn link; only the
+ * later copy is reported. Rows that aren't valid links yet are skipped, so this can run on every
  * render and flag a duplicate before the creator tries to save.
  */
 export function duplicateLinks(
   inputs: string[],
   otherLinks: readonly (string | null)[] = [],
-): DuplicateLinks {
+): number[] {
   return findDuplicateLinks(parsedRows(inputs), otherLinks);
 }

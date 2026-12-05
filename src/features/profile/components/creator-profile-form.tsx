@@ -15,7 +15,7 @@ import { SelectField } from "@/components/select-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, errorReason } from "@/lib/errors";
 import { parseBirthdate, toDateInputValue } from "../lib/birthdate";
 import { parseGithubLink } from "../lib/github-link";
 import {
@@ -61,6 +61,7 @@ export function CreatorProfileForm({
   const [links, setLinks] = useState(profile.additionalLinks);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saveError, setSaveError] = useState("");
+  const [showDuplicates, setShowDuplicates] = useState(false);
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -86,8 +87,9 @@ export function CreatorProfileForm({
   const unchanged =
     profileUnchanged && sameValues(contentTypes, previewContentTypes) && !photo.dirty;
 
-  // Shown as soon as a duplicate is on screen, including one already saved
-  // before this check existed, rather than only after a save attempt.
+  // Duplicates are computed every render but only shown once a link field loses
+  // focus or a save is attempted, so typing a URL that briefly matches another
+  // doesn't flash an error. Editing any link hides them again until the next blur.
   // Parsed once per render and reused by save(), which runs with these same values.
   const githubResult = parseGithubLink(github);
   const linkedinResult = parseLinkedinLink(linkedin);
@@ -95,17 +97,14 @@ export function CreatorProfileForm({
     githubResult.ok ? githubResult.value : null,
     linkedinResult.ok ? linkedinResult.value : null,
   ];
-  // Every copy is marked: each repeated row, and the GitHub or LinkedIn field it repeats.
+  // Only the later copy is marked: a row that repeats an earlier row, GitHub or LinkedIn.
   const duplicates = duplicateLinks(links, otherLinks);
   function linkError(index: number): string {
     return (
-      errors[`link-${index}`] || (duplicates.links.includes(index) ? DUPLICATE_LINK_ERROR : "")
+      errors[`link-${index}`] ||
+      (showDuplicates && duplicates.includes(index) ? DUPLICATE_LINK_ERROR : "")
     );
   }
-  const githubError =
-    errors.github || (duplicates.otherLinks.includes(0) ? DUPLICATE_LINK_ERROR : "");
-  const linkedinError =
-    errors.linkedin || (duplicates.otherLinks.includes(1) ? DUPLICATE_LINK_ERROR : "");
 
   function clearError(field: string) {
     setErrors((current) => ({ ...current, [field]: "" }));
@@ -125,6 +124,7 @@ export function CreatorProfileForm({
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current || photo.validating || unchanged) return;
+    setShowDuplicates(true);
     if (profileUnchanged && !photo.dirty) {
       onSaved(contentTypes, false);
       return;
@@ -181,8 +181,14 @@ export function CreatorProfileForm({
           ? "We couldn't confirm your photo was saved. Try saving again."
           : photoSaved
             ? "Your photo was saved, but your other changes weren't. Try saving again."
-            : errorMessage(error, { invalid_state: "Check your profile details and try again." }),
+            : errorReason(error) === "duplicate_link"
+              ? DUPLICATE_LINK_ERROR
+              : errorMessage(error, {
+                  invalid_state: "Check your profile details and try again.",
+                }),
       );
+      if (!savingPhoto && !photoSaved && errorReason(error) === "duplicate_link")
+        setShowDuplicates(true);
     } finally {
       submitting.current = false;
       setPending(false);
@@ -328,17 +334,19 @@ export function CreatorProfileForm({
                 value={github}
                 disabled={pending}
                 placeholder="https://github.com/username"
-                aria-invalid={!!githubError}
-                aria-describedby={githubError ? `${id}-github-error` : undefined}
+                aria-invalid={!!errors.github}
+                aria-describedby={errors.github ? `${id}-github-error` : undefined}
+                onBlur={() => setShowDuplicates(true)}
                 onChange={(event) => {
                   setGithub(event.target.value);
+                  setShowDuplicates(false);
                   clearError("github");
                   clearLinkErrors();
                 }}
               />
-              {githubError && (
+              {errors.github && (
                 <p id={`${id}-github-error`} role="alert" className="text-body-sm text-red-700">
-                  {githubError}
+                  {errors.github}
                 </p>
               )}
             </div>
@@ -351,17 +359,19 @@ export function CreatorProfileForm({
                 value={linkedin}
                 disabled={pending}
                 placeholder="https://linkedin.com/in/username"
-                aria-invalid={!!linkedinError}
-                aria-describedby={linkedinError ? `${id}-linkedin-error` : undefined}
+                aria-invalid={!!errors.linkedin}
+                aria-describedby={errors.linkedin ? `${id}-linkedin-error` : undefined}
+                onBlur={() => setShowDuplicates(true)}
                 onChange={(event) => {
                   setLinkedin(event.target.value);
+                  setShowDuplicates(false);
                   clearError("linkedin");
                   clearLinkErrors();
                 }}
               />
-              {linkedinError && (
+              {errors.linkedin && (
                 <p id={`${id}-linkedin-error`} role="alert" className="text-body-sm text-red-700">
-                  {linkedinError}
+                  {errors.linkedin}
                 </p>
               )}
             </div>
@@ -379,10 +389,12 @@ export function CreatorProfileForm({
                   placeholder="https://example.com"
                   aria-invalid={!!linkError(index)}
                   aria-describedby={linkError(index) ? `${id}-link-${index}-error` : undefined}
+                  onBlur={() => setShowDuplicates(true)}
                   onChange={(event) => {
                     setLinks((current) =>
                       current.map((link, item) => (item === index ? event.target.value : link)),
                     );
+                    setShowDuplicates(false);
                     clearLinkErrors();
                   }}
                 />

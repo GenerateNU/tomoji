@@ -46,7 +46,7 @@ export type OpportunityFormValues = {
 /** Field errors, keyed by field name, or `deliverables.<index>.<field>`. */
 export type OpportunityFormErrors = Partial<Record<string, string>>;
 
-export type OpportunityStep = "details" | "requirements" | "compensation" | "policy";
+export type OpportunityStep = "basics" | "application" | "payment" | "review" | "assignments";
 
 export const TEXT_LIMITS = {
   description: 1000,
@@ -104,7 +104,7 @@ export const EMPTY_OPPORTUNITY_FORM: OpportunityFormValues = {
   paymentCap: "",
   reviewPolicy: DEFAULT_REVIEW_POLICY,
   usesAiReview: false,
-  deliverables: [EMPTY_DELIVERABLE],
+  deliverables: [],
 };
 
 const HALF_HOUR = 1_800_000;
@@ -166,19 +166,20 @@ type Context = {
 };
 
 const STEP_FIELDS: Record<OpportunityStep, (keyof OpportunityFormValues)[]> = {
-  details: ["title", "description", "deadlineDate", "isOpenToAll"],
-  requirements: [
-    "contentRequirements",
-    "maxSlots",
-    "deliverables",
-    "productAccessLink",
+  basics: ["title", "description"],
+  application: [
     "niches",
     "skills",
     "languages",
     "minFollowerRange",
+    "maxSlots",
+    "isOpenToAll",
+    "deadlineDate",
+    "productAccessLink",
   ],
-  compensation: ["fixedFee", "cpmRate", "paymentCap"],
-  policy: ["reviewPolicy", "usesAiReview"],
+  payment: ["fixedFee", "cpmRate", "paymentCap"],
+  review: ["reviewPolicy", "usesAiReview"],
+  assignments: ["deliverables"],
 };
 
 /** The step a field is edited on, so an error can send the user back to it. */
@@ -196,11 +197,19 @@ export function validateOpportunityStep(
   { now, campaignEndsAt }: Context,
 ): OpportunityFormErrors {
   const errors: OpportunityFormErrors = {};
-  if (step === "details") {
+  if (step === "basics") {
     if (values.title.trim() === "") errors.title = "Give the opportunity a name.";
     if (values.description.trim() === "") errors.description = "Describe the opportunity.";
+  }
+  if (step === "application") {
+    for (const field of ["niches", "skills", "languages"] as const) {
+      if (values[field].length > MAX_SELECTIONS) {
+        errors[field] = `Choose at most ${MAX_SELECTIONS}.`;
+      }
+    }
+    if (!/^[1-9]\d*$/.test(values.maxSlots)) errors.maxSlots = "Choose how many creators can join.";
     if (values.deadlineDate === "") {
-      errors.deadlineDate = "Pick the last day creators can take part.";
+      errors.deadlineDate = "Pick the last day creators can apply.";
     } else {
       const deadline = deadlineFromDate(values.deadlineDate);
       if (deadline <= now) errors.deadlineDate = "Pick a date from today on.";
@@ -208,35 +217,12 @@ export function validateOpportunityStep(
         errors.deadlineDate = `The campaign ends ${date.format(campaignEndsAt - 1)}; pick a date on or before it.`;
       }
     }
-  }
-  if (step === "requirements") {
-    if (values.contentRequirements.trim() === "") {
-      errors.contentRequirements = "List what creators' content must include.";
-    }
-    if (!/^[1-9]\d*$/.test(values.maxSlots)) errors.maxSlots = "Choose how many creators can join.";
-    if (values.deliverables.length === 0) errors.deliverables = "Add at least one deliverable.";
-    values.deliverables.forEach((deliverable, index) => {
-      if (deliverable.title.trim() === "") {
-        errors[`deliverables.${index}.title`] = "Name the deliverable.";
-      }
-      if (deliverable.description.trim() === "") {
-        errors[`deliverables.${index}.description`] = "Describe what to make.";
-      }
-      if (lines(deliverable.criteria).length > MAX_CRITERIA) {
-        errors[`deliverables.${index}.criteria`] = `Use at most ${MAX_CRITERIA} criteria.`;
-      }
-    });
-    for (const field of ["niches", "skills", "languages"] as const) {
-      if (values[field].length > MAX_SELECTIONS) {
-        errors[field] = `Choose at most ${MAX_SELECTIONS}.`;
-      }
-    }
     const link = values.productAccessLink.trim();
     if (link !== "" && !isWebAddress(link)) {
       errors.productAccessLink = "Enter a full web address, like https://example.com.";
     }
   }
-  if (step === "compensation") {
+  if (step === "payment") {
     if (parseCents(values.fixedFee) === null)
       errors.fixedFee = "Enter dollars, like 300 or 300.00.";
     if (parseCents(values.cpmRate) === null) errors.cpmRate = "Enter dollars, like 3 or 3.50.";
@@ -244,14 +230,25 @@ export function validateOpportunityStep(
       errors.paymentCap = "Enter dollars, like 2000 or 2000.00.";
     }
   }
-  if (step === "policy") {
-    if (values.reviewPolicy.trim() === "") {
-      errors.reviewPolicy = "Tell creators how their content will be reviewed.";
-    }
-    if (values.usesAiReview && values.deliverables.some((d) => lines(d.criteria).length === 0)) {
-      errors.usesAiReview =
-        "AI review checks each deliverable against its criteria. Add criteria to every deliverable, or turn this off.";
-    }
+  if (step === "review" && values.reviewPolicy.trim() === "") {
+    errors.reviewPolicy = "Tell creators how their content will be reviewed.";
+  }
+  if (step === "assignments") {
+    values.deliverables.forEach((deliverable, index) => {
+      if (deliverable.title.trim() === "") {
+        errors[`deliverables.${index}.title`] = "Name the assignment.";
+      }
+      if (deliverable.description.trim() === "") {
+        errors[`deliverables.${index}.description`] = "Describe what to make.";
+      }
+      const criteria = lines(deliverable.criteria).length;
+      if (criteria > MAX_CRITERIA) {
+        errors[`deliverables.${index}.criteria`] = `Use at most ${MAX_CRITERIA} criteria.`;
+      } else if (values.usesAiReview && criteria === 0) {
+        // AI review checks each assignment against its criteria.
+        errors[`deliverables.${index}.criteria`] = "AI review is on, so add criteria.";
+      }
+    });
   }
   return errors;
 }

@@ -94,11 +94,7 @@ function Dashboard({ campaignId }: { campaignId: Id<"campaigns"> }) {
   return (
     <div className="flex w-full flex-col md:min-h-svh md:flex-row">
       <CampaignNav campaign={campaign} />
-      <CampaignOpportunities
-        campaignId={campaignId}
-        // Opportunities can only be added while the campaign takes them.
-        canCreate={campaign !== undefined && campaign.status !== "closed"}
-      />
+      <CampaignOpportunities campaignId={campaignId} campaign={campaign} />
     </div>
   );
 }

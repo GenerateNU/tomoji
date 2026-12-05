@@ -34,7 +34,7 @@ const reviewCriteria = [
 ];
 afterEach(() => vi.useRealTimers());
 
-test("prepares an owned video with an independent criteria and brief snapshot", async () => {
+test("prepares an owned video with a criteria and brief snapshot using the deliverable's guidelines", async () => {
   const t = convexTest(schema, modules);
   const { mediaId, submissionId, attempt } = await seedAiReviewFixture(t);
   expect(attempt).toMatchObject({
@@ -45,7 +45,7 @@ test("prepares an owned video with an independent criteria and brief snapshot", 
     context: {
       title: "Driftwood launch demo",
       description: "Demonstrate a first deployment using Driftwood CLI.",
-      contentRequirements: "Explain how Driftwood simplifies deployment.",
+      contentRequirements: "Introduce Driftwood and explain a first deployment.",
       reviewPolicy: "Disclose the paid partnership. Do not promise zero downtime.",
     },
   });

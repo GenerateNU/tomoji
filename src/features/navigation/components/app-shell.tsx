@@ -31,6 +31,8 @@ import { SidebarPage } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
 import { NotificationBell } from "@/features/notifications/components/notifications-panel";
 import { ProfileDialog } from "@/features/profile/components/profile-dialog";
+import { SettingsDialog } from "@/features/settings/components/settings-dialog";
+import type { SettingsTab } from "@/features/settings/lib/settings-tabs";
 import { useProfilePicture } from "@/features/profile/hooks/use-profile-picture";
 import { CompanyBrand } from "@/features/users/components/company-brand";
 import type { Me } from "@/features/users/hooks/use-me";
@@ -55,20 +57,23 @@ function accountName({ firstName, lastName }: Pick<SyncedMe, "firstName" | "last
   return initial ? `${firstName} ${initial.toUpperCase()}.` : firstName;
 }
 
+/** What the shell can show over the page, besides the page itself. */
+type Overlay = { kind: "profile" } | { kind: "settings"; tab: SettingsTab } | null;
+
 function accountItems(me: SyncedMe): AccountMenuEntry[] {
   return [
+    // Company users open Settings in a modal instead, from the entries SyncedChrome adds.
     ...(me.role === "company"
-      ? [
+      ? []
+      : [
           {
             kind: "link",
-            id: "team",
-            label: "Workspace members",
-            icon: RiGroupLine,
-            href: "/team",
+            id: "settings",
+            label: "Settings",
+            icon: RiSettings3Line,
+            href: "/settings",
           },
-        ]
-      : []),
-    { kind: "link", id: "settings", label: "Settings", icon: RiSettings3Line, href: "/settings" },
+        ]),
     { kind: "separator", id: "separator" },
     {
       kind: "action",
@@ -118,15 +123,15 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
   const [drawerPath, setDrawerPath] = useState<string | null>(null);
   const drawerOpen = drawerPath === pathname && !isDesktop;
   const navigationTrigger = useRef<HTMLButtonElement>(null);
-  const profileTrigger = useRef<HTMLElement | null>(null);
-  const [profileOpen, setProfileOpen] = useState(false);
+  const overlayTrigger = useRef<HTMLElement | null>(null);
+  const [overlay, setOverlay] = useState<Overlay>(null);
   const picture = useProfilePicture(me.profilePictureMediaId ?? undefined);
 
-  function openProfile(trigger: HTMLButtonElement | null) {
+  function openOverlay(next: NonNullable<Overlay>, trigger: HTMLButtonElement | null) {
     // The mobile account trigger unmounts with its drawer; return to navigation instead.
-    profileTrigger.current = isDesktop ? trigger : navigationTrigger.current;
+    overlayTrigger.current = isDesktop ? trigger : navigationTrigger.current;
     setDrawerPath(null);
-    setProfileOpen(true);
+    setOverlay(next);
   }
 
   const items = navItemsFor(me.role);
@@ -143,7 +148,28 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
               id: "profile",
               label: "Profile",
               icon: RiUser3Line,
-              onSelect: openProfile,
+              onSelect: (trigger: HTMLButtonElement | null) =>
+                openOverlay({ kind: "profile" }, trigger),
+            },
+          ]
+        : []),
+      ...(me.role === "company"
+        ? [
+            {
+              kind: "action" as const,
+              id: "team",
+              label: "Team",
+              icon: RiGroupLine,
+              onSelect: (trigger: HTMLButtonElement | null) =>
+                openOverlay({ kind: "settings", tab: "team" }, trigger),
+            },
+            {
+              kind: "action" as const,
+              id: "settings",
+              label: "Settings",
+              icon: RiSettings3Line,
+              onSelect: (trigger: HTMLButtonElement | null) =>
+                openOverlay({ kind: "settings", tab: "account" }, trigger),
             },
           ]
         : []),
@@ -204,7 +230,7 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
         <DialogPortal>
           <DialogOverlay className="transition-opacity duration-200 data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none" />
           <DialogPrimitive.Popup
-            finalFocus={profileOpen ? false : undefined}
+            finalFocus={overlay ? false : undefined}
             data-slot="navigation-drawer"
             className="fixed inset-y-0 left-0 z-50 w-[min(85vw,280px)] bg-gray-10 text-gray-950 shadow-overlay outline-none transition-transform duration-200 ease-out data-ending-style:-translate-x-full data-starting-style:-translate-x-full motion-reduce:transition-none"
           >
@@ -232,7 +258,23 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
           </DialogPrimitive.Popup>
         </DialogPortal>
       </DialogPrimitive.Root>
-      <ProfileDialog open={profileOpen} onOpenChange={setProfileOpen} finalFocus={profileTrigger} />
+      <ProfileDialog
+        open={overlay?.kind === "profile"}
+        onOpenChange={(open) => setOverlay(open ? { kind: "profile" } : null)}
+        finalFocus={overlayTrigger}
+      />
+      {me.role === "company" && (
+        <SettingsDialog
+          me={me}
+          open={overlay?.kind === "settings"}
+          tab={overlay?.kind === "settings" ? overlay.tab : "account"}
+          onTabChange={(tab) => setOverlay({ kind: "settings", tab })}
+          onOpenChange={(open) => {
+            if (!open) setOverlay(null);
+          }}
+          finalFocus={overlayTrigger}
+        />
+      )}
     </>
   );
 }

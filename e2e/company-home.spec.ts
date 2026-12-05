@@ -255,7 +255,7 @@ test("company updates use company routes and can be marked read through the row 
   );
   await expect(
     panel.getByRole("link", { name: /Your offer to Leana Gonzalez expired/ }),
-  ).toHaveAttribute("href", "/campaigns");
+  ).toHaveAttribute("href", "/applications?application=application-2");
   await expect(panel.getByText("1 hour ago", { exact: false })).toBeVisible();
   await panel
     .getByRole("button", {

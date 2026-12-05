@@ -1,7 +1,6 @@
 import { Component, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { CampaignList } from "@/features/campaigns/components/campaign-list";
-import { CampaignDraftForm } from "@/features/campaigns/components/campaign-draft-form";
 import ProtectedError from "@/app/(protected)/error";
 import { fixture } from "./campaigns-convex";
 
@@ -31,5 +30,8 @@ class Boundary extends Component<{ children: ReactNode }, { error: Error | null 
   }
 }
 createRoot(document.getElementById("root")!).render(
-  <Boundary>{location.pathname === "/new" ? <CampaignDraftForm /> : <CampaignList />}</Boundary>,
+  // Creating a campaign is a modal on the list now (`?create=campaign`).
+  <Boundary>
+    <CampaignList />
+  </Boundary>,
 );

@@ -147,9 +147,7 @@ test("company accounts use their sidebar without loading creator profile data", 
     "/campaigns",
   );
   await page.getByRole("button", { name: "Account menu", exact: true }).click();
-  await expect(
-    page.getByRole("menuitem", { name: "Workspace members", exact: true }),
-  ).toHaveAttribute("href", "/team");
+  await expect(page.getByRole("menuitem", { name: "Team", exact: true })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Profile", exact: true })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "Notifications", exact: true })).toHaveCount(0);
   expect(

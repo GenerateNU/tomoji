@@ -4,10 +4,8 @@ import Image from "next/image";
 import type { ReactNode } from "react";
 
 /**
- * The hand-off screen a company sees whenever the app is working out where
- * they belong: while the company is being created, and while the gate decides
- * whether onboarding is finished. Shared so both read as the same moment
- * rather than two different waits.
+ * The hand-off screen shown while a new company is being created, on the way
+ * into onboarding.
  */
 export function GettingReady({
   audience = "company",

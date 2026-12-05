@@ -241,7 +241,7 @@ function NotificationsPanelContent({
           <ul className={cn("flex flex-col gap-2", company && "gap-3")}>
             {results.map((notification) => {
               const unread = !notification.isRead;
-              const href = notificationHref(notification.target, company);
+              const href = notificationHref(notification);
               const item = (
                 <ActivityItem
                   icon={NOTIFICATION_ICONS[notification.type]}

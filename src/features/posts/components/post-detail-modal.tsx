@@ -43,11 +43,16 @@ export function PostDetailModal({
   // Keeps the last post on screen while the dialog animates closed.
   const [shown, setShown] = useState(postId);
   if (postId !== null && postId !== shown) setShown(postId);
+  // Each opening gets a fresh boundary, so reopening after a failed read retries it.
+  const [opened, setOpened] = useState({ count: 0, open: postId !== null });
+  if ((postId !== null) !== opened.open) {
+    setOpened({ count: opened.count + (postId !== null ? 1 : 0), open: postId !== null });
+  }
 
   return (
     <ErrorBoundary
-      key={shown ?? undefined}
-      fallback={(error) => <LoadFailed error={error} onClose={onClose} />}
+      key={`${shown}-${opened.count}`}
+      fallback={(error) => <LoadFailed error={error} open={postId !== null} onClose={onClose} />}
     >
       {shown !== null && <PostDetail postId={shown} open={postId !== null} onClose={onClose} />}
     </ErrorBoundary>
@@ -277,10 +282,18 @@ function DetailSkeleton() {
   );
 }
 
-function LoadFailed({ error, onClose }: { error: unknown; onClose: () => void }) {
+function LoadFailed({
+  error,
+  open,
+  onClose,
+}: {
+  error: unknown;
+  open: boolean;
+  onClose: () => void;
+}) {
   return (
     <Modal
-      open
+      open={open}
       onOpenChange={(next) => {
         if (!next) onClose();
       }}

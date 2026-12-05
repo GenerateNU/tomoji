@@ -36,7 +36,7 @@ export function RunningTotalChart({
       labels={series.labels}
       pointLabels={series.pointLabels}
       yLabels={series.yLabels}
-      min={0}
+      min={series.min}
       max={series.max}
       legend={<LegendItem>{label}</LegendItem>}
       seriesLabel={label}

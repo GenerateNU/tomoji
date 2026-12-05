@@ -12,6 +12,9 @@ const MAX_SUBMISSIONS_PER_ASSIGNMENT = 100;
 const MAX_PAYOUTS = 2_000;
 const MAX_POST_PAYOUTS = 500;
 const MAX_SNAPSHOTS = 4_000;
+// Post lookups per read. With assignment, submission and snapshot reads this
+// stays under Convex's 4,096 index ranges per query.
+const MAX_POST_LOOKUPS = 1_000;
 
 // `termsPending` assignments can't have posts yet.
 const POSTING_STATUSES = ["active", "completed", "cancelled"] as const;
@@ -181,12 +184,9 @@ export async function getViewHistory(
 
   let budget = MAX_SNAPSHOTS;
   let isPartial = postsPartial;
+  let total = 0;
   const views: { at: number; amount: number }[] = [];
   for (const id of postIds) {
-    if (budget <= 0) {
-      isPartial = true;
-      break;
-    }
     const baseline =
       from === null
         ? null
@@ -195,24 +195,31 @@ export async function getViewHistory(
             .withIndex("by_postId_and_observedAt", (q) => q.eq("postId", id).lt("observedAt", from))
             .order("desc")
             .first();
-    const snapshots = await ctx.db
+    // Newest first, so a capped read drops the oldest history, not the latest.
+    const newest = await ctx.db
       .query("postViewSnapshots")
       .withIndex("by_postId_and_observedAt", (q) =>
         from === null ? q.eq("postId", id) : q.eq("postId", id).gte("observedAt", from),
       )
-      .take(budget + 1);
-    if (snapshots.length > budget) isPartial = true;
-    let previous = baseline?.views ?? 0;
-    for (const snapshot of snapshots.slice(0, budget)) {
+      .order("desc")
+      .take(Math.max(budget, 0) + 1);
+    const kept = newest.slice(0, Math.max(budget, 0)).reverse();
+    const start = baseline?.views ?? 0;
+    // The row past the cap, if any, is where the kept history starts.
+    let previous = newest.length > kept.length ? newest[kept.length].views : start;
+    if (newest.length > kept.length) isPartial = true;
+    for (const snapshot of kept) {
       views.push({ at: snapshot.observedAt, amount: snapshot.views - previous });
       previous = snapshot.views;
     }
-    budget -= snapshots.length;
+    // Latest count minus the start, so the total stays exact when history is capped.
+    total += (newest[0]?.views ?? start) - start;
+    budget -= kept.length;
   }
 
   views.sort((a, b) => a.at - b.at);
   return {
-    total: views.reduce((total, { amount }) => total + amount, 0),
+    total,
     views: views.filter(({ amount }) => amount !== 0),
     isPartial,
   };
@@ -254,6 +261,7 @@ async function listActivePosts(
   }
 
   const posts: ActivePost[] = [];
+  let lookups = 0;
   for (const assignment of assignments) {
     const submissions = await ctx.db
       .query("submissions")
@@ -263,6 +271,10 @@ async function listActivePosts(
     for (const submission of submissions.slice(0, MAX_SUBMISSIONS_PER_ASSIGNMENT)) {
       // Posts are only created on approved drafts.
       if (submission.status !== "approved") continue;
+      if (lookups++ >= MAX_POST_LOOKUPS) {
+        isPartial = true;
+        break;
+      }
       const post = await ctx.db
         .query("posts")
         .withIndex("by_submissionId_and_isActive", (q) =>

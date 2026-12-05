@@ -13,6 +13,7 @@ export type EarningsSeries = {
   labels: string[];
   pointLabels: string[];
   yLabels: string[];
+  min: number;
   max: number;
 };
 
@@ -49,8 +50,17 @@ export function earningsSeries(
   labels[0] = AXIS_DATE.format(start);
   labels[labels.length - 1] = "Today";
 
-  const max = niceMax(total);
-  return { values, labels, pointLabels, yLabels: [max, max / 2, 0].map(formatAxis), max };
+  // Running totals can fall (X can remove bot views), so the axis follows the data.
+  const max = niceMax(Math.max(...values));
+  const min = Math.min(0, ...values);
+  return {
+    values,
+    labels,
+    pointLabels,
+    yLabels: [max, (max + min) / 2, min].map(formatAxis),
+    min,
+    max,
+  };
 }
 
 /** A round top for the y axis just above `value`, e.g. $59.20 (5,920 cents) becomes $60. */

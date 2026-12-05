@@ -5,6 +5,7 @@ import type { Doc, Id } from "@convex/_generated/dataModel";
 import {
   RiCloseLine,
   RiMoreLine,
+  RiEyeLine,
   RiPauseCircleLine,
   RiPencilLine,
   RiPlayCircleLine,
@@ -44,7 +45,7 @@ const LIFECYCLE: Record<
   }
 > = {
   publish: {
-    label: "Publish Opportunity",
+    label: "Publish opportunity",
     icon: RiPlayCircleLine,
     title: "Publish this opportunity?",
     description: "It goes live, and creators who match its eligibility can find and apply to it.",
@@ -52,7 +53,7 @@ const LIFECYCLE: Record<
     done: "is live",
   },
   pause: {
-    label: "Pause Opportunity",
+    label: "Pause opportunity",
     icon: RiPauseCircleLine,
     title: "Are you sure you want to pause this opportunity?",
     description:
@@ -61,7 +62,7 @@ const LIFECYCLE: Record<
     done: "is paused",
   },
   resume: {
-    label: "Resume Opportunity",
+    label: "Resume opportunity",
     icon: RiRestartLine,
     title: "Are you sure you want to resume this opportunity?",
     description: "Creators will be able to find and apply to it again.",
@@ -69,7 +70,7 @@ const LIFECYCLE: Record<
     done: "is live again",
   },
   close: {
-    label: "End Opportunity",
+    label: "End opportunity",
     icon: RiStopCircleLine,
     destructive: true,
     title: "Are you sure you want to end this opportunity?",
@@ -79,7 +80,7 @@ const LIFECYCLE: Record<
     done: "has ended",
   },
   remove: {
-    label: "Cancel Opportunity",
+    label: "Cancel opportunity",
     icon: RiCloseLine,
     destructive: true,
     title: "Are you sure you want to cancel this opportunity?",
@@ -134,6 +135,7 @@ export function OpportunityActions({
   opportunity,
   now,
   onEdit,
+  onPreview,
 }: {
   opportunity: Pick<
     Doc<"opportunities">,
@@ -141,6 +143,8 @@ export function OpportunityActions({
   >;
   now: number;
   onEdit: (opportunityId: Id<"opportunities">) => void;
+  /** Adds "Preview" first; the menu then shows even once it has ended. */
+  onPreview?: () => void;
 }) {
   const mutations = {
     pause: useMutation(api.opportunities.pause),
@@ -153,7 +157,7 @@ export function OpportunityActions({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { canEdit, lifecycle } = availableActions(opportunity, now);
-  if (!canEdit && lifecycle.length === 0) return null;
+  if (!onPreview && !canEdit && lifecycle.length === 0) return null;
 
   async function run(action: Lifecycle) {
     setPending(true);
@@ -187,9 +191,14 @@ export function OpportunityActions({
           <RiMoreLine {...iconProps} />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {onPreview && (
+            <DropdownMenuItem icon={RiEyeLine} onClick={onPreview}>
+              Preview
+            </DropdownMenuItem>
+          )}
           {canEdit && (
             <DropdownMenuItem icon={RiPencilLine} onClick={() => onEdit(opportunity._id)}>
-              Edit Opportunity
+              Edit opportunity
             </DropdownMenuItem>
           )}
           {lifecycle

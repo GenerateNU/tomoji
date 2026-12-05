@@ -38,7 +38,7 @@ export function RecentPosts({
       ) : posts.length === 0 ? (
         <NoPosts />
       ) : (
-        <ul className="-mx-1 flex snap-x gap-4 overflow-x-auto px-1 pt-1 pb-4">
+        <ul className="-mx-1 flex snap-x scroll-px-1 gap-4 overflow-x-auto px-1 pt-1 pb-4">
           {posts.slice(0, RECENT_COUNT).map((post) => (
             <li key={post.postId} className="w-[22.5rem] shrink-0 snap-start">
               <PostCard post={post} onOpen={() => onOpen(post.postId)} />
@@ -77,7 +77,7 @@ function PostCard({ post, onOpen }: { post: CreatorPost; onOpen: () => void }) {
       onClick={onOpen}
       aria-label={`${post.title}, posted ${formatShortDate(post.postedAt)}. View details`}
       className={cn(
-        "flex w-full cursor-pointer flex-col gap-3 rounded-lg bg-gray-0 p-4 text-left shadow-tile transition-shadow hover:shadow-tile-hover",
+        "flex w-full cursor-pointer flex-col gap-3 rounded-lg bg-gray-0 p-4 text-left shadow-page transition-shadow hover:shadow-overlay",
         focusRing,
       )}
     >

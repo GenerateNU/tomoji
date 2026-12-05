@@ -3,7 +3,11 @@
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import type { AcceptedOffer, ApplicationDetail } from "@convex/models/applications";
-import { useQuery } from "convex-helpers/react/cache/hooks";
+// Uncached on purpose: the cache would keep a failed read subscribed, so the
+// boundary's Try again would only show the same error. Nothing else reads this
+// query with these args through the cache, so remounting re-runs it.
+// eslint-disable-next-line no-restricted-imports
+import { useQuery } from "convex/react";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Modal } from "@/components/modal";

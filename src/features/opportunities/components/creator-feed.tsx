@@ -1,6 +1,5 @@
 "use client";
 
-import type { Id } from "@convex/_generated/dataModel";
 import {
   RiCheckboxCircleLine,
   RiEqualizer2Line,
@@ -37,7 +36,7 @@ export function CreatorFeed({ linkedOpportunityId }: { linkedOpportunityId?: str
   const [view, setView] = useState<FeedView>("grid");
   const [filters, setFilters] = useState<FeedFilters>(NO_FEED_FILTERS);
   // Kept after closing so the dialog keeps its content while it animates out.
-  const [selectedId, setSelectedId] = useState<Id<"opportunities"> | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   // Read once per render so every row's "posted N days ago" agrees.
@@ -61,15 +60,15 @@ export function CreatorFeed({ linkedOpportunityId }: { linkedOpportunityId?: str
     setFilters((current) => ({ ...current, ...changes }));
   }
 
-  function openOpportunity(opportunityId: Id<"opportunities">) {
+  function openOpportunity(opportunityId: string) {
     setSelectedId(opportunityId);
     setModalOpen(true);
   }
 
   // The modal loads by ID, so a linked opportunity opens even when it isn't on
   // the loaded page; a bad or hidden ID shows the modal's unavailable state.
-  const changeModalOpen = useLinkedItem(linkedOpportunityId, {
-    onOpen: (id) => openOpportunity(id as Id<"opportunities">),
+  const changeModalOpen = useLinkedItem("opportunity", linkedOpportunityId, {
+    onOpen: openOpportunity,
     onOpenChange: setModalOpen,
   });
 

@@ -1,7 +1,6 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import type { Id } from "@convex/_generated/dataModel";
 import type { AcceptedOffer, ApplicationDetail } from "@convex/models/applications";
 import { useQuery } from "convex/react";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
@@ -19,8 +18,11 @@ import { OfferFooter } from "./offer-footer";
 import { OfferTerms } from "./offer-terms";
 
 type OfferModalProps = {
-  /** The offer to show; kept after closing so the dialog doesn't change as it leaves. */
-  applicationId: Id<"applications"> | null;
+  /**
+   * The offer to show; kept after closing so the dialog doesn't change as it leaves.
+   * A plain string: it can come from a link, and `getMineDetail` reports a bad one as not found.
+   */
+  applicationId: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   finalFocus?: ComponentProps<typeof Modal>["finalFocus"];
@@ -50,7 +52,7 @@ function OfferContent({
   finalFocus,
   onAccepted,
   onStatus,
-}: OfferModalProps & { applicationId: Id<"applications"> }) {
+}: OfferModalProps & { applicationId: string }) {
   const detail = useQuery(api.applications.getMineDetail, open ? { applicationId } : "skip");
   const status = detail?.status;
   useEffect(() => {

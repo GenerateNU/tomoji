@@ -31,8 +31,8 @@ describe("notificationHref", () => {
     "applicationRejected",
     "applicationOpportunityFull",
     "applicationOpportunityClosed",
-  ] as const)("%s opens the opportunity the creator applied to", (type) => {
-    expect(href(type, applicationTarget)).toBe("/opportunities?opportunity=opportunity1");
+  ] as const)("%s opens the opportunity the creator applied to over their applications", (type) => {
+    expect(href(type, applicationTarget)).toBe("/applications?opportunity=opportunity1");
   });
 
   test.each(["applicationReceived", "applicationDeclined"] as const)(
@@ -51,9 +51,9 @@ describe("notificationHref", () => {
     expect(href("campaignClosed", { kind: "campaign", campaignId })).toBe("/campaigns/campaign1");
   });
 
-  test("assignment and submission notifications open the assignment", () => {
+  test("the creator's assignment and submission notifications open the assignment", () => {
     const assignmentId = "assignment1" as Id<"assignments">;
-    expect(href("assignmentClaimed", { kind: "assignment", assignmentId })).toBe(
+    expect(href("assignmentCancelled", { kind: "assignment", assignmentId })).toBe(
       "/assignments/assignment1",
     );
     expect(
@@ -63,6 +63,58 @@ describe("notificationHref", () => {
         assignmentId,
       }),
     ).toBe("/assignments/assignment1");
+  });
+
+  test.each(["submissionCreated", "submissionResubmitted"] as const)(
+    "%s, sent to a company member, opens their submissions queue",
+    (type) => {
+      expect(
+        href(type, {
+          kind: "submission",
+          submissionId: "submission1" as Id<"submissions">,
+          assignmentId: "assignment1" as Id<"assignments">,
+        }),
+      ).toBe("/submissions");
+    },
+  );
+
+  // /assignments is a creator page, so company notifications never link there.
+  test.each([
+    "applicationAccepted",
+    "assignmentClaimed",
+    "assignmentTermsAccepted",
+    "assignmentTermsDeclined",
+  ] as const)("%s, sent to a company member, opens their applications", (type) => {
+    expect(
+      href(type, { kind: "assignment", assignmentId: "assignment1" as Id<"assignments"> }),
+    ).toBe("/applications");
+  });
+
+  // payoutPaymentFailed goes to company admins, the rest to operators (and, in
+  // the seed, to the demo company admin).
+  test.each([
+    "payoutPaymentFailed",
+    "payoutChargedTwice",
+    "payoutDisputeClosed",
+    "payoutRefunded",
+  ] as const)("%s opens payouts", (type) => {
+    expect(
+      href(type, { kind: "assignment", assignmentId: "assignment1" as Id<"assignments"> }),
+    ).toBe("/payouts");
+  });
+
+  // Sent to the creator and operators; the link suits the creator.
+  test("payoutDisputed opens the assignment", () => {
+    expect(
+      href("payoutDisputed", {
+        kind: "assignment",
+        assignmentId: "assignment1" as Id<"assignments">,
+      }),
+    ).toBe("/assignments/assignment1");
+  });
+
+  test("a type that doesn't match its target has no link", () => {
+    expect(href("assignmentClaimed", applicationTarget)).toBeNull();
   });
 
   test("a dispute notification has no page yet", () => {

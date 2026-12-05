@@ -23,7 +23,8 @@ const NOTE_MAX_LENGTH = 200;
 const NOTE_FORM_ID = "application-note-form";
 
 type OpportunityModalProps = {
-  opportunityId: Id<"opportunities">;
+  /** A plain string: it can come from a link, and `opportunities.get` reports a bad one as not found. */
+  opportunityId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 };

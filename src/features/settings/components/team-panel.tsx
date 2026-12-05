@@ -21,8 +21,7 @@ import type { Me } from "@/features/users/hooks/use-me";
 import { useNow } from "@/hooks/use-now";
 import { settingsError, revokeError } from "../lib/settings-errors";
 import { ChangeRoleDialog } from "./change-role-dialog";
-import { InvitationsSentDialog } from "./invitations-sent-dialog";
-import { InviteBar, type InviteResults } from "./invite-bar";
+import { InviteBar } from "./invite-bar";
 import { SettingsPanelFrame } from "./settings-panel-frame";
 import { SettingsSkeleton } from "./settings-skeleton";
 import type { RowAction } from "./team-row-menu";
@@ -52,7 +51,6 @@ export function TeamPanel({
   const revoke = useAction(api.invites.revokeMine);
   const resend = useAction(api.invites.resendMine);
   const [direction, setDirection] = useState<"ascending" | "descending">("ascending");
-  const [sent, setSent] = useState<InviteResults | null>(null);
   const [roleTarget, setRoleTarget] = useState<CompanyMember | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -119,9 +117,10 @@ export function TeamPanel({
     try {
       const outcome = await resend({ inviteId: invite._id });
       toast.success(
-        outcome === "reissued"
-          ? `New invitation sent to ${invite.email}.`
-          : `Invitation resent to ${invite.email}.`,
+        <>
+          {outcome === "reissued" ? "New invitation sent to " : "Invitation resent to "}
+          <strong className="font-semibold">{invite.email}</strong>.
+        </>,
       );
     } catch (failure) {
       setError(settingsError(failure, "We couldn't resend that invitation. Try again."));
@@ -140,7 +139,11 @@ export function TeamPanel({
         toast.success(`${memberName(confirm.member)} was removed.`);
       } else {
         await revoke({ inviteId: confirm.invite._id });
-        toast.success("Invitation revoked.");
+        toast.success(
+          <>
+            Invitation to <strong className="font-semibold">{confirm.invite.email}</strong> revoked.
+          </>,
+        );
       }
       setConfirm(null);
     } catch (failure) {
@@ -159,7 +162,7 @@ export function TeamPanel({
 
   return (
     <SettingsPanelFrame tab="team" title="Team" error={error}>
-      {isAdmin ? <InviteBar onSent={setSent} /> : null}
+      {isAdmin ? <InviteBar /> : null}
       {loading ? (
         <SettingsSkeleton label="Loading team…" />
       ) : rows.length === 0 ? (
@@ -189,11 +192,6 @@ export function TeamPanel({
           {loadingMore ? "Loading more…" : "Load more"}
         </Button>
       ) : null}
-      <InvitationsSentDialog
-        results={sent}
-        companyName={companyName}
-        onClose={() => setSent(null)}
-      />
       <ChangeRoleDialog
         key={roleTarget?.membershipId ?? "none"}
         member={roleTarget}

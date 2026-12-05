@@ -2,8 +2,8 @@
 
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
-import { RiAddLine, RiLayoutGridLine, RiListUnordered } from "@remixicon/react";
-import { usePaginatedQuery } from "convex/react";
+import { RiAddLine, RiArrowRightSLine, RiLayoutGridLine, RiListUnordered } from "@remixicon/react";
+import { usePaginatedQuery, useQuery } from "convex/react";
 import Link from "next/link";
 import { useState } from "react";
 import { EmptyState } from "@/components/empty-state";
@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsCount, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Table,
   TableBody,
@@ -19,28 +20,72 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { PerformanceCard } from "@/features/campaigns/components/performance-card";
-import { formatCompensation } from "@/lib/money";
-import { focusRing } from "@/lib/styles";
-import { cn } from "@/lib/utils";
+import { formatCount } from "@/features/campaigns/lib/mock-analytics";
+import { iconProps } from "@/lib/icons";
+import { useOpportunityStats } from "../hooks/use-opportunity-stats";
 import {
   OPPORTUNITY_TABS,
-  opportunityTiming,
+  opportunityCountLabel,
+  opportunityCreated,
+  opportunityStatusLabel,
   type OpportunityTab,
 } from "../lib/opportunity-status";
 import { CompanyOpportunityModal } from "../modal/opportunity-modal";
 import { EditOpportunityModal } from "./edit-opportunity-modal";
-import { OpportunityActions } from "./opportunity-actions";
+import { OpportunityCard } from "./opportunity-card";
 
 const PAGE_SIZE = 12;
-const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 
-const EMPTY_COPY: Record<OpportunityTab, string> = {
-  open: "No live opportunities yet",
-  draft: "No draft opportunities",
-  paused: "No paused opportunities",
-  closed: "No ended opportunities",
-};
+const CELL = "py-4 text-body";
+
+type RowOpportunity = Parameters<typeof OpportunityCard>[0]["opportunity"];
+
+function OpportunityRow({
+  opportunity,
+  now,
+  onOpen,
+  onEdit,
+}: {
+  opportunity: RowOpportunity;
+  now: number;
+  onOpen: (opportunityId: Id<"opportunities">) => void;
+  onEdit: (opportunityId: Id<"opportunities">) => void;
+}) {
+  const stats = useOpportunityStats(opportunity);
+  const status = opportunityStatusLabel(opportunity.status);
+  const isDraft = opportunity.status === "draft";
+  const open = () => (isDraft ? onEdit(opportunity._id) : onOpen(opportunity._id));
+  return (
+    <TableRow className="relative cursor-pointer hover:bg-gray-50">
+      <TableCell
+        className={CELL}
+        secondary={
+          <span className="text-body-sm">{opportunityCreated(opportunity._creationTime, now)}</span>
+        }
+        avatar={null}
+      >
+        <button
+          type="button"
+          onClick={open}
+          aria-label={`${isDraft ? "Continue editing" : "View opportunity"}: ${opportunity.title}`}
+          // Stretched over the row so the whole row is clickable.
+          className="cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-sm focus-visible:after:ring-2 focus-visible:after:ring-blue-primary/40 focus-visible:after:ring-inset"
+        >
+          {opportunity.title}
+        </button>
+      </TableCell>
+      <TableCell className={CELL}>{opportunity.numFilledSlots}</TableCell>
+      <TableCell className={CELL}>{stats.posts}</TableCell>
+      <TableCell className={CELL}>{formatCount(stats.views)}</TableCell>
+      <TableCell className={CELL} type="custom">
+        {status && <Badge>{status}</Badge>}
+      </TableCell>
+      <TableCell className={CELL} type="custom">
+        <RiArrowRightSLine {...iconProps} className="text-gray-500" />
+      </TableCell>
+    </TableRow>
+  );
+}
 
 /**
  * A campaign's opportunities by status, as cards or a table. Any company user
@@ -63,6 +108,11 @@ export function CampaignOpportunities({
     { campaignId, status: tab },
     { initialNumItems: PAGE_SIZE },
   );
+  const counts = useQuery(api.opportunities.counts, { campaignId });
+  // Paused only shows when it has opportunities.
+  const tabs = OPPORTUNITY_TABS.filter(
+    ({ value }) => value !== "paused" || tab === "paused" || (counts?.paused.value ?? 0) > 0,
+  );
   const newHref = `/campaigns/${campaignId}/opportunities/new`;
   const [editing, setEditing] = useState<Id<"opportunities"> | null>(null);
   const edit = (opportunityId: Id<"opportunities">) => setEditing(opportunityId);
@@ -77,125 +127,100 @@ export function CampaignOpportunities({
 
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-8 px-4 py-10 sm:px-10 lg:px-12 lg:py-12">
-      <header className="flex flex-col gap-1">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-heading-lg font-medium text-gray-950">Opportunities</h1>
-        <p className="text-body text-gray-500">Manage and track your campaign’s opportunities</p>
-      </header>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <SegmentedControl
-          aria-label="Opportunity status"
-          value={tab}
-          onChange={(next) => setTab(next as OpportunityTab)}
-        >
-          {OPPORTUNITY_TABS.map(({ value, label }) => (
-            <Segment key={value} value={value} label={label} />
-          ))}
-        </SegmentedControl>
-        <SegmentedControl
-          aria-label="View"
-          value={view}
-          onChange={(next) => setView(next as "grid" | "list")}
-        >
-          <Segment value="grid" label="Grid view" icon={RiLayoutGridLine} />
-          <Segment value="list" label="List view" icon={RiListUnordered} />
-        </SegmentedControl>
         {canCreate && (
-          <Button className="sm:ml-auto" render={<Link href={newHref} />} nativeButton={false}>
+          <Button render={<Link href={newHref} />} nativeButton={false}>
             <RiAddLine aria-hidden />
             Create New Opportunity
           </Button>
         )}
-      </div>
+      </header>
 
-      {status === "LoadingFirstPage" ? (
-        <div
-          aria-busy="true"
-          aria-label="Loading opportunities"
-          className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-4"
-        >
-          {[0, 1].map((key) => (
-            <Skeleton key={key} className="h-72 rounded-lg" />
-          ))}
+      <Tabs value={tab} onValueChange={(next) => setTab(next as OpportunityTab)} className="gap-6">
+        <div className="flex items-end gap-4">
+          <TabsList aria-label="Opportunity status" className="overflow-x-auto">
+            {tabs.map(({ value, label }) => (
+              <TabsTrigger key={value} value={value}>
+                {label}
+                {counts?.[value] && <TabsCount>{opportunityCountLabel(counts[value])}</TabsCount>}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <SegmentedControl
+            aria-label="View"
+            value={view}
+            onChange={(next) => setView(next as "grid" | "list")}
+            className="mb-2 shrink-0"
+          >
+            <Segment value="grid" label="Grid view" icon={RiLayoutGridLine} />
+            <Segment value="list" label="List view" icon={RiListUnordered} />
+          </SegmentedControl>
         </div>
-      ) : results.length === 0 ? (
-        <EmptyState className="flex flex-col items-center gap-4 py-24">
-          <span>{EMPTY_COPY[tab]}</span>
-          {canCreate && tab === "open" && (
+
+        <TabsContent value={tab} className="flex flex-col gap-6">
+          {status === "LoadingFirstPage" ? (
+            <div
+              aria-busy="true"
+              aria-label="Loading opportunities"
+              className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3"
+            >
+              {[0, 1, 2].map((key) => (
+                <Skeleton key={key} className="h-80 rounded-lg" />
+              ))}
+            </div>
+          ) : results.length === 0 ? (
+            <EmptyState className="py-24">No opportunities to show</EmptyState>
+          ) : view === "grid" ? (
+            <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+              {results.map((opportunity) => (
+                <OpportunityCard
+                  key={opportunity._id}
+                  opportunity={opportunity}
+                  now={now}
+                  onOpen={onOpen}
+                  onEdit={edit}
+                />
+              ))}
+            </div>
+          ) : (
+            <Table bare className="min-w-[640px]">
+              <TableHeader>
+                <TableHead className="w-[40%] text-body font-normal">Name</TableHead>
+                <TableHead className="w-24 text-body font-normal">Creators</TableHead>
+                <TableHead className="w-24 text-body font-normal">Posts</TableHead>
+                <TableHead className="w-24 text-body font-normal">Views</TableHead>
+                <TableHead className="w-28 text-body font-normal">Status</TableHead>
+                <TableHead className="w-12 text-body font-normal">
+                  <span className="sr-only">Open</span>
+                </TableHead>
+              </TableHeader>
+              <TableBody>
+                {results.map((opportunity) => (
+                  <OpportunityRow
+                    key={opportunity._id}
+                    opportunity={opportunity}
+                    now={now}
+                    onOpen={onOpen}
+                    onEdit={edit}
+                  />
+                ))}
+              </TableBody>
+            </Table>
+          )}
+
+          {(status === "CanLoadMore" || status === "LoadingMore") && (
             <Button
               variant="secondary-subtle"
-              render={<Link href={newHref} />}
-              nativeButton={false}
+              className="self-center"
+              disabled={status === "LoadingMore"}
+              onClick={() => loadMore(PAGE_SIZE)}
             >
-              Create your first opportunity
+              {status === "LoadingMore" ? "Loading…" : "Load more"}
             </Button>
           )}
-        </EmptyState>
-      ) : view === "grid" ? (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-4">
-          {results.map((opportunity) => (
-            <PerformanceCard
-              key={opportunity._id}
-              id={opportunity._id}
-              title={opportunity.title}
-              subtitle={opportunityTiming(opportunity, now)}
-              onOpen={() => onOpen(opportunity._id)}
-              menu={
-                <div className="flex items-center gap-2">
-                  {opportunity.status === "paused" && <Badge>Paused</Badge>}
-                  <OpportunityActions opportunity={opportunity} now={now} onEdit={edit} />
-                </div>
-              }
-            />
-          ))}
-        </div>
-      ) : (
-        <Table className="min-w-[640px]">
-          <TableHeader>
-            <TableHead className="w-[40%]">Opportunity</TableHead>
-            <TableHead className="w-40">Deadline</TableHead>
-            <TableHead className="w-28">Slots</TableHead>
-            <TableHead className="w-40">Pay</TableHead>
-            <TableHead className="w-12">
-              <span className="sr-only">Actions</span>
-            </TableHead>
-          </TableHeader>
-          <TableBody>
-            {results.map((opportunity) => (
-              <TableRow key={opportunity._id}>
-                <TableCell secondary={opportunityTiming(opportunity, now)} avatar={null}>
-                  <button
-                    type="button"
-                    onClick={() => onOpen(opportunity._id)}
-                    className={cn("rounded-xs text-left hover:underline", focusRing)}
-                  >
-                    {opportunity.title}
-                  </button>
-                </TableCell>
-                <TableCell>{date.format(opportunity.deadline)}</TableCell>
-                <TableCell>
-                  {opportunity.numFilledSlots}/{opportunity.maxSlots}
-                </TableCell>
-                <TableCell>{formatCompensation(opportunity, { variant: "compact" })}</TableCell>
-                <TableCell type="custom">
-                  <OpportunityActions opportunity={opportunity} now={now} onEdit={edit} />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
-
-      {(status === "CanLoadMore" || status === "LoadingMore") && (
-        <Button
-          variant="secondary-subtle"
-          className="self-center"
-          disabled={status === "LoadingMore"}
-          onClick={() => loadMore(PAGE_SIZE)}
-        >
-          {status === "LoadingMore" ? "Loading…" : "Load more"}
-        </Button>
-      )}
+        </TabsContent>
+      </Tabs>
 
       <CompanyOpportunityModal
         opportunityId={viewing}

@@ -149,6 +149,26 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
         throw new ConvexError({ code: "not_found", reason: "campaign" });
       }
       return params().has("loading") ? undefined : CAMPAIGN;
+    case "opportunities:counts": {
+      if (params().has("loading")) return undefined;
+      const count = (status: string) => ({
+        value: params().has("empty") ? 0 : OPPORTUNITIES.filter((o) => o.status === status).length,
+        capped: false,
+      });
+      return {
+        draft: count("draft"),
+        open: count("open"),
+        paused: count("paused"),
+        closed: count("closed"),
+      };
+    }
+    case "opportunities:applicantCount": {
+      if (params().has("loading")) return undefined;
+      const index = OPPORTUNITIES.findIndex(
+        (o) => o._id === (args as { opportunityId: string }).opportunityId,
+      );
+      return { value: [4, 0, 0, 0, 0][index] ?? 0, capped: false };
+    }
     case "opportunities:get":
       return OPPORTUNITIES.find((o) => o._id === (args as { opportunityId: string }).opportunityId);
     default:

@@ -86,6 +86,9 @@ export function NotificationBell({ company = false }: { company?: boolean }) {
                 "flex max-h-[min(729px,var(--available-height))] w-[min(427px,calc(100vw-2rem))] flex-col gap-4 overflow-hidden rounded-lg bg-gray-0 p-6 text-gray-950 shadow-[0_0_20px_rgb(0_0_0/0.15)] outline-none",
                 company &&
                   "max-h-[min(866px,var(--available-height))] gap-5 border border-gray-100 shadow-[0_10px_30px_rgb(0_0_0/0.1)]",
+                // On short viewports (landscape phones) the header, earnings reminder and filter
+                // can fill the popup and leave the list no height, so the whole popup scrolls instead.
+                "[@media(max-height:640px)]:overflow-y-auto [@media(max-height:640px)]:overscroll-contain",
               )}
             >
               <NotificationsPanelContent
@@ -230,6 +233,8 @@ function NotificationsPanelContent({
           aria-busy={isStale}
           className={cn(
             "-mx-6 -mb-6 flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain px-6 pb-6 transition-opacity",
+            // Short viewports: the popup is the one scroll region, so the list keeps its full height.
+            "[@media(max-height:640px)]:shrink-0 [@media(max-height:640px)]:overflow-y-visible",
             isStale && "opacity-60",
           )}
         >

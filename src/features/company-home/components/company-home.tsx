@@ -158,8 +158,9 @@ function CompanyHomeContent({ firstName, canCreate }: { firstName: string; canCr
                 ? "Views unavailable"
                 : `${overview.performance.views.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 })} Views`}
             </p>
+            {/* The total is every post's lifetime views; only the sparkline is limited to the week. */}
             {overview.performance.views !== null && (
-              <p className="text-body-sm text-gray-500">This week</p>
+              <p className="text-body-sm text-gray-500">All time</p>
             )}
             <HomePerformance performance={overview.performance} />
           </SummaryCard>

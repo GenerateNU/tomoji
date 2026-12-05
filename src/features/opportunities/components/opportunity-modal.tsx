@@ -27,7 +27,7 @@ function Heading({ opportunity }: { opportunity: FeedOpportunity }) {
   return (
     <span className="flex flex-col gap-4">
       <span className="flex items-center gap-2 text-body font-normal">
-        <CompanyAvatar name={opportunity.companyName} size="xs" />
+        <CompanyAvatar name={opportunity.companyName} />
         {opportunity.companyName}
       </span>
       <span className="flex flex-wrap items-center gap-3">
@@ -125,16 +125,22 @@ function Terms({ companyName }: { companyName: string }) {
  * Applying needs a note; once sent, a confirmation closes itself. Claiming a
  * spot shows the terms first; the spot is only taken once they're accepted.
  * A claim whose terms are still pending reopens on the terms.
+ *
+ * Callers reuse one pop-up for many cards, so each opportunity gets its own
+ * instance: a claim or application still running for one can't change the
+ * screen, or the busy state, of the next one opened.
  */
-export function OpportunityModal({
-  opportunityId,
-  open,
-  onOpenChange,
-}: {
+export function OpportunityModal(props: OpportunityModalProps) {
+  return <OpportunityModalBody key={props.opportunityId} {...props} />;
+}
+
+type OpportunityModalProps = {
   opportunityId: Id<"opportunities">;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-}) {
+};
+
+function OpportunityModalBody({ opportunityId, open, onOpenChange }: OpportunityModalProps) {
   const opportunity = useQuery(api.opportunities.get, open ? { opportunityId } : "skip");
   const [step, setStep] = useState<"details" | "terms" | "sent" | "claimed">("details");
   const [submitting, setSubmitting] = useState(false);

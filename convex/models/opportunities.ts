@@ -563,7 +563,9 @@ export const opportunityList = schema
  * Discovery filters. Within niches or skills a brief needs any one of them;
  * across filters it needs all. `isGated` picks briefs that need an
  * application (true) or let creators claim a spot (false). `applied` keeps
- * only briefs the caller has applied to, and `eligible` only briefs whose
+ * only briefs the caller has applied to. `actedOn` keeps only briefs the
+ * caller has applied to or claimed (true), or only those they haven't (false),
+ * as Home's recommendations do. `eligible` keeps only briefs whose
  * follower minimum and skills the caller meets. `search` matches title words, best
  * match first, instead of deadline order.
  */
@@ -573,6 +575,7 @@ export const opportunityDiscover = opportunityList.pick("paginationOpts").extend
   skills: v.optional(v.array(v.string())),
   isGated: v.optional(v.boolean()),
   applied: v.optional(v.boolean()),
+  actedOn: v.optional(v.boolean()),
   eligible: v.optional(v.boolean()),
 });
 
@@ -670,6 +673,22 @@ async function hasApplied(
   return application !== null;
 }
 
+/** True when the creator has an application on the opportunity or holds an assignment on it. */
+async function hasActedOn(
+  ctx: QueryCtx,
+  creatorId: Id<"creators">,
+  opportunityId: Id<"opportunities">,
+): Promise<boolean> {
+  if (await hasApplied(ctx, creatorId, opportunityId)) return true;
+  const assignment = await ctx.db
+    .query("assignments")
+    .withIndex("by_opportunityId_and_creatorId", (q) =>
+      q.eq("opportunityId", opportunityId).eq("creatorId", creatorId),
+    )
+    .first();
+  return assignment !== null;
+}
+
 /**
  * Builds the check a brief must pass to appear in discovery: visible to
  * creators and matching every filter. Returns the creator-facing brief, or
@@ -701,6 +720,9 @@ function discoverFilter(
       if (creatorId === undefined || !(await hasApplied(ctx, creatorId, opportunity._id))) {
         return null;
       }
+    }
+    if (options.actedOn !== undefined && creatorId !== undefined) {
+      if ((await hasActedOn(ctx, creatorId, opportunity._id)) !== options.actedOn) return null;
     }
     const brief = await getVisibleCreatorOpportunity(ctx, opportunity);
     if (brief !== null && options.eligible === true) {

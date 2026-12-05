@@ -876,6 +876,33 @@ for (const invalid of ["9/1/2004", "09/10/04", "02/31/2000"]) {
   });
 }
 
+test("an invalid birthdate shows its error once focus leaves the field", async ({ page }) => {
+  await openProfile(page);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  const { group, month, day, year } = birthdateFields(page);
+  await fillBirthdate(page, "01/01/0000");
+  // Moving between segments isn't leaving the field.
+  await day.click();
+  await year.click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("alert")).toHaveText("Enter your date of birth as MM/DD/YYYY");
+  await expect(month).toHaveAttribute("aria-invalid", "true");
+  await expect(group).toHaveAccessibleDescription("Enter your date of birth as MM/DD/YYYY");
+  // The error doesn't pull focus back; only Save does that.
+  await expect(year).not.toBeFocused();
+  expect(await page.evaluate(() => window.profileFixture.calls)).toEqual([]);
+});
+
+test("a valid birthdate shows no error when focus leaves the field", async ({ page }) => {
+  await openProfile(page);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await fillBirthdate(page, "06/15/2001");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 test("correcting an impossible birthdate to a valid leap day clears the error and saves UTC", async ({
   page,
 }) => {

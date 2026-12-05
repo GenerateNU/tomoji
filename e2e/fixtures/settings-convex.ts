@@ -2,6 +2,16 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { getFunctionName, type FunctionReference, type FunctionReturnType } from "convex/server";
 import type { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { measureProfileCompletion } from "../../convex/models/profileCompletion";
+// Not a hook here: the feed fixture's useQuery is a plain lookup.
+import { FEED, useQuery as readFeedQuery } from "./opportunity-feed-convex";
+
+const OPPORTUNITY_POPUP_QUERIES = new Set([
+  "opportunities:get",
+  "niches:list",
+  "skills:list",
+  "languages:list",
+]);
 
 type Call = { name: string; args: Record<string, unknown> };
 type Profile = FunctionReturnType<typeof api.creators.me>;
@@ -38,6 +48,10 @@ let session = {
   failedQuery: parameters.get("failedQuery") ?? "",
   // The creator's Stripe account status, `notStarted` unless the URL names one.
   stripe: parameters.get("stripeStatus") ?? "notStarted",
+  // The home page's opportunity row: the sample feed unless `?feed=empty` or `?feed=loading`.
+  feed: parameters.get("feed") ?? "sample",
+  // Caps how many briefs the row gets, e.g. `?feedSize=3`; all of them by default.
+  feedSize: Number(parameters.get("feedSize")) || undefined,
 };
 
 function notify() {
@@ -135,6 +149,36 @@ const emptyNotifications: never[] = [];
 export function usePaginatedQuery(reference: FunctionReference<"query">, args: unknown) {
   useRevision();
   const name = getFunctionName(reference);
+  if (name === "opportunities:discover") {
+    if (session.feed === "loading") {
+      return { results: emptyNotifications, status: "LoadingFirstPage" as const, loadMore() {} };
+    }
+    // Like a page cut short by the server's row-read cap: empty but not done.
+    // The sample feed only arrives once the caller asks for more.
+    if (session.feed === "sparse") {
+      return {
+        results: emptyNotifications,
+        status: "CanLoadMore" as const,
+        loadMore(numItems: number) {
+          calls.push({ name: "opportunities:discover.loadMore", args: { numItems } });
+          session = { ...session, feed: "sample" };
+          notify();
+        },
+      };
+    }
+    return {
+      results:
+        session.feed === "empty"
+          ? emptyNotifications
+          : // Like the server: `actedOn: false` drops briefs the creator applied to or claimed.
+            ((args as { actedOn?: boolean }).actedOn === false
+              ? FEED.filter((brief) => brief.application === null && brief.assignment === null)
+              : FEED
+            ).slice(0, session.feedSize),
+      status: "Exhausted" as const,
+      loadMore() {},
+    };
+  }
   if (name !== "notifications:list") throw new Error(`Unexpected paginated query: ${name}`);
   if (args !== "skip" && !queries.some((query) => query.name === name)) {
     queries.push({ name, args: args as Record<string, unknown> });
@@ -191,6 +235,18 @@ function queryResult(reference: FunctionReference<"query">, args: unknown) {
       throw new Error("Only a synced creator must request creators.me");
     }
     return session.profileLoading ? undefined : profile;
+  }
+  if (name === "creators:completion") {
+    return session.profileLoading
+      ? undefined
+      : measureProfileCompletion(profile, { xConnected: xAccount?.status === "connected" });
+  }
+  // The home row's opportunity pop-up reads the same sample briefs and catalogs
+  // as the Opportunities feed fixture.
+  if (OPPORTUNITY_POPUP_QUERIES.has(name)) {
+    const result = readFeedQuery(reference, args);
+    if (result === undefined) throw new Error(`Unknown ${name} arguments`);
+    return result;
   }
   throw new Error(`Unexpected query: ${name}`);
 }
@@ -269,11 +325,18 @@ function operation(reference: FunctionReference<"mutation" | "action">) {
           url: `${location.origin}/stripe-onboarding?returnPath=${String(args.returnPath)}`,
         };
       }
+      if (name === "assignments:claim") return `assignment-${String(args.opportunityId)}`;
+      if (name === "assignments:acceptTerms") return null;
+      if (name === "applications:create") return `application-${String(args.opportunityId)}`;
       throw new Error(`Unexpected operation: ${name}`);
     });
   }
   return operations.get(name)!;
 }
 
-export const useMutation = operation;
+export function useMutation(reference: FunctionReference<"mutation">) {
+  const run = operation(reference);
+  // Optimistic updates (the star button's) are skipped; the fixture's writes are instant anyway.
+  return Object.assign(run, { withOptimisticUpdate: () => run });
+}
 export const useAction = operation;

@@ -60,6 +60,26 @@ does not run it.
 
 Our routes should describe the resource being accessed rather than the role of the person accessing it, so keep URLs independent of user roles. For example, `/opportunities` serves as the discovery feed for creators and the company's opportunity list for company users. The page determines which component to render based on the current user.
 
+### Linking to one item
+
+Pages that show items in a modal open one from a query parameter, so notifications and shared
+links land on the item rather than the list: `/opportunities?opportunity=<id>` and
+`/applications?application=<id>` (the offer, switched to the tab that lists it). An item opens over
+the page that lists it: a creator's rejected, full or closed application has no modal of its own,
+so `/applications?opportunity=<id>` opens the opportunity over the Applications tab. The page reads the
+parameter from `searchParams` and passes it down; `useLinkedItem` (`hooks/use-linked-item.ts`)
+opens it and drops that parameter, leaving the rest of the query string, when the modal closes. The modal loads the item by ID, so it works
+when the item isn't on the loaded page, and an ID that's gone, malformed or not the viewer's shows
+the modal's "unavailable" state: the queries behind these modals take the ID as a string and
+report a bad one as `not_found`. Company members get the company's own list at `/applications`,
+which doesn't open a linked application yet and drops the parameter; a draft to review links to
+their queue at `/submissions`, which doesn't open a linked submission yet. `notificationHref`
+(`features/notifications/lib/notification-display.ts`) maps each notification to its link. No
+company notification links to `/assignments`, a creator page: a creator accepting an offer,
+claiming a spot or answering its terms opens `/applications`, and a failed payment opens
+`/payouts`. The payout alerts sent to operators (charged twice, card dispute closed, refunded;
+the seed also shows them to the demo company admin) open `/payouts` too.
+
 ### Creator profile and settings
 
 The creator account menu opens Profile in a dialog over the current page; `/profile`

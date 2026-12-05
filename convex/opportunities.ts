@@ -10,6 +10,7 @@ import {
   creatorMutation,
   creatorQuery,
 } from "./lib/functions";
+import { apiError } from "./lib/errors";
 import { findOrgId } from "./lib/identity";
 import {
   closeOpportunity,
@@ -233,10 +234,13 @@ export const create = companyMutation({
 
 /** Returns a creator-facing brief or a complete opportunity with selections for its company/operators. */
 export const get = authedQuery({
-  args: { opportunityId: v.id("opportunities") },
+  // A string, not v.id: the ID can come from a link, and a malformed one is not_found.
+  args: { opportunityId: v.string() },
   returns: v.union(opportunityView, creatorFeedOpportunity),
   handler: async (ctx, args) => {
-    const opportunity = await getOpportunity(ctx, args.opportunityId, {
+    const opportunityId = ctx.db.normalizeId("opportunities", args.opportunityId);
+    if (opportunityId === null) throw apiError("not_found", { resource: "opportunity" });
+    const opportunity = await getOpportunity(ctx, opportunityId, {
       user: ctx.user,
       orgId: findOrgId(ctx.identity),
     });
@@ -244,7 +248,7 @@ export const get = authedQuery({
     if (!("companyName" in opportunity)) return opportunity;
     // Creators also get their star, application, and assignment for it.
     const creatorId = await requireCallerCreatorId(ctx, ctx.user);
-    const isStarred = await isOpportunityStarred(ctx, creatorId, args.opportunityId);
+    const isStarred = await isOpportunityStarred(ctx, creatorId, opportunityId);
     const [brief] = await withCreatorProgress(ctx, creatorId, [{ ...opportunity, isStarred }]);
     return brief;
   },

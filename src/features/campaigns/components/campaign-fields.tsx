@@ -1,11 +1,10 @@
 "use client";
 
-import { RiCalendarLine } from "@remixicon/react";
 import { TextAreaField } from "@/components/text-area-field";
 import { TextField } from "@/components/text-field";
 import { DESCRIPTION_MAX_LENGTH, type CampaignFormValues } from "../lib/campaign-form";
 
-/** The campaign's name, description, budget, and start date, shared by creating and editing. */
+/** The campaign's name, description, and budget, shared by creating and editing. */
 export function CampaignFields({
   values,
   errors,
@@ -42,15 +41,6 @@ export function CampaignFields({
         onChange={(event) => onChange({ budget: event.target.value })}
         error={errors.budget}
         helper="The most you plan to spend across this campaign's opportunities."
-        className="max-w-sm"
-      />
-      <TextField
-        label="Start Date"
-        type="date"
-        icon={RiCalendarLine}
-        value={values.startDate}
-        onChange={(event) => onChange({ startDate: event.target.value })}
-        error={errors.startDate}
         className="max-w-sm"
       />
     </div>

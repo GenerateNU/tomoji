@@ -1,21 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { api } from "@convex/_generated/api";
+import type { Id } from "@convex/_generated/dataModel";
+import { useQuery } from "convex/react";
 import { CampaignWorkspace } from "../components/campaign-workspace";
 import { AnalyticsView } from "./analytics-view";
-import { emptyAnalytics, sampleAnalytics } from "./sample-data";
+import { AnalyticsLoading } from "./analytics-shared";
+
+function CampaignAnalyticsContent({ campaignId }: { campaignId: Id<"campaigns"> }) {
+  const overview = useQuery(api.campaignAnalytics.overview, { campaignId });
+  if (overview === undefined) return <AnalyticsLoading label="Loading analytics" />;
+  return <AnalyticsView campaignId={campaignId} overview={overview} />;
+}
 
 export function CampaignAnalytics({ campaignId }: { campaignId: string }) {
-  const [preview, setPreview] = useState<"populated" | "empty">("populated");
   return (
     <CampaignWorkspace campaignId={campaignId} section="analytics">
-      {() => (
-        <AnalyticsView
-          data={preview === "empty" ? emptyAnalytics : sampleAnalytics}
-          preview={preview}
-          onPreviewChange={setPreview}
-        />
-      )}
+      {(campaign) => <CampaignAnalyticsContent campaignId={campaign._id} />}
     </CampaignWorkspace>
   );
 }

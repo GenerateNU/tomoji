@@ -4,6 +4,21 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* The designer sandbox uses this local Host Grotesk build rather than Google's
+   subset. Scope it to Analytics, including dialogs rendered outside the page. */
+@font-face {
+  font-family: "Host Grotesk Analytics";
+  src: url("/fonts/host-grotesk/HostGrotesk-Variable.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 300 800;
+  font-display: swap;
+}
+
+body:has([data-campaign-section="analytics"]) {
+  --font-host-grotesk: "Host Grotesk Analytics", sans-serif;
+  font-family: var(--font-host-grotesk);
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

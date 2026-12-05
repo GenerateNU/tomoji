@@ -136,6 +136,13 @@ earned obligations. Reverification and replacement
 preserve the original agreement, fixed fee, cap, and clock; uncertain attribution
 holds variable earnings for reconciliation.
 
+Campaign closure is blocked until 32 elapsed days after the most recent original
+post verification in that campaign. This includes retained replaced/removed post
+history and leaves two days beyond the unchanged 30-day earnings window. Campaigns
+have no scheduled dates. Closing stops provider collection; settlement, payout review,
+and transfers may still finish from stored evidence. A post cannot be newly verified
+after closure. The guard does not extend a post's earning period.
+
 Record missing timestamps/evidence explicitly during rollout. Do not backfill
 verification time from publication time or infer historical view counts from
 today's total. Preserve records needed to settle an outstanding obligation even

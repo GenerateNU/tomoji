@@ -3,7 +3,8 @@ import { createRoot } from "react-dom/client";
 import { Toaster } from "sonner";
 import { CampaignList } from "@/features/campaigns/components/campaign-list";
 import ProtectedError from "@/app/(protected)/error";
-import { fixture } from "./campaigns-convex";
+import { campaigns, fixture } from "./campaigns-convex";
+import { CampaignActions } from "@/features/campaigns/components/campaign-actions";
 
 declare global {
   interface Window {
@@ -33,7 +34,13 @@ class Boundary extends Component<{ children: ReactNode }, { error: Error | null 
 createRoot(document.getElementById("root")!).render(
   // Creating a campaign is a modal on the list now (`?create=campaign`).
   <Boundary>
-    <CampaignList />
+    {location.pathname === "/actions" ? (
+      <div className="p-8">
+        <CampaignActions campaign={campaigns[1]} isAdmin />
+      </div>
+    ) : (
+      <CampaignList />
+    )}
     <Toaster />
   </Boundary>,
 );

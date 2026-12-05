@@ -9,7 +9,8 @@ import {
   RiPencilLine,
   RiPlayCircleLine,
 } from "@remixicon/react";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Modal } from "@/components/modal";
@@ -21,7 +22,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { errorMessage } from "@/lib/errors";
+import { useNow } from "@/hooks/use-now";
+import { errorMessage, errorReason } from "@/lib/errors";
 import {
   campaignFormValues,
   parseCampaignForm,
@@ -38,17 +40,130 @@ const CONFIRMATIONS = {
     detail: "Creators can see its open opportunities once it's live.",
     destructive: false,
   },
-  end: {
-    question: "end",
-    detail: "This closes the campaign for good. Existing assignments keep their terms.",
-    destructive: true,
-  },
   cancel: {
     question: "delete",
     detail: "This removes the draft. It can't be undone.",
     destructive: true,
   },
 } as const;
+
+function closeDateLabel(timestamp: number) {
+  return new Intl.DateTimeFormat("en-US", {
+    dateStyle: "long",
+    timeStyle: "long",
+  }).format(timestamp);
+}
+
+const UNKNOWN_VERIFICATION_MESSAGE =
+  "We couldn't confirm when all posts were first verified. Contact support before ending this campaign.";
+
+function EndCampaignModal({
+  campaign,
+  onClose,
+}: {
+  campaign: Doc<"campaigns">;
+  onClose: () => void;
+}) {
+  const close = useMutation(api.campaigns.close);
+  const eligibility = useQuery(api.campaigns.closeEligibility, { campaignId: campaign._id });
+  const now = useNow(1_000);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // A mutation can observe a newer verification before the query subscription catches up.
+  const [rejectedCloseAt, setRejectedCloseAt] = useState<number | null>(null);
+  const [verificationUnknown, setVerificationUnknown] = useState(false);
+  const closeAvailableAt =
+    eligibility?.closeAvailableAt == null
+      ? rejectedCloseAt
+      : Math.max(eligibility.closeAvailableAt, rejectedCloseAt ?? 0);
+  const hasUnknownVerificationTime = verificationUnknown || eligibility?.hasUnknownVerificationTime;
+  const blocked =
+    eligibility === undefined ||
+    hasUnknownVerificationTime ||
+    (closeAvailableAt !== null && now < closeAvailableAt);
+
+  async function confirm() {
+    if (pending || blocked) return;
+    setPending(true);
+    setError(null);
+    try {
+      await close({ campaignId: campaign._id });
+      onClose();
+    } catch (caught) {
+      const reason = errorReason(caught);
+      if (reason === "campaign_verification_time_unknown") {
+        setVerificationUnknown(true);
+        setError(UNKNOWN_VERIFICATION_MESSAGE);
+      } else if (reason === "campaign_close_too_early") {
+        const data: unknown = caught instanceof ConvexError ? caught.data : null;
+        const deadline =
+          data && typeof data === "object" && "closeAvailableAt" in data
+            ? data.closeAvailableAt
+            : null;
+        if (typeof deadline === "number" && Number.isFinite(deadline)) {
+          setRejectedCloseAt(deadline);
+          setError(
+            `A post was verified more recently. You can end this campaign on ${closeDateLabel(deadline)}.`,
+          );
+        } else {
+          setError(
+            "A post was verified more recently. Reopen this dialog to check when the campaign can end.",
+          );
+          setVerificationUnknown(true);
+        }
+      } else {
+        setError(errorMessage(caught));
+      }
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onOpenChange={(open) => !open && !pending && onClose()}
+      title={`Are you sure you want to end the campaign for ${campaign.title}?`}
+      className="sm:max-w-md"
+      footer={
+        <>
+          <Button variant="secondary-ghost" onClick={onClose} disabled={pending}>
+            Cancel
+          </Button>
+          <Button variant="destructive-subtle" onClick={confirm} disabled={pending || blocked}>
+            {pending ? "Working…" : "Yes"}
+          </Button>
+        </>
+      }
+    >
+      <p className="text-body-sm text-gray-500">
+        This closes the campaign for good. Existing assignments keep their terms.
+      </p>
+      <div role="status" className="mt-3 text-body-sm text-gray-700">
+        {eligibility === undefined ? (
+          "Checking when this campaign can end…"
+        ) : hasUnknownVerificationTime ? (
+          error ? null : (
+            UNKNOWN_VERIFICATION_MESSAGE
+          )
+        ) : closeAvailableAt !== null ? (
+          <>
+            This campaign can end 32 days after its latest post was first verified. Earliest end:{" "}
+            <time dateTime={new Date(closeAvailableAt).toISOString()}>
+              {closeDateLabel(closeAvailableAt)}
+            </time>
+            .
+          </>
+        ) : null}
+      </div>
+      {error && (
+        <p role="alert" className="mt-3 text-body-sm text-red-600">
+          {error}
+        </p>
+      )}
+    </Modal>
+  );
+}
 
 function EditCampaignModal({
   campaign,
@@ -80,7 +195,7 @@ function EditCampaignModal({
     } catch (caught) {
       setError(
         errorMessage(caught, {
-          invalid_state: "That start date doesn't work with this campaign. Try another date.",
+          invalid_state: "This campaign can't be edited right now. Refresh and try again.",
           forbidden: "Only company admins can edit campaigns.",
         }),
       );
@@ -138,7 +253,6 @@ export function CampaignActions({
   isAdmin: boolean;
 }) {
   const publish = useMutation(api.campaigns.publish);
-  const close = useMutation(api.campaigns.close);
   const remove = useMutation(api.campaigns.remove);
   const router = useRouter();
   const [action, setAction] = useState<Action | null>(null);
@@ -146,16 +260,16 @@ export function CampaignActions({
   const [error, setError] = useState<string | null>(null);
 
   if (campaign.status === "closed") return null;
-  const confirming = action !== null && action !== "edit" ? CONFIRMATIONS[action] : null;
+  const confirming =
+    action !== null && action !== "edit" && action !== "end" ? CONFIRMATIONS[action] : null;
 
   async function confirm() {
-    if (action === null || action === "edit") return;
+    if (action === null || action === "edit" || action === "end") return;
     setPending(true);
     setError(null);
     const campaignId = campaign._id;
     try {
       if (action === "publish") await publish({ campaignId });
-      if (action === "end") await close({ campaignId });
       if (action === "cancel") {
         await remove({ campaignId });
         // The campaign's page has nothing left to show.
@@ -169,7 +283,7 @@ export function CampaignActions({
           invalid_state:
             action === "cancel"
               ? "Only drafts without opportunities can be deleted."
-              : "This campaign can't change right now. Check its dates and try again.",
+              : "This campaign can't change right now. Refresh and try again.",
         }),
       );
     } finally {
@@ -232,6 +346,7 @@ export function CampaignActions({
           onOpenChange={(open) => !open && setAction(null)}
         />
       )}
+      {action === "end" && <EndCampaignModal campaign={campaign} onClose={() => setAction(null)} />}
       {confirming && (
         <Modal
           open

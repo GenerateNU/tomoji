@@ -16,27 +16,42 @@ test.beforeAll(() => {
 test.afterAll(() => {
   if (directory) rmSync(directory, { recursive: true, force: true });
 });
-test.use({ timezoneId: "America/New_York", viewport: { width: 1512, height: 982 } });
+test.use({
+  timezoneId: "America/New_York",
+  viewport: { width: 1512, height: 982 },
+});
 
 /** Production components with local service responses; these are fixture-based previews. */
 async function openAnalytics(page: Page, scenario = "company") {
   await page.route("http://campaign-analytics.test/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path === "/app.js")
-      await route.fulfill({ contentType: "application/javascript", body: bundle });
+    if (path === "/mock-upload") await route.fulfill({ status: 204 });
+    else if (path === "/app.js")
+      await route.fulfill({
+        contentType: "application/javascript",
+        body: bundle,
+      });
     else if (path === "/app.css") await route.fulfill({ contentType: "text/css", body: css });
+    else if (path === "/fonts/host-grotesk/HostGrotesk-Variable.woff2")
+      await route.fulfill({
+        contentType: "font/woff2",
+        body: readFileSync("public/fonts/host-grotesk/HostGrotesk-Variable.woff2"),
+      });
     else
       await route.fulfill({
         contentType: "text/html",
-        body: '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>',
+        body: '<!doctype html><html lang="en" class="antialiased"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body><div id="root"></div><script type="module" src="/app.js"></script></body></html>',
       });
   });
   await page.goto(`http://campaign-analytics.test/?scenario=${scenario}`);
 }
 
-test("labels sample data and opens all three analytics tabs", async ({ page }) => {
+test("loads real analytics queries without sample controls and opens all three tabs", async ({
+  page,
+}) => {
   await openAnalytics(page);
-  await expect(page.getByText("Sample data", { exact: true })).toBeVisible();
+  await expect(page.getByText("Sample data", { exact: true })).toBeHidden();
+  await expect(page.getByRole("combobox", { name: "Preview data", exact: true })).toHaveCount(0);
   for (const name of ["Spend", "Performance", "Posts"]) {
     const tab = page.getByRole("tab", {
       name: name === "Posts" ? /^Posts/ : name,
@@ -64,18 +79,168 @@ test("matches the sandbox actual-only spend and assignment table", async ({ page
   await expect(page.getByRole("columnheader", { name: "Creator", exact: true })).toBeVisible();
 });
 
-test("uses six weeks of actual daily performance without projections", async ({ page }) => {
+test("shows cumulative performance and the current total without summing daily totals", async ({
+  page,
+}) => {
   await openAnalytics(page);
   await page.getByRole("tab", { name: "Performance", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "659.2K views", exact: true })).toBeVisible();
+  await expect(page.getByText("Total recorded views", { exact: true })).toBeVisible();
   const chart = page.getByRole("figure", { name: /Views over time/ });
   await expect(chart.getByText("Projected", { exact: true })).toHaveCount(0);
-  await expect(chart.getByRole("table").locator("tbody").getByRole("row")).toHaveCount(42);
+  const rows = chart.getByRole("table").locator("tbody").getByRole("row");
+  await expect(rows).toHaveCount(42);
+  await expect(rows.last()).toContainText("659.2K");
+  await expect(rows.nth(35)).toContainText("659.2K");
+  await page
+    .getByLabel("Performance metric", { exact: true })
+    .getByRole("button", { name: "Likes", exact: true })
+    .click();
+  await expect(page.getByRole("heading", { name: "20.4K likes", exact: true })).toBeVisible();
+  await expect(page.getByText("Total recorded likes", { exact: true })).toBeVisible();
   // The accessible table must not extend the page beyond the visible workspace.
   const pageBounds = await page.evaluate(() => ({
     height: document.documentElement.scrollHeight,
     contentBottom: document.querySelector("main")!.getBoundingClientRect().bottom + window.scrollY,
   }));
   expect(pageBounds.height).toBeLessThanOrEqual(Math.ceil(pageBounds.contentBottom));
+});
+
+function analyticsHeader(page: Page) {
+  return page.locator("header").filter({
+    has: page.getByRole("heading", { name: "Analytics", exact: true }),
+  });
+}
+
+test("shows passive freshness without a refresh button or requests", async ({ page }) => {
+  await openAnalytics(page);
+  const header = analyticsHeader(page);
+  await expect(header).toContainText("Updated 2 hours ago from");
+  await expect(header.getByRole("button")).toHaveCount(0);
+  // The only remaining header icon identifies X; the refresh affordance is gone.
+  await expect(header.locator("svg")).toHaveCount(1);
+  expect(await page.evaluate(() => window.campaignAnalyticsFixture.operations)).toEqual([]);
+  expect(
+    await page.evaluate(() => window.campaignAnalyticsFixture.queries.map((query) => query.name)),
+  ).not.toContain("campaignAnalytics:refreshStatus");
+  await header.getByText(/Updated 2 hours ago/).click();
+  expect(await page.evaluate(() => window.campaignAnalyticsFixture.operations)).toEqual([]);
+});
+
+test("ages passive freshness through rounded buckets and receives scheduled observations", async ({
+  page,
+}, testInfo) => {
+  await page.clock.install({ time: new Date("2026-12-05T17:00:00Z") });
+  await openAnalytics(page, "ongoing");
+  const header = analyticsHeader(page);
+  const observedAt = Date.parse("2026-12-05T17:01:00Z");
+  await page.clock.pauseAt(observedAt);
+  await page.evaluate((at) => window.campaignAnalyticsFixture.recordObservation(at), observedAt);
+  await expect(header).toContainText("Updated just now from");
+
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  for (const [age, label] of [
+    [9 * minute, "just now"],
+    [10 * minute, "10 mins ago"],
+    [19 * minute, "10 mins ago"],
+    [20 * minute, "20 mins ago"],
+    [30 * minute, "30 mins ago"],
+    [40 * minute, "40 mins ago"],
+    [50 * minute, "50 mins ago"],
+    [59 * minute, "50 mins ago"],
+    [hour, "1 hour ago"],
+    [2 * hour, "2 hours ago"],
+    [23 * hour, "23 hours ago"],
+    [day, "1 day ago"],
+    [6 * day, "6 days ago"],
+    [7 * day, "1 week ago"],
+    [29 * day, "4 weeks ago"],
+    [30 * day, "1 month ago"],
+    [364 * day, "12 months ago"],
+    [365 * day, "1 year ago"],
+    [730 * day, "2 years ago"],
+  ] as const) {
+    await page.clock.pauseAt(observedAt + age);
+    await expect(header).toContainText(`Updated ${label} from`);
+    if (age === 20 * minute) {
+      await page.screenshot({
+        path: testInfo.outputPath("passive-freshness-desktop.png"),
+        fullPage: true,
+      });
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.screenshot({
+        path: testInfo.outputPath("passive-freshness-mobile.png"),
+        fullPage: true,
+      });
+      await page.setViewportSize({ width: 1512, height: 982 });
+    }
+  }
+  expect(await page.evaluate(() => window.campaignAnalyticsFixture.operations)).toEqual([]);
+  await page.evaluate(() => window.campaignAnalyticsFixture.recordObservation(Date.now()));
+  await expect(header).toContainText("Updated just now from");
+  expect(await page.evaluate(() => window.campaignAnalyticsFixture.operations)).toEqual([]);
+});
+
+test("switches to the last observation date on campaign close and keeps it fixed", async ({
+  page,
+}, testInfo) => {
+  await page.clock.install({ time: new Date("2026-12-05T17:00:00Z") });
+  await openAnalytics(page, "ongoing");
+  const header = analyticsHeader(page);
+  // Just after midnight UTC verifies that the date is independent of the viewer's timezone.
+  await page.evaluate(() =>
+    window.campaignAnalyticsFixture.recordObservation(Date.parse("2026-01-12T00:30:00Z")),
+  );
+  await expect(header).toContainText("Updated 10 months ago from");
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("tracking-closed"));
+  await expect(header).toContainText("Updated last at January 12th 2026 from");
+  await expect(header.getByRole("button")).toHaveCount(0);
+  await page.screenshot({
+    path: testInfo.outputPath("closed-freshness-desktop.png"),
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({
+    path: testInfo.outputPath("closed-freshness-mobile.png"),
+    fullPage: true,
+  });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.clock.pauseAt(Date.parse("2028-12-05T17:00:00Z"));
+  await expect(header).toContainText("Updated last at January 12th 2026 from");
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("tracking-closed-no-date"));
+  await expect(header).toContainText("Updated last at January 12th 2026 from");
+  expect(await page.evaluate(() => window.campaignAnalyticsFixture.operations)).toEqual([]);
+});
+
+test("keeps aging until a reactive campaign closure arrives, then fixes the last observation date", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-05T17:00:00Z") });
+  await openAnalytics(page, "ongoing");
+  const header = analyticsHeader(page);
+  await expect(header).toContainText("Updated 2 hours ago from");
+  await page.clock.pauseAt(Date.parse("2026-12-05T17:10:01Z"));
+  await expect(header).toContainText("Updated 2 hours ago from");
+  await page.clock.pauseAt(Date.parse("2026-12-06T17:00:00Z"));
+  await expect(header).toContainText("Updated 1 day ago from");
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("tracking-closed"));
+  await expect(header).toContainText("Updated last at December 5th 2026 from");
+  await page.clock.pauseAt(Date.parse("2026-12-07T17:00:00Z"));
+  await expect(header).toContainText("Updated last at December 5th 2026 from");
+  expect(await page.evaluate(() => window.campaignAnalyticsFixture.operations)).toEqual([]);
+});
+
+test("does not invent a final date for a closed campaign without observations", async ({
+  page,
+}) => {
+  await openAnalytics(page, "closed-empty");
+  const header = analyticsHeader(page);
+  await expect(header).toContainText("No metrics collected yet");
+  await expect(header.getByRole("button")).toHaveCount(0);
+  await expect(header.locator("svg")).toHaveCount(0);
+  expect(await page.evaluate(() => window.campaignAnalyticsFixture.operations)).toEqual([]);
 });
 
 test("changes the performance metric and reporting range", async ({ page }) => {
@@ -92,7 +257,9 @@ test("changes the performance metric and reporting range", async ({ page }) => {
   for (const range of ["Past 4 weeks", "Past 12 weeks", "Past 6 weeks"]) {
     await selectOption(page, "Range", range);
     await expect(page.getByRole("combobox", { name: "Range", exact: true })).toContainText(range);
-    const chart = page.getByRole("table", { name: new RegExp(`Spend per week, ${range}`, "i") });
+    const chart = page.getByRole("table", {
+      name: new RegExp(`Spend per week, ${range}`, "i"),
+    });
     await expect(chart.locator("tbody").getByRole("row")).toHaveCount(Number(range.split(" ")[1]));
   }
 });
@@ -102,7 +269,10 @@ test("filters posts by creator and title and recovers from no results", async ({
   await page.getByRole("tab", { name: /^Posts/ }).click();
   const table = page.getByRole("table", { name: /Campaign posts/ });
   const rows = table.locator("tbody").getByRole("row");
-  const search = page.getByRole("searchbox", { name: "Search creators or posts", exact: true });
+  const search = page.getByRole("searchbox", {
+    name: "Search creators or posts",
+    exact: true,
+  });
   await expect(rows).toHaveCount(3);
   await expect(rows.first()).toHaveAccessibleName("Debugging with Opus by Priya Raman");
 
@@ -166,32 +336,49 @@ test("sorts numeric post metrics and spend through the table headers", async ({ 
 test("opens post performance and spend details and restores keyboard focus", async ({ page }) => {
   await openAnalytics(page);
   await page.getByRole("tab", { name: /^Posts/ }).click();
-  const trigger = page.getByRole("button", { name: "Debugging with Opus", exact: true });
+  const trigger = page.getByRole("button", {
+    name: "Debugging with Opus",
+    exact: true,
+  });
   await trigger.focus();
   await page.keyboard.press("Enter");
-  const dialog = page.getByRole("dialog", { name: "Debugging with Opus", exact: true });
+  const dialog = page.getByRole("dialog", {
+    name: "Debugging with Opus",
+    exact: true,
+  });
   await expect(dialog.getByRole("heading", { name: "Performance", exact: true })).toBeVisible();
   await expect(dialog.getByRole("heading", { name: "Spend", exact: true })).toBeVisible();
   await expect(
     dialog.getByRole("figure", { name: "Post views over time", exact: true }),
   ).toBeVisible();
-  await dialog.getByRole("button", { name: "Likes", exact: true }).click();
+  await dialog.getByRole("tab", { name: "Likes", exact: true }).click();
   await expect(
     dialog.getByRole("figure", { name: "Post likes over time", exact: true }),
   ).toBeVisible();
   await expect(
-    dialog.getByRole("button", { name: "View assignment details", exact: true }),
-  ).toBeDisabled();
-  await expect(dialog.getByRole("button", { name: "View post on X", exact: true })).toBeDisabled();
+    dialog.getByRole("button", {
+      name: "View assignment details",
+      exact: true,
+    }),
+  ).toBeEnabled();
+  await expect(dialog.getByRole("button", { name: "View post on X", exact: true })).toHaveAttribute(
+    "href",
+    /https:\/\/x.com/,
+  );
   await dialog.getByRole("button", { name: "Post actions", exact: true }).click();
-  await expect(page.getByRole("menuitem", { name: "Open dispute", exact: true })).toBeDisabled();
+  await expect(page.getByRole("menuitem", { name: "Open dispute", exact: true })).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
 
-  await page.getByRole("row", { name: "Debugging with Opus by Priya Raman", exact: true }).click();
+  await page
+    .getByRole("row", {
+      name: "Debugging with Opus by Priya Raman",
+      exact: true,
+    })
+    .click();
   await expect(dialog).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({
@@ -222,9 +409,9 @@ test("withholds campaign reads until a company account is ready", async ({ page 
   expect(await page.evaluate(() => window.campaignAnalyticsFixture.queries)).toEqual([]);
   await page.evaluate(() => window.campaignAnalyticsFixture.ready());
   await expect(page.getByRole("tab", { name: "Spend", exact: true })).toBeVisible();
-  expect(await page.evaluate(() => window.campaignAnalyticsFixture.queries)).toEqual([
-    { name: "campaigns:get", args: { campaignId: "campaign1" } },
-  ]);
+  expect(
+    await page.evaluate(() => window.campaignAnalyticsFixture.queries.map((query) => query.name)),
+  ).toEqual(["campaigns:get", "campaignAnalytics:overview", "campaignAnalytics:spendHistory"]);
 
   await page.goto("http://campaign-analytics.test/?scenario=creator");
   await expect(page.getByRole("alert")).toContainText("company account");
@@ -277,12 +464,12 @@ test("shows the sandbox empty states without post filters or a post table", asyn
   await expect(page.getByText("No matching posts", { exact: true })).toBeHidden();
 });
 
-test("switches the sample preview between populated and empty data", async ({ page }) => {
+test("updates the view when the reactive backend changes", async ({ page }) => {
   await openAnalytics(page);
-  await selectOption(page, "Preview data", "Empty");
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("empty"));
   await expect(page.getByText("No spend yet", { exact: true })).toBeVisible();
-  await expect(page.getByText("Sample data", { exact: true })).toBeVisible();
-  await selectOption(page, "Preview data", "Populated");
+  await expect(page.getByText("Sample data", { exact: true })).toBeHidden();
+  await page.evaluate(() => window.campaignAnalyticsFixture.ready());
   await expect(page.getByRole("figure", { name: /Spend per week/ })).toBeVisible();
   await expect(page.getByText("No spend yet", { exact: true })).toBeHidden();
 });
@@ -294,7 +481,7 @@ test("keeps the selected performance metric when switching to empty data", async
     .getByLabel("Performance metric", { exact: true })
     .getByRole("button", { name: "Likes", exact: true })
     .click();
-  await selectOption(page, "Preview data", "Empty");
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("empty"));
   await expect(page.getByRole("heading", { name: "0 likes", exact: true })).toBeVisible();
   await expect(page.getByText("No likes yet", { exact: true })).toBeVisible();
   await expect(
@@ -329,7 +516,9 @@ test("keeps twelve weeks of spend readable at 320 pixels", async ({ page }) => {
   await selectOption(page, "Range", "Past 12 weeks");
   await page.setViewportSize({ width: 320, height: 844 });
   await page.evaluate(() => document.fonts.ready);
-  const chart = page.getByRole("figure", { name: /Spend per week, past 12 weeks/i });
+  const chart = page.getByRole("figure", {
+    name: /Spend per week, past 12 weeks/i,
+  });
   await expect(chart.getByRole("table").locator("tbody").getByRole("row")).toHaveCount(12);
   await page.screenshot({
     animations: "disabled",
@@ -365,9 +554,12 @@ for (const name of ["Spend", "Performance", "Posts"]) {
   }) => {
     await openAnalytics(page);
     await page
-      .getByRole("tab", { name: name === "Posts" ? /^Posts/ : name, exact: name !== "Posts" })
+      .getByRole("tab", {
+        name: name === "Posts" ? /^Posts/ : name,
+        exact: name !== "Posts",
+      })
       .click();
-    await expect(page.getByText("Sample data", { exact: true })).toBeVisible();
+    await expect(page.getByText("Sample data", { exact: true })).toBeHidden();
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({
       animations: "disabled",
@@ -388,9 +580,12 @@ for (const name of ["Spend", "Performance", "Posts"]) {
       320,
     );
     await page.setViewportSize({ width: 390, height: 844 });
-    await selectOption(page, "Preview data", "Empty");
+    await page.evaluate(() => window.campaignAnalyticsFixture.setMode("empty"));
     await page
-      .getByRole("tab", { name: name === "Posts" ? /^Posts/ : name, exact: name !== "Posts" })
+      .getByRole("tab", {
+        name: name === "Posts" ? /^Posts/ : name,
+        exact: name !== "Posts",
+      })
       .click();
     await page.screenshot({
       animations: "disabled",
@@ -412,3 +607,241 @@ for (const name of ["Spend", "Performance", "Posts"]) {
     });
   });
 }
+
+test("keeps transferred spend independent of paginated current posts and uses the campaign budget", async ({
+  page,
+}) => {
+  await openAnalytics(page, "pagination");
+  const spend = page.getByRole("group", { name: "Spent", exact: true });
+  const initialSpend = await spend.textContent();
+  await expect(
+    page.getByRole("progressbar", {
+      name: "Campaign budget used",
+      exact: true,
+    }),
+  ).toHaveAttribute("aria-valuetext", "6.7% of budget used");
+  await expect(
+    page.getByRole("progressbar", {
+      name: "Opus walkthrough budget used",
+      exact: true,
+    }),
+  ).toHaveAttribute("aria-valuetext", "1.7% of budget used");
+  await page.getByRole("tab", { name: /Posts.*23/ }).click();
+  const rows = page.getByRole("table", { name: /Campaign posts/ }).locator("tbody tr");
+  await expect(rows).toHaveCount(20);
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(rows).toHaveCount(3);
+  await page.getByRole("searchbox").fill("Assignment 01");
+  await expect(rows).toHaveCount(1);
+  await expect(page.getByRole("navigation", { name: "Campaign posts pages" })).toBeHidden();
+  const requests = await page.evaluate(() =>
+    window.campaignAnalyticsFixture.queries.filter(
+      (query) => query.name === "campaignAnalytics:listPosts",
+    ),
+  );
+  expect(requests).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        args: expect.objectContaining({
+          paginationOpts: { cursor: "20", numItems: 20 },
+        }),
+      }),
+      expect.objectContaining({
+        args: expect.objectContaining({
+          search: "Assignment 01",
+          paginationOpts: { cursor: null, numItems: 20 },
+        }),
+      }),
+    ]),
+  );
+  await page.getByRole("searchbox").fill("");
+  await expect(rows).toHaveCount(20);
+  await expect(page.getByRole("button", { name: "Previous", exact: true })).toBeDisabled();
+  await page.getByRole("tab", { name: "Spend", exact: true }).click();
+  await expect(spend).toHaveText(initialSpend!);
+});
+
+test("shows missing observations as unavailable and gaps rather than fabricated zeroes", async ({
+  page,
+}) => {
+  await openAnalytics(page, "missing");
+  await expect(page.getByText("Update time unavailable", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "Performance", exact: true }).click();
+  await expect(page.getByRole("group", { name: "Views", exact: true })).toContainText("—");
+  await expect(page.getByText("Views history unavailable", { exact: true })).toBeVisible();
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("gaps"));
+  const chart = page.getByRole("figure", {
+    name: "Views over time",
+    exact: true,
+  });
+  await expect(chart).toBeVisible();
+  await expect(chart.getByRole("table")).toContainText("Not available");
+  await expect(
+    page.getByText("Gaps indicate unavailable historical totals.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("partial"));
+  await expect(
+    page.getByText("Some records could not be included. These figures are partial.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+});
+
+test("loads a reactive detail lazily and opens authorized company assignment and dispute flows", async ({
+  page,
+}) => {
+  await openAnalytics(page);
+  expect(
+    await page.evaluate(() =>
+      window.campaignAnalyticsFixture.queries.some(
+        (query) => query.name === "campaignAnalytics:getPost",
+      ),
+    ),
+  ).toBe(false);
+  await page.getByRole("tab", { name: /^Posts/ }).click();
+  await page.getByRole("button", { name: "Debugging with Opus", exact: true }).click();
+  const dialog = page.getByRole("dialog", {
+    name: "Debugging with Opus",
+    exact: true,
+  });
+  const before = await dialog
+    .getByText("Total Views", { exact: true })
+    .evaluate((element) => element.parentElement!.textContent);
+  await page.evaluate(() => window.campaignAnalyticsFixture.incrementViews());
+  await expect
+    .poll(() =>
+      dialog
+        .getByText("Total Views", { exact: true })
+        .evaluate((element) => element.parentElement!.textContent),
+    )
+    .not.toBe(before);
+  await expect(dialog.getByText("Tracking until campaign ends", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "View assignment details", exact: true }).click();
+  const assignment = page.getByRole("dialog", {
+    name: "Assignment details",
+    exact: true,
+  });
+  await expect(
+    assignment.getByText("Show how Opus helps build a real project.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(assignment).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Post actions", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Open dispute", exact: true }).click();
+  const dispute = page.getByRole("dialog", {
+    name: "Create a Dispute",
+    exact: true,
+  });
+  await expect(dispute.getByRole("textbox", { name: "Assignment", exact: true })).toHaveValue(
+    "This post’s assignment",
+  );
+  expect(
+    await page.evaluate(() =>
+      window.campaignAnalyticsFixture.queries.some((query) =>
+        /searchMine|assignments:listMine/.test(query.name),
+      ),
+    ),
+  ).toBe(false);
+  expect(await page.evaluate(() => window.campaignAnalyticsFixture.operations)).toEqual([]);
+  await dispute.getByRole("textbox", { name: "Title", exact: true }).fill("Metrics need review");
+  await dispute
+    .getByRole("textbox", { name: "Describe your dispute", exact: true })
+    .fill("The reported views differ from the attached screenshot.");
+  await dispute.locator('input[type="file"]').setInputFiles({
+    name: "evidence.png",
+    mimeType: "image/png",
+    buffer: Buffer.from("fixture evidence"),
+  });
+  await dispute.getByRole("button", { name: "Submit Dispute", exact: true }).click();
+  await expect(dispute).toBeHidden();
+  expect(await page.evaluate(() => window.campaignAnalyticsFixture.operations)).toEqual(
+    expect.arrayContaining([
+      {
+        name: "disputes:create",
+        args: expect.objectContaining({
+          assignmentId: "assignment-sample-priya-debugging",
+          postId: "sample-priya-debugging",
+          evidenceMediaIds: ["evidence1"],
+        }),
+      },
+    ]),
+  );
+});
+
+test("tracks posts through a paused campaign and stops when the campaign closes", async ({
+  page,
+}) => {
+  await openAnalytics(page, "ongoing");
+  await page.getByRole("tab", { name: /^Posts/ }).click();
+  await page.getByRole("button", { name: "Debugging with Opus", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Debugging with Opus", exact: true });
+  await expect(dialog.getByText("Tracking until campaign ends", { exact: true })).toBeVisible();
+  // Fixture-based previews show the actual production dialog's tracking copy.
+  async function captureTracking(state: string, label: string) {
+    for (const viewport of [
+      { width: 1512, height: 982, name: "desktop" },
+      { width: 390, height: 844, name: "mobile" },
+    ]) {
+      await page.setViewportSize(viewport);
+      await dialog.getByText(label, { exact: true }).scrollIntoViewIfNeeded();
+      await page.screenshot({
+        animations: "disabled",
+        path: test.info().outputPath(`analytics-tracking-${state}-${viewport.name}.png`),
+        fullPage: true,
+      });
+    }
+  }
+  await captureTracking("ongoing", "Tracking until campaign ends");
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("tracking-paused"));
+  await expect(dialog.getByText("Tracking until campaign ends", { exact: true })).toBeVisible();
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("tracking-closed"));
+  await expect(dialog.getByText("Tracking ended", { exact: true })).toBeVisible();
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("tracking-closed-no-date"));
+  await expect(dialog.getByText("Tracking ended", { exact: true })).toBeVisible();
+  await captureTracking("closed", "Tracking ended");
+  // Removal can still stop this post even while the campaign itself remains open.
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("tracking-post-removed"));
+  await expect(dialog.getByText("Tracking ended", { exact: true })).toBeVisible();
+});
+
+test("shows analytics and post loading states and recovers from a failed detail read", async ({
+  page,
+}) => {
+  await openAnalytics(page, "analytics-loading");
+  await expect(page.getByRole("status", { name: "Loading analytics", exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Spent", exact: true })).toHaveCount(0);
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("detail-loading"));
+  await page.getByRole("tab", { name: /^Posts/ }).click();
+  await page.getByRole("button", { name: "Debugging with Opus", exact: true }).click();
+  await expect(
+    page.getByRole("status", { name: "Loading post details", exact: true }),
+  ).toBeVisible();
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("detail-error"));
+  const failed = page.getByRole("dialog", { name: "Post details unavailable", exact: true });
+  await expect(failed).toBeVisible();
+  await page.evaluate(() => window.campaignAnalyticsFixture.ready());
+  await failed.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Debugging with Opus", exact: true }),
+  ).toBeVisible();
+});
+
+test("loads private submitted media only on explicit playback intent", async ({ page }) => {
+  await openAnalytics(page, "media");
+  await page.getByRole("tab", { name: /^Posts/ }).click();
+  await page.getByRole("button", { name: "Debugging with Opus", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Debugging with Opus", exact: true });
+  await expect(
+    dialog.getByRole("button", { name: "View submitted video", exact: true }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => window.campaignAnalyticsFixture.operations)).toEqual([]);
+  await dialog.getByRole("button", { name: "View submitted video", exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.campaignAnalyticsFixture.operations))
+    .toEqual([{ name: "media:getVideoUrl", args: { mediaId: "video1" } }]);
+});

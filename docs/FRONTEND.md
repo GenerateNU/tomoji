@@ -119,6 +119,20 @@ Browser tests use isolated Convex and authentication fixtures. Their screenshots
 verify layout and interaction states, not live Stripe, WorkOS email, X authorization,
 or S3 behavior.
 
+### Campaign lifecycle
+
+Campaign creation and editing collect title, description, and budget; no scheduled
+start/end fields appear in forms, review steps, or tables. Card subtitles use
+recorded creation/closure timestamps. Opportunity deadlines are independent of
+campaign dates.
+
+The campaign workspace's **End campaign** confirmation reads `campaigns.closeEligibility`.
+It disables confirmation while eligibility is loading, when verification history is
+unknown, or until 32 elapsed days after the latest first verification. The dialog
+shows the earliest date/time with the local timezone, updates while open, and handles
+a newer verification racing with confirmation using the server's returned deadline.
+The backend enforces the same rule independently of the UI.
+
 ### Campaign analytics
 
 `/campaigns/[campaignId]/analytics` opens the campaign's Spend, Performance, and
@@ -129,35 +143,66 @@ or analytics. Campaign detail routes use a compact global navigation rail withou
 changing the saved sidebar preference. The global company Analytics item remains
 disabled; this page covers one campaign.
 
-This first hi-fi implementation uses **sample data**, labeled on the page. The
-campaign name and access check are live; analytics amounts, budget, creators,
-opportunities, posts, and history are synthetic and never saved to Convex. The
-Preview data selector switches populated and empty states. There are no provider
-calls or analytics mutations, and refresh is not connected to X.
+The campaign content surface carries the page shadow beside the secondary navigation.
+Analytics uses the sandbox's bundled Host Grotesk font (including portaled dialogs),
+with its SIL Open Font License in `public/fonts/host-grotesk/`. Other routes retain
+the app's Google Fonts build.
 
-`features/campaigns/analytics/types.ts` defines the presentation contract and
-`sample-data.ts` supplies a coherent dataset whose post, opportunity, daily metric,
-and weekly spending totals reconcile. Amounts are minor units. Campaign performance
-shows daily activity; individual post history shows cumulative metrics. Spend range
-selection covers the past 4, 6, or 12 weeks; summary cards cover the whole sample
-campaign. Opportunities with no posts remain in breakdown tables. Projections are
-intentionally absent from the current design.
+Analytics now reads `campaignAnalytics.overview`, `spendHistory`,
+`performanceHistory`, `listPosts`, and `getPost`. Summary cards and opportunity
+breakdowns come from the campaign overview, independently of the current posts
+page. The UI retains the sandbox's three cards, performance chart, post
+columns, and detail dialog; no sample selector or simulated refresh runs in the
+application. Sample data is kept only for isolated tests.
 
-Posts support combined search and creator filtering, sortable Assignment/Creator/
-Opportunity/Date posted/Views/Spent columns, and a row-opened detail dialog. Details
-include a media placeholder, creator/caption, metric chart, tracking period, and
-spend/payment-cap breakdown. Sample posts have no real external links or media;
-assignment, X, link-copy, and dispute actions stay disabled. Copy post ID copies the
-explicitly synthetic ID. The shared workspace retains the campaign edit/end actions
-and the post-creation introduction from the campaign flow. Empty-post campaigns
-omit search and table controls; no-match
-search results preserve filters and offer a clear action.
+Spent is the gross amount of successful transfers, including payments for replaced
+posts. Each opportunity's **Budget used** bar divides its successful payments by
+the shared campaign budget. Performance uses current verified active posts, retaining
+their last stored counters after regular collection ends. Missing counters and
+unavailable payment-component splits display as unavailable, not zero. Partial
+results are labeled rather than silently treated as complete campaign totals.
 
-Desktop/mobile browser tests render the same components against isolated fixtures;
-they do not verify live X metrics or financial data. Campaign aggregation queries,
-historical engagement collection, and real post actions remain separate work. Do
-not calculate real totals by adding up a single paginated result or substitute
-these samples for API data.
+Amounts are currency minor units. Spend range selection covers the past 4, 6, or
+12 UTC weeks; summary cards cover the campaign's full retained payment history.
+Performance shows cumulative totals by day, carrying each known counter forward
+until another observation replaces it. Finished collection windows remain flat.
+The chart heading shows the current recorded total, not a sum of its daily points.
+A post chart shows cumulative readings at their actual observation times. Unknown
+history stays unavailable; regressing view readings leave a gap until the prior
+observed level is recovered, without changing the saved provider or earnings evidence.
+Metric freshness is based on persisted observations, not when a user opens the page.
+The label ages automatically: **Updated just now** for the first 10 minutes,
+then completed 10-minute steps until an hour, whole hours until 24 hours,
+days until 7 days, weeks until 30 days, months until 365 days, and years after that.
+Months use 30 days and years use 365 days, matching the app's relative-time convention.
+The timestamp is plain text with no refresh button or reload icon. Viewing Analytics
+does not call X. Convex subscriptions update the saved totals, timestamp, and charts
+after scheduled collection. Once the campaign closes, the
+label becomes a fixed UTC date, for example **Updated last at January 12th 2026**.
+This is the last recorded Analytics observation, not the campaign's closing date.
+The overview supplies the persisted `trackingStopped` and `trackingEndsAt` values;
+the subscription switches the display when the campaign closes. Missing
+observations retain their unavailable/empty state instead of inventing a date.
+Scheduled Analytics collection stops when the campaign closes; pausing a
+campaign does not stop collection. Projections remain absent from the current
+sandbox design.
+
+Post details show **Tracking until campaign ends** for an ongoing campaign, or
+**Tracking ended** after collection stops. This does not change the separate 30-day earnings calculation window.
+
+Posts have server-backed search, creator filtering, sorting, and pagination. Opening
+a row fetches its current detail separately. Saved submission media uses the existing
+private media reader. View post on X and copy actions use the real post URL/ID.
+Assignment details use the company-authorized assignment/brief reads; company admins
+can open the existing evidence/dispute flow with the assignment and post already
+selected. Other members can read details but cannot open a dispute. Every operation
+still enforces its own server permissions.
+
+Empty, loading, error/retry, missing-history, partial, and no-match states have
+separate UI treatments. Desktop/mobile browser tests use isolated live-shaped
+Convex fixtures, including permissions and pagination. These screenshots verify UI
+behavior, not live X or Stripe delivery. Backend tests cover actual aggregation,
+ownership, historical-payment retention, and metric ingestion.
 
 ### Company settings
 

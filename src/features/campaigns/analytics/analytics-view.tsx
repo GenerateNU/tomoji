@@ -1,87 +1,59 @@
 "use client";
 
-import { RiRestartLine, RiTwitterXLine } from "@remixicon/react";
+import type { Id } from "@convex/_generated/dataModel";
 import { Tabs, TabsContent, TabsList, TabsTrigger, TabsCount } from "@/components/ui/tabs";
-import { Badge } from "@/components/ui/badge";
-import { SelectField } from "@/components/select-field";
-import { iconProps } from "@/lib/icons";
+import { useNow } from "@/hooks/use-now";
 import { SpendTab } from "./spend-tab";
 import { PerformanceTab } from "./performance-tab";
 import { PostsTab } from "./posts-tab";
-import type { CampaignAnalyticsData } from "./types";
+import { AnalyticsPartial } from "./analytics-shared";
+import { AnalyticsFreshness } from "./analytics-freshness";
+import type { AnalyticsOverview } from "./api-types";
 
-type AnalyticsViewProps = {
-  data: CampaignAnalyticsData;
-  sample?: boolean;
-  preview?: "populated" | "empty";
-  onPreviewChange?: (value: "populated" | "empty") => void;
-};
-
-/** Pure presentation boundary: replace the sample source when campaign queries ship. */
 export function AnalyticsView({
-  data,
-  sample = true,
-  preview = "populated",
-  onPreviewChange,
-}: AnalyticsViewProps) {
+  campaignId,
+  overview,
+}: {
+  campaignId: Id<"campaigns">;
+  overview: AnalyticsOverview;
+}) {
+  const now = useNow();
   return (
     <section
       className="min-w-0 flex-1 bg-gray-0 px-4 py-8 sm:px-8 lg:p-16"
       aria-labelledby="analytics-heading"
     >
-      <header className="mb-7 flex flex-wrap items-start justify-between gap-4">
-        <div className="flex flex-col gap-2.5">
-          <h1 id="analytics-heading" className="text-heading-lg text-gray-950">
+      <header className="mb-8 flex flex-wrap items-start justify-between gap-4">
+        <div className="flex flex-col gap-2">
+          <h1 id="analytics-heading" className="text-heading-lg leading-[normal] text-gray-950">
             Analytics
           </h1>
-          <p className="flex flex-wrap items-center gap-1.5 text-body text-gray-600">
-            <RiRestartLine {...iconProps} />
-            {sample ? "Sample snapshot" : "Updated"}{" "}
-            {new Intl.DateTimeFormat("en-US", {
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-              timeZone: "UTC",
-            }).format(data.updatedAt)}
-            <RiTwitterXLine {...iconProps} size={14} />
-          </p>
+          <AnalyticsFreshness
+            updatedAt={overview.updatedAt}
+            postCount={overview.postCount}
+            trackingStopped={overview.trackingStopped}
+            trackingEndsAt={overview.trackingEndsAt}
+            now={now}
+          />
         </div>
-        {sample && (
-          <div className="flex items-center gap-3" aria-label="Sample data preview">
-            <Badge tone="primary">Sample data</Badge>
-            {onPreviewChange && (
-              <SelectField
-                label={<span className="sr-only">Preview data</span>}
-                className="w-36 gap-0"
-                value={preview}
-                options={[
-                  { value: "populated", label: "Populated" },
-                  { value: "empty", label: "Empty" },
-                ]}
-                onValueChange={(value) => {
-                  if (value === "populated" || value === "empty") onPreviewChange(value);
-                }}
-              />
-            )}
-          </div>
-        )}
       </header>
+      {overview.isPartial && <AnalyticsPartial />}
       <Tabs defaultValue="spend" className="gap-8">
         <TabsList aria-label="Campaign analytics">
           <TabsTrigger value="spend">Spend</TabsTrigger>
           <TabsTrigger value="performance">Performance</TabsTrigger>
           <TabsTrigger value="posts">
-            Posts <TabsCount>{data.posts.length}</TabsCount>
+            Posts <TabsCount>{overview.postCount}</TabsCount>
           </TabsTrigger>
         </TabsList>
         <TabsContent value="spend">
-          <SpendTab data={data} />
+          <SpendTab campaignId={campaignId} overview={overview} now={now} />
         </TabsContent>
         <TabsContent value="performance">
-          <PerformanceTab data={data} />
+          <PerformanceTab campaignId={campaignId} overview={overview} now={now} />
         </TabsContent>
         <TabsContent value="posts">
-          <PostsTab data={data} />
+          <PostsTab campaignId={campaignId} overview={overview} now={now} />
         </TabsContent>
       </Tabs>
     </section>

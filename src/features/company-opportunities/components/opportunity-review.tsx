@@ -109,7 +109,6 @@ export function OpportunityReview({
   onErrors,
   input,
   catalog,
-  campaignEndsAt,
   editing,
   onEditingChange,
 }: {
@@ -119,13 +118,12 @@ export function OpportunityReview({
   onErrors: (errors: OpportunityFormErrors) => void;
   input: OpportunityInput;
   catalog: CatalogOptions;
-  campaignEndsAt?: number;
   /** Ids of the sections open for editing. */
   editing: string[];
   onEditingChange: (editing: string[]) => void;
 }) {
   const [now] = useState(() => Date.now());
-  const props: FieldsProps = { values, errors, onChange, campaignEndsAt };
+  const props: FieldsProps = { values, errors, onChange };
   const sections: Section[] = [
     {
       id: "description",
@@ -240,9 +238,7 @@ export function OpportunityReview({
     const steps = new Set(section.fields.map(stepOfField));
     const found: OpportunityFormErrors = {};
     for (const step of steps) {
-      for (const [key, message] of Object.entries(
-        validateOpportunityStep(values, step, { now, campaignEndsAt }),
-      )) {
+      for (const [key, message] of Object.entries(validateOpportunityStep(values, step, { now }))) {
         if (section.fields.includes(key.split(".")[0] as FieldName)) found[key] = message;
       }
     }

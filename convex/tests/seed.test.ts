@@ -34,11 +34,12 @@ test("seeds demo tables without earnings evidence and preserves existing data on
     );
   const counts = await countRows();
   // Synthetic demo posts have no verified earnings clock or X observations.
-  // Keep those tables empty rather than inventing payable earnings evidence.
+  // Keep those tables empty rather than inventing provider work or historical evidence.
   expect(tables.filter((_, index) => counts[index] === 0).sort()).toEqual([
     "deliverableEarnings",
     "earningCalculations",
     "earningsSchedules",
+    "postMetricSnapshots",
     "postViewSnapshots",
   ]);
   expect(first.created).toBe(true);
@@ -190,7 +191,6 @@ test("reset preserves a campaign with the same name when it has no seed marker",
       description: campaign.description,
       status: campaign.status,
       budgetCents: campaign.budgetCents,
-      startsAt: campaign.startsAt,
     });
   });
 

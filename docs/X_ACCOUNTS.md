@@ -201,18 +201,35 @@ verification baseline and period/cutoff timestamps, and retain delayed evidence 
 to settle earlier earnings. See [Earnings rules](EARNINGS.md) for the calculation and
 evidence contract.
 
-The analytics sync uses the same clock. It runs daily at 00:00 UTC and reads verified,
-active posts whose `firstVerifiedAt` is within the last `EARNING_WINDOW_MS` + 2 days, so
-a post verified late is still followed for its whole earning window. The extra days keep
-a post in the first run after its window ends, even a late one, so its stored total
-covers day 30. If
-that run fails, the post keeps the previous day's total. Posts with no recorded first
-verification (legacy `earningsTimingUnknown` posts) are skipped. `posts.listEarning`
-(internal) returns the posts a page at a time.
+Analytics follows the campaign's lifetime rather than the earnings clock. The daily
+00:00 UTC collector reads current verified active posts until the campaign is closed.
+Paused campaigns continue tracking. Campaigns have no scheduled dates. Closure is
+blocked until 32 days after the most recent original post verification, covering
+the 30-day earnings period and two-day collection margin. Earlier posts continue
+Analytics collection after their own earnings period while the campaign remains open.
+Verified legacy posts without a recorded first verification can still collect
+Analytics; this does not establish an earnings clock for them and their unknown
+history prevents campaign closure until reconciled.
 
-The daily sync keeps `posts` current for analytics, and every views save is also recorded
-as an earnings snapshot (`updatePostViews` → `postViewSnapshots`). A count lower than an
-earlier one in the earnings window holds that post's variable earnings for reconciliation.
+`posts.listEarning` (internal) pages through eligible posts once, without duplicate
+provider lookups. Both daily and scheduled cutoff reads stop when the campaign
+closes. If a run fails, the previous stored observations remain unchanged.
+
+While Analytics is collecting, metric writes append a separate `postMetricSnapshots` observation containing only
+the counters actually returned. A combined X lookup writes one snapshot for all five
+available counters; a views-only reading does not fabricate engagement. Observations
+retain their real source time and are idempotent by post/source key. Company Analytics
+uses this history going forward; older views can still come from earnings evidence,
+but historical engagement is not backfilled from current totals. History reads exclude
+financial evidence after the Analytics cutoff, including baseline readings.
+
+The daily sync keeps `posts` current while Analytics is collecting, and every views
+save is also recorded as an earnings snapshot (`updatePostViews` → `postViewSnapshots`).
+After the campaign closes, no new provider reads are started and existing earnings
+evidence remains available for settlement. A count lower
+than an earlier one in the earnings window holds that post's variable earnings for
+reconciliation. The ingestion boundary rechecks eligibility, including a campaign that
+closes while an X request is in flight; its late response is discarded.
 
 Earnings also need readings near the start and end of each window, so a post's first
 verification schedules extra reads through the same helper, but only while
@@ -246,6 +263,12 @@ it can't block later pages. A rate limit is logged and stops the run, since it a
 every page. Nothing is retried, since each read is billed; the next day's run reads the
 same posts again. With
 `X_METRICS_SYNC_ENABLED` off, the cron does nothing and calls nothing.
+
+Company Analytics has no manual refresh operation. Its header displays the saved
+observation time as relative text while the campaign is collecting Analytics, then
+as a fixed date when the campaign closes. Opening the page
+or allowing its relative-time label to age makes no X request. The daily collector
+and Convex subscriptions keep the metrics current during the campaign's lifetime.
 
 `getXPostMetrics` looks up at most 100 post IDs per call through `GET /2/tweets` with
 `tweet.fields=public_metrics`. Each post's counts come back in two parts, stored

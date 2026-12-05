@@ -38,6 +38,8 @@ sidebar sits in its own error boundary so a failed account read doesn't take the
 Notifications open in the bell popover on the desktop home page or mobile top bar.
 The standalone `/notifications` page and its account-menu entry have been removed.
 
+Campaign pages share the `(workspace)` route-group layout, which renders `CampaignWorkspace` with link-based campaign navigation; nav items without an `href` show as "Coming soon".
+
 ### Where should new files go?
 
 When adding a new file, use these guidelines to decide where it belongs:

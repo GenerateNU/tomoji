@@ -365,6 +365,20 @@ assignments start `termsPending`, so `assignments.acceptTerms`, `declineTerms` a
 apply only to those; on an accepted offer's assignment they fail with
 `assignment_not_pending`. Declining an offer is `applications.decline`.
 
+## Campaign creators
+
+`assignments.listCampaignCreators` returns one row per assignment on a campaign for the
+company's Creators tab (model in `convex/models/campaignCreators.ts`).
+
+- Included statuses are `active`, `completed`, and `cancelled`; `termsPending` assignments are
+  excluded.
+- `posts` counts posts that are active and not removed, whether or not they are verified.
+- `earnings` is the sum of the assignment's payout amounts in cents, in any status. It assumes
+  every payout is USD.
+- Reads are capped at 200 assignments, 500 posts, and 1000 payouts. `isCapped` is true when any
+  cap was hit, so the totals may be partial.
+- A missing campaign, or one owned by another company, fails with `not_found`.
+
 ## Payout records
 
 The [earnings rules and payment contract](EARNINGS.md) defines the calculator's

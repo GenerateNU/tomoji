@@ -3,10 +3,12 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
 import {
+  campaignCounts,
   campaignUpdate,
   closeCampaign,
   closeExpiredCampaigns,
   continuePausingCampaignOpportunities,
+  countCampaigns,
   createCampaign,
   listCampaigns,
   pauseCampaign,
@@ -42,6 +44,15 @@ export const list = companyQuery({
   returns: paginationResultValidator(schema.doc("campaigns")),
   handler: async (ctx, args) => {
     return await listCampaigns(ctx, ctx.membership.companyId, args);
+  },
+});
+
+/** Counts the caller's company campaigns per status. */
+export const counts = companyQuery({
+  args: {},
+  returns: campaignCounts,
+  handler: async (ctx) => {
+    return await countCampaigns(ctx, ctx.membership.companyId);
   },
 });
 

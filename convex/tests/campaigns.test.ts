@@ -3,6 +3,8 @@ import { convexTest } from "convex-test";
 import { describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { companyContext } from "../lib/functions";
+import { CAMPAIGN_COUNT_CAP, createCampaign } from "../models/campaigns";
 import { getCompanyByWorkosId } from "../models/companies";
 import { getCompanyUser } from "../models/companyUsers";
 import { getUserByWorkosId, upsertUser } from "../models/users";
@@ -218,6 +220,67 @@ describe("campaigns.list", () => {
     );
 
     await expectApiError(() => asWrongOrg.query(api.campaigns.list, firstPage), "forbidden");
+  });
+});
+
+describe("campaigns.counts", () => {
+  test.each(["admin", "member"] as const)(
+    "counts a company %s's campaigns by status, ignoring other companies",
+    async (role) => {
+      const t = convexTest(schema, modules);
+      const asAuthor = await seedUser(t, {
+        subject: "cc-author",
+        org: { id: "org_acme", role: "admin" },
+      });
+      const asTeammate = await seedUser(t, {
+        subject: "cc-teammate",
+        org: { id: "org_acme", role },
+      });
+      const asOther = await seedUser(t, {
+        subject: "cc-other",
+        org: { id: "org_other", role: "admin" },
+      });
+      await asAuthor.mutation(api.campaigns.create, campaignArgs());
+      await asAuthor.mutation(api.campaigns.create, campaignArgs({ status: "draft" }));
+      await asOther.mutation(api.campaigns.create, campaignArgs());
+
+      const counts = await asTeammate.query(api.campaigns.counts, {});
+
+      expect(counts).toEqual({
+        draft: { value: 1, capped: false },
+        open: { value: 1, capped: false },
+        closed: { value: 0, capped: false },
+      });
+    },
+  );
+
+  test("stops counting a status at the cap and says so", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "cc-cap",
+      org: { id: "org_acme", role: "admin" },
+    });
+    await asAdmin.run(async (ctx) => {
+      const { membership } = await companyContext(ctx);
+      for (let i = 0; i <= CAMPAIGN_COUNT_CAP; i++) {
+        await createCampaign(ctx, {
+          companyId: membership.companyId,
+          createdBy: membership._id,
+          ...campaignArgs({ status: "draft" }),
+        });
+      }
+    });
+
+    const counts = await asAdmin.query(api.campaigns.counts, {});
+
+    expect(counts.draft).toEqual({ value: CAMPAIGN_COUNT_CAP, capped: true });
+  });
+
+  test("rejects a creator", async () => {
+    const t = convexTest(schema, modules);
+    const asCreator = await seedUser(t, { subject: "cc-creator" });
+
+    await expectApiError(() => asCreator.query(api.campaigns.counts, {}), "forbidden");
   });
 });
 

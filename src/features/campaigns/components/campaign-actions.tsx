@@ -6,11 +6,11 @@ import {
   RiCloseCircleLine,
   RiDeleteBinLine,
   RiMoreFill,
-  RiPauseCircleLine,
   RiPencilLine,
   RiPlayCircleLine,
 } from "@remixicon/react";
 import { useMutation } from "convex/react";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Modal } from "@/components/modal";
 import { Button } from "@/components/ui/button";
@@ -29,21 +29,10 @@ import {
 } from "../lib/campaign-form";
 import { CampaignFields } from "./campaign-fields";
 
-type Action = "edit" | "pause" | "resume" | "publish" | "end" | "cancel";
+type Action = "edit" | "publish" | "end" | "cancel";
 
 /** What each confirmation says and which backend change it makes. */
 const CONFIRMATIONS = {
-  pause: {
-    question: "pause",
-    detail:
-      "This will pause all of its open opportunities. Applications and assignments stay as they are.",
-    destructive: false,
-  },
-  resume: {
-    question: "resume",
-    detail: "Creators can see it again. Opportunities you paused one by one stay paused.",
-    destructive: false,
-  },
   publish: {
     question: "launch",
     detail: "Creators can see its open opportunities once it's live.",
@@ -86,14 +75,12 @@ function EditCampaignModal({
     setSaving(true);
     setError(null);
     try {
-      const { endsAt, ...rest } = parsed.input;
-      await update({ campaignId: campaign._id, ...rest, endsAt: endsAt ?? null });
+      await update({ campaignId: campaign._id, ...parsed.input });
       onOpenChange(false);
     } catch (caught) {
       setError(
         errorMessage(caught, {
-          invalid_state:
-            "Those dates don't work. The end can't be before an opportunity's deadline or in the past.",
+          invalid_state: "That start date doesn't work with this campaign. Try another date.",
           forbidden: "Only company admins can edit campaigns.",
         }),
       );
@@ -139,7 +126,7 @@ function EditCampaignModal({
 }
 
 /**
- * The "…" menu on a campaign card: edit, and the status changes the campaign's
+ * The campaign's "…" menu: edit, and the status changes the campaign's
  * status allows. Each status change asks for confirmation first. Editing and
  * deleting a draft are admin-only, like their backend routes.
  */
@@ -150,11 +137,10 @@ export function CampaignActions({
   campaign: Doc<"campaigns">;
   isAdmin: boolean;
 }) {
-  const pause = useMutation(api.campaigns.pause);
-  const resume = useMutation(api.campaigns.resume);
   const publish = useMutation(api.campaigns.publish);
   const close = useMutation(api.campaigns.close);
   const remove = useMutation(api.campaigns.remove);
+  const router = useRouter();
   const [action, setAction] = useState<Action | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -168,11 +154,14 @@ export function CampaignActions({
     setError(null);
     const campaignId = campaign._id;
     try {
-      if (action === "pause") await pause({ campaignId });
-      if (action === "resume") await resume({ campaignId });
       if (action === "publish") await publish({ campaignId });
       if (action === "end") await close({ campaignId });
-      if (action === "cancel") await remove({ campaignId });
+      if (action === "cancel") {
+        await remove({ campaignId });
+        // The campaign's page has nothing left to show.
+        router.push("/campaigns");
+        return;
+      }
       setAction(null);
     } catch (caught) {
       setError(
@@ -206,16 +195,6 @@ export function CampaignActions({
           {isAdmin && (
             <DropdownMenuItem icon={RiPencilLine} onClick={() => setAction("edit")}>
               Edit Campaign
-            </DropdownMenuItem>
-          )}
-          {campaign.status === "open" && (
-            <DropdownMenuItem icon={RiPauseCircleLine} onClick={() => setAction("pause")}>
-              Pause Campaign
-            </DropdownMenuItem>
-          )}
-          {campaign.status === "paused" && (
-            <DropdownMenuItem icon={RiPlayCircleLine} onClick={() => setAction("resume")}>
-              Resume Campaign
             </DropdownMenuItem>
           )}
           {campaign.status === "draft" && (

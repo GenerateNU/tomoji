@@ -48,6 +48,41 @@ export async function listCampaigns(
   return await campaigns.order("desc").paginate(options.paginationOpts);
 }
 
+/** Convex has no count API, so each status count stops here. */
+export const CAMPAIGN_COUNT_CAP = 100;
+
+const campaignCount = v.object({
+  value: v.number(),
+  capped: v.boolean(),
+});
+
+export const campaignCounts = v.object({
+  draft: campaignCount,
+  open: campaignCount,
+  closed: campaignCount,
+});
+
+/** A company's campaign count per status. */
+export async function countCampaigns(
+  ctx: QueryCtx,
+  companyId: Id<"companies">,
+): Promise<Infer<typeof campaignCounts>> {
+  const count = async (status: Doc<"campaigns">["status"]) => {
+    const rows = await ctx.db
+      .query("campaigns")
+      .withIndex("by_companyId_and_status", (q) =>
+        q.eq("companyId", companyId).eq("status", status),
+      )
+      .take(CAMPAIGN_COUNT_CAP + 1);
+    return {
+      value: Math.min(rows.length, CAMPAIGN_COUNT_CAP),
+      capped: rows.length > CAMPAIGN_COUNT_CAP,
+    };
+  };
+  const [draft, open, closed] = await Promise.all([count("draft"), count("open"), count("closed")]);
+  return { draft, open, closed };
+}
+
 /** Updates and returns an editable campaign, preserving child deadlines and agreed terms. */
 export async function updateCampaign(
   ctx: MutationCtx,

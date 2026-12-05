@@ -38,6 +38,10 @@ sidebar sits in its own error boundary so a failed account read doesn't take the
 Notifications open in the bell popover on the desktop home page or mobile top bar.
 The standalone `/notifications` page and its account-menu entry have been removed.
 
+Campaign pages share the `(workspace)` route-group layout, which renders `CampaignWorkspace` with link-based campaign navigation; nav items without an `href` show as "Coming soon". The sections are Opportunities, Creators, and Analytics (coming soon). The campaign title row carries the campaign's "…" actions menu (`CampaignActions`); deleting a draft from it returns to `/campaigns`.
+
+The Creators page lists one row per creator, with their first opportunity and "+N more". A search box and an opportunity filter share one row; the filter changes posts and earnings to that opportunity's. Each row's "…" menu has "View profile", which opens `CreatorProfileModal` (profile from `creators.get`, with campaign-wide posts and average likes from the row), and "Copy email", which reads the email from `creators.get`.
+
 ### Where should new files go?
 
 When adding a new file, use these guidelines to decide where it belongs:

@@ -1,7 +1,7 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import type { Id } from "@convex/_generated/dataModel";
+import type { Doc, Id } from "@convex/_generated/dataModel";
 import {
   RiArrowLeftSLine,
   RiBriefcase4Line,
@@ -15,7 +15,9 @@ import { useState } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { CampaignActions } from "@/features/campaigns/components/campaign-actions";
 import { RequireAccount } from "@/features/users/components/require-account";
+import { useMe } from "@/features/users/hooks/use-me";
 import { errorCode } from "@/lib/errors";
 import { iconProps, type IconComponent } from "@/lib/icons";
 import { focusRing } from "@/lib/styles";
@@ -32,7 +34,9 @@ const SECTIONS: Section[] = [
   { label: "Settings", icon: RiSettings3Line },
 ];
 
-function CampaignNav({ title }: { title: string | undefined }) {
+function CampaignNav({ campaign }: { campaign: Doc<"campaigns"> | undefined }) {
+  const me = useMe();
+  const isAdmin = me?.synced === true && me.role === "company" && me.companyRole === "admin";
   return (
     <nav
       aria-label="Campaign"
@@ -48,10 +52,13 @@ function CampaignNav({ title }: { title: string | undefined }) {
         <RiArrowLeftSLine {...iconProps} />
         Campaigns
       </Link>
-      {title === undefined ? (
+      {campaign === undefined ? (
         <Skeleton className="h-6 w-32" aria-label="Loading campaign" />
       ) : (
-        <p className="truncate px-2 text-body-lg font-medium text-gray-950">{title}</p>
+        <div className="flex items-center justify-between gap-2 pl-2">
+          <p className="truncate text-body-lg font-medium text-gray-950">{campaign.title}</p>
+          <CampaignActions campaign={campaign} isAdmin={isAdmin} />
+        </div>
       )}
       <ul className="flex gap-1 overflow-x-auto max-md:-mx-4 max-md:px-4 max-md:pb-2 md:flex-col">
         {SECTIONS.map(({ label, icon: Icon, active }) => (
@@ -86,7 +93,7 @@ function Dashboard({ campaignId }: { campaignId: Id<"campaigns"> }) {
   const campaign = useQuery(api.campaigns.get, { campaignId });
   return (
     <div className="flex w-full flex-col md:min-h-svh md:flex-row">
-      <CampaignNav title={campaign?.title} />
+      <CampaignNav campaign={campaign} />
       <CampaignOpportunities
         campaignId={campaignId}
         // Opportunities can only be added while the campaign takes them.

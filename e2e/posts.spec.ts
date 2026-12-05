@@ -40,15 +40,14 @@ async function openPosts(page: Page, query = "") {
 
 test("shows recent posts, totals and every post", async ({ page }) => {
   await openPosts(page);
-  await expect(page.getByText("Updated 2 hours ago from X")).toBeVisible();
+  await expect(page.getByText(/^Updated 2 hours ago from/)).toBeVisible();
   await expect(page.getByRole("link", { name: "Posts" }).first()).toHaveAttribute("href", "/posts");
 
-  const recent = page.getByRole("region", { name: "Recent Posts" });
+  const recent = page.getByRole("region", { name: "Recent posts" });
   await expect(recent.getByRole("button", { name: /View details/ })).toHaveCount(3);
 
-  // Likes are a current total: no range and no chart.
-  await expect(page.getByRole("paragraph").filter({ hasText: /^43,885$/ })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "Analytics range" })).toHaveCount(0);
+  // Every metric charts its history over a range.
+  await expect(page.getByRole("combobox", { name: "Analytics range" })).toBeVisible();
   await page.getByRole("tab", { name: "Views" }).click();
   await expect(page.getByRole("paragraph").filter({ hasText: /^809,044$/ })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Analytics range" })).toBeVisible();

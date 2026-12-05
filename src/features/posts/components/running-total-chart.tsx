@@ -1,7 +1,6 @@
 "use client";
 
 import { LineChart } from "@/components/charts/line-chart";
-import { LegendItem } from "@/components/charts/legend";
 import { earningsSeries } from "@/features/earnings/lib/earnings-series";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +15,7 @@ export function RunningTotalChart({
   label,
   format,
   formatAxis,
+  perDay = false,
   className,
 }: {
   /** Increases, oldest first. */
@@ -26,9 +26,11 @@ export function RunningTotalChart({
   label: string;
   format: (value: number) => string;
   formatAxis?: (value: number) => string;
+  /** Chart each day's amount rather than the running total. */
+  perDay?: boolean;
   className?: string;
 }) {
-  const series = earningsSeries(events, from, now, formatAxis);
+  const series = earningsSeries(events, from, now, formatAxis, perDay);
   return (
     <LineChart
       aria-label={label}
@@ -38,7 +40,6 @@ export function RunningTotalChart({
       yLabels={series.yLabels}
       min={series.min}
       max={series.max}
-      legend={<LegendItem>{label}</LegendItem>}
       seriesLabel={label}
       format={format}
       className={cn("p-0 shadow-none", className)}

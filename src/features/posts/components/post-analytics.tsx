@@ -17,17 +17,16 @@ import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import {
   ENGAGEMENT_LABELS,
-  engagementTotal,
   formatCompactCount,
   formatCount,
-  type CreatorPost,
   type EngagementMetric,
 } from "../lib/post-list";
 import { RunningTotalChart } from "./running-total-chart";
 
-type Metric = EngagementMetric | "views" | "earnings";
+type HistoryMetric = EngagementMetric | "views";
+type Metric = HistoryMetric | "earnings";
 
-// The design's order. Views and earnings have history; the rest are current totals.
+// The design's order. Each tab charts its own per-day amounts over the chosen range.
 const TABS: { value: Metric; label: string }[] = [
   { value: "likes", label: "Likes" },
   { value: "views", label: "Views" },
@@ -37,20 +36,16 @@ const TABS: { value: Metric; label: string }[] = [
   { value: "earnings", label: "Earnings" },
 ];
 
-/**
- * Totals across the creator's posts. Views and earnings chart over a chosen
- * range; X only reports likes, comments, reposts and quotes as current totals,
- * so those tabs show the total without a trend.
- */
-export function PostAnalytics({ posts }: { posts: CreatorPost[] | undefined }) {
+/** Totals across the creator's posts, each charted per day over a chosen range. */
+export function PostAnalytics() {
   const [metric, setMetric] = useState<Metric>("likes");
   const [range, setRange] = useState<EarningsRange>("month");
   // Fixed when the page opens so the query's arguments stay the same between renders.
   const [now] = useState(() => new Date());
 
   return (
-    <section aria-labelledby="post-analytics" className="flex flex-col gap-6">
-      <h2 id="post-analytics" className="text-heading-sm text-gray-950">
+    <section aria-labelledby="post-analytics" className="flex flex-col gap-4">
+      <h2 id="post-analytics" className="text-body-lg font-medium text-gray-950">
         Post analytics
       </h2>
       <Tabs value={metric} onValueChange={(next) => setMetric(next as Metric)}>
@@ -62,13 +57,11 @@ export function PostAnalytics({ posts }: { posts: CreatorPost[] | undefined }) {
           ))}
         </TabsList>
         {TABS.map((tab) => (
-          <TabsContent key={tab.value} value={tab.value} className="pt-4">
-            {tab.value === "views" ? (
-              <ViewsPanel range={range} onRangeChange={setRange} now={now} />
-            ) : tab.value === "earnings" ? (
+          <TabsContent key={tab.value} value={tab.value} className="pt-6">
+            {tab.value === "earnings" ? (
               <EarningsPanel range={range} onRangeChange={setRange} now={now} />
             ) : (
-              <EngagementPanel posts={posts} metric={tab.value} />
+              <HistoryPanel metric={tab.value} range={range} onRangeChange={setRange} now={now} />
             )}
           </TabsContent>
         ))}
@@ -77,14 +70,19 @@ export function PostAnalytics({ posts }: { posts: CreatorPost[] | undefined }) {
   );
 }
 
-function ViewsPanel({ range, onRangeChange, now }: RangeProps & { now: Date }) {
+function HistoryPanel({
+  metric,
+  range,
+  onRangeChange,
+  now,
+}: RangeProps & { metric: HistoryMetric; now: Date }) {
   const { from } = rangeStarts(range, now);
-  const history = useQuery(api.posts.viewHistory, { from });
+  const history = useQuery(api.posts.viewHistory, { from, metric });
+  const label = metric === "views" ? "Views" : ENGAGEMENT_LABELS[metric];
   return (
     <Panel
       value={history === undefined ? undefined : formatCount(history.total)}
-      label="Views"
-      caption={`Total views ${RANGE_CAPTIONS[range]}`}
+      caption={`Total ${label.toLowerCase()} ${RANGE_CAPTIONS[range]}`}
       range={<RangeSelect range={range} onRangeChange={onRangeChange} />}
       chart={
         history === undefined ? (
@@ -94,15 +92,14 @@ function ViewsPanel({ range, onRangeChange, now }: RangeProps & { now: Date }) {
             events={history.views}
             from={from}
             now={now}
-            label="Views"
+            label={label}
             format={formatCount}
             formatAxis={formatCompactCount}
+            perDay
           />
         )
       }
-      note={
-        history?.isPartial ? "Showing the most recent view counts. Pick a shorter range." : null
-      }
+      note={history?.isPartial ? "Showing the most recent counts. Pick a shorter range." : null}
     />
   );
 }
@@ -112,7 +109,6 @@ function EarningsPanel({ range, onRangeChange, now }: RangeProps & { now: Date }
   return (
     <Panel
       value={summary === undefined ? undefined : formatMoney(summary.total)}
-      label="Earnings"
       caption={`Total earnings ${RANGE_CAPTIONS[range]}`}
       range={<RangeSelect range={range} onRangeChange={onRangeChange} />}
       stale={isStale}
@@ -126,6 +122,7 @@ function EarningsPanel({ range, onRangeChange, now }: RangeProps & { now: Date }
             now={now}
             label="Earnings"
             format={formatMoney}
+            perDay
           />
         )
       }
@@ -134,23 +131,6 @@ function EarningsPanel({ range, onRangeChange, now }: RangeProps & { now: Date }
           ? "Showing your most recent 2,000 payouts. Pick a shorter range to see all of them."
           : null
       }
-    />
-  );
-}
-
-function EngagementPanel({
-  posts,
-  metric,
-}: {
-  posts: CreatorPost[] | undefined;
-  metric: EngagementMetric;
-}) {
-  const label = ENGAGEMENT_LABELS[metric];
-  return (
-    <Panel
-      value={posts === undefined ? undefined : formatCount(engagementTotal(posts, metric))}
-      label={label}
-      caption={`Total ${label.toLowerCase()} across your posts, as last read from X`}
     />
   );
 }
@@ -172,7 +152,6 @@ function RangeSelect({ range, onRangeChange }: RangeProps) {
 
 function Panel({
   value,
-  label,
   caption,
   range,
   chart,
@@ -181,10 +160,9 @@ function Panel({
 }: {
   /** Undefined while loading. */
   value: string | undefined;
-  label: string;
   caption: string;
-  range?: ReactNode;
-  chart?: ReactNode;
+  range: ReactNode;
+  chart: ReactNode;
   note?: string | null;
   stale?: boolean;
 }) {
@@ -196,16 +174,15 @@ function Panel({
           className={cn("flex flex-col gap-1", stale && "opacity-60 transition-opacity")}
         >
           {value === undefined ? (
-            <Skeleton className="h-12 w-36" />
+            <Skeleton className="h-10 w-36" />
           ) : (
-            <p className="text-heading-xl text-gray-950">{value}</p>
+            <p className="text-heading-lg text-gray-950">{value}</p>
           )}
-          <p className="text-body-lg font-medium text-gray-950">{label}</p>
-          <p className="text-body-xs text-gray-500">{caption}</p>
+          <p className="text-body-sm text-gray-500">{caption}</p>
         </div>
         {range}
       </div>
-      {chart && <div className={cn(stale && "opacity-60 transition-opacity")}>{chart}</div>}
+      <div className={cn(stale && "opacity-60 transition-opacity")}>{chart}</div>
       {note && <p className="text-body-xs text-gray-500">{note}</p>}
     </div>
   );

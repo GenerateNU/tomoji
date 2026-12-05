@@ -24,7 +24,7 @@ import { useCompanyLogo } from "@/hooks/use-company-logo";
 import { formatMoney } from "@/lib/money";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
-import { formatLongDate } from "../lib/post-format";
+import { formatShortDate } from "../lib/post-format";
 import { sortPosts, type CreatorPost, type PostSort, type PostSortKey } from "../lib/post-list";
 
 /** Every post in a table the creator can sort, each opening its details. */
@@ -47,7 +47,7 @@ export function AllPosts({
 
   return (
     <section aria-labelledby="all-posts" className="flex flex-col gap-4">
-      <h2 id="all-posts" className="text-heading-sm text-gray-950">
+      <h2 id="all-posts" className="text-body-lg font-medium text-gray-950">
         All posts
       </h2>
       {rows?.length === 0 ? (
@@ -120,7 +120,7 @@ function PostRow({ post, onOpen }: { post: CreatorPost; onOpen: () => void }) {
         </div>
       </TableCell>
       <TableCell>{post.opportunityTitle}</TableCell>
-      <TableCell>{formatLongDate(post.postedAt)}</TableCell>
+      <TableCell>{formatShortDate(post.postedAt)}</TableCell>
       <TableCell>{formatMoney(post.earnings)}</TableCell>
       <TableCell type="custom">
         <DropdownMenu>

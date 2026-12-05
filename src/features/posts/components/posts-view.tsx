@@ -3,6 +3,7 @@
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { useQuery } from "convex-helpers/react/cache/hooks";
+import { RiTwitterXFill } from "@remixicon/react";
 import { useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RequireAccount } from "@/features/users/components/require-account";
@@ -33,8 +34,8 @@ function CreatorPosts() {
   const posts = list?.posts;
 
   return (
-    <div className="flex flex-col gap-10">
-      <header className="flex flex-col gap-1">
+    <div className="flex flex-col gap-8">
+      <header className="flex flex-col gap-2">
         <h1 className="text-heading-lg text-gray-950">Posts</h1>
         {list === undefined ? (
           <Skeleton className="h-5 w-48" />
@@ -43,11 +44,9 @@ function CreatorPosts() {
         )}
       </header>
 
-      <div className="flex flex-col gap-12">
+      <div className="flex flex-col gap-8">
         <RecentPosts posts={posts} onOpen={setOpenPostId} />
-        <hr className="border-gray-100" />
-        <PostAnalytics posts={posts} />
-        <hr className="border-gray-100" />
+        <PostAnalytics />
         <AllPosts posts={posts} onOpen={setOpenPostId} />
         {list?.isPartial && (
           <p className="text-body-xs text-gray-500">
@@ -66,8 +65,8 @@ function UpdatedAt({ at }: { at: number }) {
   const now = useNow();
   return (
     <p className="text-body text-gray-500">
-      Updated <time dateTime={new Date(at).toISOString()}>{formatRelativeTime(at, now)}</time> from
-      X
+      Updated <time dateTime={new Date(at).toISOString()}>{formatRelativeTime(at, now)}</time> from{" "}
+      <RiTwitterXFill aria-label="X" className="inline size-4 align-[-2px] text-gray-950" />
     </p>
   );
 }

@@ -28,6 +28,8 @@ export function earningsSeries(
   from: number | null,
   now: Date,
   formatAxis: (value: number) => string = formatMoneyAxis,
+  // Each day's own amount instead of the running total.
+  perDay = false,
 ): EarningsSeries {
   const today = startOfDay(now);
   const first = from ?? earnings[0]?.at ?? today.getTime();
@@ -41,6 +43,7 @@ export function earningsSeries(
   let next = 0;
   for (let day = start; day.getTime() <= today.getTime(); day = addDays(day, 1)) {
     const end = addDays(day, 1).getTime();
+    if (perDay) total = 0;
     // Earnings come oldest first, so each day picks up where the last stopped.
     while (next < earnings.length && earnings[next].at < end) total += earnings[next++].amount;
     values.push(total);

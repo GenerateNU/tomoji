@@ -1,9 +1,11 @@
 "use server";
 
+import { api } from "@convex/_generated/api";
 import { getWorkOS, saveSession, signOut } from "@workos-inc/authkit-nextjs";
 import { NotFoundException, type AuthenticationResponse } from "@workos-inc/node";
+import { ConvexHttpClient } from "convex/browser";
 import { redirect } from "next/navigation";
-import { safeNext } from "@/features/auth/lib/access";
+import { PREPARING_COMPANY, safeNext } from "@/features/auth/lib/access";
 import {
   classifyAuthError,
   EMAIL_TAKEN,
@@ -12,16 +14,26 @@ import {
 } from "@/features/auth/lib/auth-errors";
 import { echoable, parseForm, type FormState } from "@/features/auth/lib/form";
 import {
+  clearPendingCompany,
+  readPendingCompany,
+  savePendingCompany,
+} from "@/features/auth/lib/pending-company";
+import {
   clearPendingAuth,
   readPendingAuth,
   savePendingAuth,
 } from "@/features/auth/lib/pending-auth";
 import {
+  COMPANY_NAME_TAKEN,
+  companyNameRules,
   forgotPasswordRules,
   logInRules,
   resetPasswordRules,
+  isAccountType,
+  MAX_COMPANY_NAME,
   signUpRules,
   verifyEmailRules,
+  type CompanyNameField,
   type ForgotPasswordField,
   type LogInField,
   type ResetPasswordField,
@@ -34,6 +46,7 @@ import {
 const HOME = "/";
 
 const userManagement = () => getWorkOS().userManagement;
+const convex = () => new ConvexHttpClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
 const clientId = () => process.env.WORKOS_CLIENT_ID!;
 // saveSession only uses this URL to decide cookie settings (domain, secure).
 const sessionUrl = () => process.env.NEXT_PUBLIC_WORKOS_REDIRECT_URI!;
@@ -43,6 +56,50 @@ export async function signOutAction() {
   await signOut({ returnTo });
 }
 
+/** Drops the held company name once the company it describes exists. */
+export async function companyCreatedAction(): Promise<void> {
+  await clearPendingCompany();
+}
+
+/** The company signup screen that collects everything else. */
+function detailsPath(next: string): string {
+  const params = new URLSearchParams({ role: "company", step: "details" });
+  if (next !== "/") params.set("next", next);
+  return `/signup?${params.toString()}`;
+}
+
+/**
+ * Takes the company's name and holds it, so every later step can assume it is
+ * there. Google says nothing about which company an account is for, and email
+ * verification can happen in between, so the name cannot live in the details
+ * form alongside the fields it has to outlive.
+ */
+export async function companyNameAction(
+  _previous: FormState<CompanyNameField>,
+  formData: FormData,
+): Promise<FormState<CompanyNameField>> {
+  const parsed = parseForm(formData, companyNameRules);
+  if (!parsed.ok) return parsed.state;
+  const { companyName } = parsed.data;
+
+  const problem =
+    companyName.length > MAX_COMPANY_NAME
+      ? `Keep this under ${MAX_COMPANY_NAME} characters`
+      : (await companyNameTaken(companyName))
+        ? COMPANY_NAME_TAKEN
+        : null;
+  if (problem !== null) {
+    return {
+      values: echoable(parsed.data),
+      fieldErrors: { companyName: problem },
+      formError: null,
+    };
+  }
+
+  await savePendingCompany(companyName);
+  redirect(detailsPath(safeNext(formData.get("next"))));
+}
+
 export async function signUpAction(
   _previous: FormState<SignUpField>,
   formData: FormData,
@@ -50,6 +107,17 @@ export async function signUpAction(
   const parsed = parseForm(formData, signUpRules);
   if (!parsed.ok) return parsed.state;
   const { firstName, lastName, email, password } = parsed.data;
+  const accountType = isAccountType(parsed.data.accountType) ? parsed.data.accountType : "creator";
+  // The name was taken and held a screen ago. Gone means the hold expired;
+  // claimed since means someone else got there first. Either way this belongs
+  // back on the naming screen, before an account exists to strand.
+  if (accountType === "company") {
+    const held = await readPendingCompany();
+    if (held === null || (await companyNameTaken(held))) {
+      await clearPendingCompany();
+      redirect("/signup?role=company&error=company_name");
+    }
+  }
 
   // Every self-serve account starts as a creator; the user.created webhook
   // syncs it into Convex. A retry after a half-finished attempt hits
@@ -66,13 +134,30 @@ export async function signUpAction(
     return failureState("sign_up", error, parsed.data);
   }
 
-  return signIn("sign_up", parsed.data, email, safeNext(formData.get("next")), () =>
+  const next = accountType === "company" ? PREPARING_COMPANY : safeNext(formData.get("next"));
+
+  return signIn("sign_up", parsed.data, email, next, () =>
     userManagement().authenticateWithPassword({
       clientId: clientId(),
       email,
       password,
     }),
   );
+}
+
+/**
+ * Asked before the WorkOS user is created, so a name that is already claimed
+ * costs the user a form error rather than a half-made account they cannot
+ * finish. The form checks as they type; this is what a race or a stale answer
+ * falls through to. A failed lookup lets the signup proceed — `createCompany`
+ * still refuses, one step later.
+ */
+async function companyNameTaken(name: string): Promise<boolean> {
+  try {
+    return !(await convex().query(api.companies.nameAvailable, { name }));
+  } catch {
+    return false;
+  }
 }
 
 /** Best effort: on a failed lookup, the caller falls back to its own message. */

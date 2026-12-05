@@ -1,4 +1,6 @@
 import { getFunctionName, type FunctionReference } from "convex/server";
+import { ConvexError } from "convex/values";
+import { useState } from "react";
 
 /** Feed items shaped like `opportunities.discover`; no calls reach a Convex deployment. */
 const DAY = 86_400_000;
@@ -35,7 +37,9 @@ function brief(
     _id: `opportunity${index}`,
     _creationTime: now - (index + 1) * 3 * DAY,
     description:
-      "Plan, write and review code with an AI pair programmer. Create short, original videos showing practical workflows.",
+      "Plan, write and review code with an AI pair programmer. Create short, original videos showing practical workflows. ".repeat(
+        index === 5 ? 20 : 1,
+      ),
     usesAiReviewDefault: true,
     maxSlots: fields.maxSlots ?? 10,
     numFilledSlots: fields.numFilledSlots ?? 0,
@@ -124,7 +128,28 @@ function params() {
   return new URLSearchParams(location.search);
 }
 
+// `?paged`: paginated feed; counts loads on `window.loadMoreCalls`.
+const PAGE = 6;
+const PAGED_FEED = Array.from({ length: 4 * PAGE }, (_, i) => ({
+  ...FEED[i % FEED.length],
+  _id: `paged${i}`,
+  title: `Paged brief ${i + 1}`,
+}));
+
 export function usePaginatedQuery(reference: FunctionReference<"query">, args: unknown) {
+  const [pages, setPages] = useState(1);
+  if (args !== "skip" && params().has("paged")) {
+    const results = PAGED_FEED.slice(0, pages * PAGE);
+    return {
+      results,
+      status: results.length < PAGED_FEED.length ? "CanLoadMore" : "Exhausted",
+      loadMore() {
+        const w = window as unknown as { loadMoreCalls?: number };
+        w.loadMoreCalls = (w.loadMoreCalls ?? 0) + 1;
+        setPages((n) => n + 1);
+      },
+    };
+  }
   if (args === "skip") return { results: [], status: "LoadingFirstPage", loadMore() {} };
   if (params().has("loading")) return { results: [], status: "LoadingFirstPage", loadMore() {} };
   if (params().has("empty")) return { results: [], status: "Exhausted", loadMore() {} };
@@ -138,13 +163,21 @@ export function usePaginatedQuery(reference: FunctionReference<"query">, args: u
 
 export function useQuery(reference: FunctionReference<"query">, args?: unknown) {
   switch (getFunctionName(reference)) {
-    case "opportunities:get":
+    case "opportunities:get": {
       if (args === "skip") return undefined;
-      return FEED.find((o) => o._id === (args as { opportunityId: string }).opportunityId);
+      const { opportunityId } = args as { opportunityId: string };
+      const found = FEED.find((o) => o._id === opportunityId);
+      // Like the server: a missing or hidden opportunity reads as not found.
+      if (!found) throw new ConvexError({ code: "not_found", reason: "opportunity" });
+      return found;
+    }
     case "niches:list":
       return [
         { name: "generative-ai-llms", label: "Generative AI & LLMs" },
-        { name: "developer-tools-productivity", label: "Developer Tools & Productivity" },
+        {
+          name: "developer-tools-productivity",
+          label: "Developer Tools & Productivity",
+        },
       ];
     case "skills:list":
       return [
@@ -159,7 +192,16 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
 }
 
 export function useMutation() {
-  return async () => null;
+  const mutation = Object.assign(
+    async () => {
+      if (params().has("star-error")) throw new ConvexError({ code: "not_synced" });
+      return null;
+    },
+    {
+      withOptimisticUpdate: () => mutation,
+    },
+  );
+  return mutation;
 }
 
 export function useAction() {

@@ -3,25 +3,28 @@
 import { useAccessToken, useAuth } from "@workos-inc/authkit-nextjs/components";
 import { ConvexQueryCacheProvider } from "convex-helpers/react/cache/provider";
 import { ConvexProviderWithAuth, ConvexReactClient } from "convex/react";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useRef } from "react";
 
 const convex = new ConvexReactClient(process.env.NEXT_PUBLIC_CONVEX_URL!);
 
 function useAuthFromWorkOS() {
-  const { user, loading: userLoading } = useAuth();
+  const { user, sessionId, loading: userLoading } = useAuth();
   const { getAccessToken, refresh } = useAccessToken();
   const userId = user?.id ?? null;
+  const tokenSession = useRef(sessionId);
 
   const fetchAccessToken = useCallback(
     async ({ forceRefreshToken }: { forceRefreshToken: boolean }) => {
       try {
-        const token = forceRefreshToken ? await refresh() : await getAccessToken();
+        const stale = forceRefreshToken || sessionId !== tokenSession.current;
+        tokenSession.current = sessionId;
+        const token = stale ? await refresh() : await getAccessToken();
         return token ?? null;
       } catch {
         return null;
       }
     },
-    [getAccessToken, refresh],
+    [getAccessToken, refresh, sessionId],
   );
 
   return useMemo(

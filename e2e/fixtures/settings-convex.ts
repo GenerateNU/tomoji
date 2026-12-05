@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { getFunctionName, type FunctionReference, type FunctionReturnType } from "convex/server";
 import type { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
@@ -98,7 +98,23 @@ function useRevision() {
 
 export function useQuery(reference: FunctionReference<"query">, args: unknown) {
   useRevision();
+  const subscribed = useSubscription();
+  // Like Convex, a component that mounts again starts without the Stripe status:
+  // the client drops a query's result once nothing subscribes to it.
+  if (args !== "skip" && getFunctionName(reference) === "stripeAccounts:me" && !subscribed) {
+    return undefined;
+  }
   return queryResult(reference, args);
+}
+
+/** False until shortly after mount, the time a fresh subscription takes to return. */
+function useSubscription() {
+  const [subscribed, setSubscribed] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSubscribed(true), 250);
+    return () => clearTimeout(timer);
+  }, []);
+  return subscribed;
 }
 
 const client = {
@@ -154,7 +170,9 @@ function queryResult(reference: FunctionReference<"query">, args: unknown) {
   if (session.failedQuery === name) throw new Error("Simulated query failure");
   if (name === "notifications:unreadCount") return 0;
   if (name === "xAccounts:me") return xAccount;
-  if (name === "stripeAccounts:me") return { status: session.stripe };
+  if (name === "stripeAccounts:me") {
+    return session.stripe === "loading" ? undefined : { status: session.stripe };
+  }
   if (name === "users:me") {
     if (!session.isAuthenticated) throw new Error("Signed-out visitors must not query users.me");
     if (session.userLoading) return undefined;

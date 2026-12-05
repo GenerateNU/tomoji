@@ -87,6 +87,33 @@ test("rejects an empty S3 region before making deployment changes", async () => 
   expect(spawnSync).not.toHaveBeenCalled();
 });
 
+// Convex signs the browser's S3 uploads, so it needs the shared credentials too;
+// without them every upload fails, even when testing on localhost.
+test("copies the AWS signing credentials when both are supplied", async () => {
+  mockEnvFile({
+    ...values,
+    AWS_ACCESS_KEY_ID: "AKIAEXAMPLE",
+    AWS_SECRET_ACCESS_KEY: "secret-example",
+  });
+  await import("../set-convex-env");
+  expectCopied("AWS_ACCESS_KEY_ID", "AKIAEXAMPLE");
+  expectCopied("AWS_SECRET_ACCESS_KEY", "secret-example");
+  expect(spawnSync).toHaveBeenCalledTimes(8);
+});
+
+test("skips AWS credentials when both are blank", async () => {
+  mockEnvFile({ ...values, AWS_ACCESS_KEY_ID: "", AWS_SECRET_ACCESS_KEY: "" });
+  await import("../set-convex-env");
+  expect(spawnSync).toHaveBeenCalledTimes(6);
+});
+
+test("rejects a partial AWS credential pair before making deployment changes", async () => {
+  mockEnvFile({ ...values, AWS_ACCESS_KEY_ID: "AKIAEXAMPLE" });
+  await expect(import("../set-convex-env")).rejects.toThrow("exit 1");
+  expect(console.error).toHaveBeenCalledWith(expect.stringContaining("AWS_SECRET_ACCESS_KEY"));
+  expect(spawnSync).not.toHaveBeenCalled();
+});
+
 test("copies a complete X OAuth configuration without requiring it for unrelated backend setup", async () => {
   const all = {
     ...values,

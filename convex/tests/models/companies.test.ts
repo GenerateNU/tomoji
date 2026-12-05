@@ -3,6 +3,7 @@ import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import type { Id } from "../../_generated/dataModel";
 import {
+  companyNameKey,
   createCompany,
   getCompanyByWorkosId,
   listCompanies,
@@ -14,13 +15,30 @@ import { expectApiError, seedUser, type TestConvex } from "../helpers";
 
 const modules = import.meta.glob("../../**/*.ts");
 
-async function insertCompany(t: TestConvex, workosId: string, name = "Acme") {
+// Names are unique, so the default is derived from the org rather than shared.
+async function insertCompany(t: TestConvex, workosId: string, name = `Acme ${workosId}`) {
   return await t.run(async (ctx) => await createCompany(ctx, { workosId, name }));
 }
 
 async function companyRow(t: TestConvex, companyId: Id<"companies">) {
   return await t.run(async (ctx) => await ctx.db.get(companyId));
 }
+
+describe("companyNameKey", () => {
+  test.each([
+    ["Acme", "acme"],
+    ["  Acme  ", "acme"],
+    ["ACME tools", "acme tools"],
+    ["Acme   Tools", "acme tools"],
+    ["Acme\tTools", "acme tools"],
+  ])("folds %j to %j", (name, key) => {
+    expect(companyNameKey(name)).toBe(key);
+  });
+
+  test("keeps companies that only share a root name apart", () => {
+    expect(companyNameKey("Acme Inc")).not.toBe(companyNameKey("Acme"));
+  });
+});
 
 describe("getCompanyByWorkosId", () => {
   test("returns the company synced for the org", async () => {
@@ -254,6 +272,36 @@ describe("updateCompany", () => {
       "invalid_state",
     );
     expect(await companyRow(t, companyId)).toEqual(before);
+  });
+});
+
+describe("createCompany name uniqueness", () => {
+  test.each(["acme", "  ACME  ", "Acme"])("refuses %j once Acme is taken", async (name) => {
+    const t = convexTest(schema, modules);
+    await insertCompany(t, "org_first", "Acme");
+
+    await expectApiError(
+      () => insertCompany(t, "org_second", name),
+      "conflict",
+      "company_name_taken",
+    );
+  });
+
+  test("allows a name that only shares a root with a taken one", async () => {
+    const t = convexTest(schema, modules);
+    await insertCompany(t, "org_root", "Acme");
+
+    const companyId = await insertCompany(t, "org_suffix", "Acme Inc");
+
+    expect((await companyRow(t, companyId))?.name).toBe("Acme Inc");
+  });
+
+  test("stores the folded name so a later signup can be compared against it", async () => {
+    const t = convexTest(schema, modules);
+
+    const companyId = await insertCompany(t, "org_key", "  Acme   Tools ");
+
+    expect((await companyRow(t, companyId))?.nameKey).toBe("acme tools");
   });
 });
 

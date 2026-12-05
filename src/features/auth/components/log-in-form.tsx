@@ -5,10 +5,10 @@ import { useAuthForm } from "../hooks/use-auth-form";
 import type { FormState } from "../lib/form";
 import { withNext } from "../lib/access";
 import { logInRules, type LogInField } from "../lib/rules";
-// import { OrDivider } from "./or-divider";
+import { OrDivider } from "./or-divider";
 import { FormAlert } from "./form-alert";
 import { FormField } from "./form-field";
-// import { GoogleButton } from "./google-button";
+import { GoogleButton } from "./google-button";
 import { SubmitButton } from "./submit-button";
 import { TextLink } from "./text-link";
 
@@ -32,8 +32,8 @@ export function LogInForm({
 
   return (
     <>
-      {/*<GoogleButton next={next} />*/}
-      {/*<OrDivider />*/}
+      <GoogleButton next={next} />
+      <OrDivider />
       <form {...formProps} className="grid gap-4">
         <input type="hidden" name="next" value={next} />
         <FormAlert message={state.formError} />

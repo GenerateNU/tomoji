@@ -3,20 +3,31 @@
 import type { ReactNode } from "react";
 import { Stepper } from "@/components/stepper";
 import { cn } from "@/lib/utils";
-import { ONBOARDING_LABELS, stepIndex, type OnboardingSlug } from "../lib/steps";
 
 /**
  * The two-column frame every step shares: the form on the left under the
  * stepper, and whatever the step shows on the right. The right pane is hidden
  * below `lg`, where the form takes the full width.
+ *
+ * The steps are passed in rather than read from one list, because creators and
+ * companies onboard through different ones.
  */
 export function OnboardingShell({
-  slug,
+  steps,
+  current,
+  align = "center",
   children,
   aside,
   asideClassName,
 }: {
-  slug: OnboardingSlug;
+  steps: readonly string[];
+  /** Zero-based index of the step showing.  */
+  current: number;
+  /**
+   * Where the form sits in the column. A short step centred in the page drifts
+   * far below the stepper, so those start near the top instead.
+   */
+  align?: "center" | "top";
   children: ReactNode;
   aside: ReactNode;
   /** The right pane's own background, which differs per step. */
@@ -25,13 +36,16 @@ export function OnboardingShell({
   return (
     <div className="flex min-h-dvh flex-col lg:flex-row">
       <div className="flex min-w-0 flex-1 flex-col bg-gray-0 px-6 py-10 sm:px-10">
-        <Stepper
-          steps={[...ONBOARDING_LABELS]}
-          current={stepIndex(slug)}
-          className="mx-auto w-full max-w-xl"
-        />
-        <div className="flex flex-1 items-center justify-center">
-          <div className="w-full max-w-md py-12">{children}</div>
+        <Stepper steps={[...steps]} current={current} className="mx-auto w-full max-w-xl" />
+        <div
+          className={cn(
+            "flex flex-1 justify-center",
+            align === "top" ? "items-start" : "items-center",
+          )}
+        >
+          <div className={cn("w-full max-w-md", align === "top" ? "pt-[14vh]" : "py-12")}>
+            {children}
+          </div>
         </div>
       </div>
       <div

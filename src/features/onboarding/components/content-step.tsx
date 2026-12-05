@@ -7,7 +7,7 @@ import type { Id } from "@convex/_generated/dataModel";
 import { useMutation, useQuery } from "convex/react";
 import { MultiSelectField } from "@/components/multi-select-field";
 import { useOnboardingDraft } from "../hooks/use-onboarding-draft";
-import { nextPath } from "../lib/steps";
+import { ONBOARDING_LABELS, nextPath, previousPath, stepIndex } from "../lib/steps";
 import { selectionError } from "../lib/validation";
 import { OnboardingShell, StepHeading } from "./onboarding-shell";
 import { ProfilePreview } from "./profile-preview";
@@ -61,7 +61,8 @@ export function ContentStep({
 
   return (
     <OnboardingShell
-      slug="content"
+      steps={ONBOARDING_LABELS}
+      current={stepIndex("content")}
       asideClassName="bg-blue-subtle/40"
       aside={
         <ProfilePreview
@@ -107,7 +108,7 @@ export function ContentStep({
           />
         </div>
 
-        <StepActions slug="content" pending={pending} />
+        <StepActions back={previousPath("content")} pending={pending} />
       </form>
     </OnboardingShell>
   );

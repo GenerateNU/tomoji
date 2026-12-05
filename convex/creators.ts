@@ -32,16 +32,17 @@ export const list = companyQuery({
 });
 
 /**
- * Returns a specific active creator profile to a company. Private creators are
- * reachable only by a company they have applied to or been assigned by.
+ * Returns a specific active creator profile to a company. Any company may read
+ * any active creator: profiles are the marketplace's shop window, and nothing
+ * marks one private.
  *
- * @throws `not_found` if the creator does not exist or is private to this company.
+ * @throws `not_found` if the creator does not exist or is not active.
  */
 export const get = companyQuery({
   args: { creatorId: v.id("creators") },
   returns: creatorProfile,
   handler: async (ctx, args) => {
-    return await requireCreatorProfileById(ctx, args.creatorId, ctx.membership.companyId);
+    return await requireCreatorProfileById(ctx, args.creatorId);
   },
 });
 

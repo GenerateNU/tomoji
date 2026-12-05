@@ -4,12 +4,16 @@ import { describe, expect, test, vi } from "vitest";
 import type { Id } from "../../_generated/dataModel";
 import { getCompanyByWorkosId } from "../../models/companies";
 import {
+  claimAdminDrop,
   getCompanyUser,
   getCompanyUserByUserId,
+  hasOtherActiveAdmin,
+  isStaleMembershipEvent,
   listCompanyUsers,
+  releaseAdminDrop,
   requireMembership,
 } from "../../models/companyUsers";
-import { getUserByWorkosId, removeMembership } from "../../models/users";
+import { deactivateUser, getUserByWorkosId, removeMembership } from "../../models/users";
 import schema from "../../schema";
 import { expectApiError, seedProfilePictureUpload, seedUser, type TestConvex } from "../helpers";
 
@@ -358,5 +362,116 @@ describe("listCompanyUsers", () => {
     const { page } = await listPage(t, companyId);
 
     expect(page.map((m) => m.email)).toEqual(["active@acme.com"]);
+  });
+});
+
+async function membershipOf(t: TestConvex, subject: string, orgId: string) {
+  const { userId, companyId } = await idsFor(t, subject, orgId);
+  const membership = await t.run(async (ctx) => await getCompanyUser(ctx, userId, companyId));
+  if (membership === null) throw new Error(`expected seeded membership ${subject}`);
+  return membership;
+}
+
+describe("hasOtherActiveAdmin", () => {
+  test("does not count reserved or deactivated admins", async () => {
+    const t = convexTest(schema, modules);
+    for (const subject of ["adm_asker", "adm_reserved", "adm_deactivated", "adm_other"]) {
+      await seedUser(t, { subject, org: { id: "org_acme", role: "admin" } });
+    }
+    const asker = await membershipOf(t, "adm_asker", "org_acme");
+    const reserved = await membershipOf(t, "adm_reserved", "org_acme");
+    await t.run(async (ctx) => {
+      await ctx.db.patch("companyUsers", reserved._id, {
+        adminDropClaimedAt: Date.now(),
+        adminDropClaimedBy: asker._id,
+      });
+    });
+    await t.run(async (ctx) => await deactivateUser(ctx, "adm_deactivated"));
+    const check = async () =>
+      await t.run(async (ctx) => await hasOtherActiveAdmin(ctx, asker.companyId, asker._id));
+
+    expect(await check()).toBe(true);
+
+    await t.run(async (ctx) => await deactivateUser(ctx, "adm_other"));
+
+    expect(await check()).toBe(false);
+  });
+});
+
+describe("releaseAdminDrop", () => {
+  test("releasing with a different token leaves the reservation alone", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "stale_a", org: { id: "org_acme", role: "admin" } });
+    await seedUser(t, { subject: "stale_b", org: { id: "org_acme", role: "admin" } });
+    const actor = await membershipOf(t, "stale_a", "org_acme");
+    const target = await membershipOf(t, "stale_b", "org_acme");
+    const claimedAt = await t.run(async (ctx) => await claimAdminDrop(ctx, target, actor._id));
+
+    await t.run(async (ctx) => await releaseAdminDrop(ctx, target._id, claimedAt - 1));
+
+    expect(await membershipOf(t, "stale_b", "org_acme")).toMatchObject({
+      adminDropClaimedAt: claimedAt,
+      adminDropClaimedBy: actor._id,
+    });
+  });
+});
+
+describe("isStaleMembershipEvent", () => {
+  type Row = Parameters<typeof isStaleMembershipEvent>[0];
+  type Event = Parameters<typeof isStaleMembershipEvent>[1];
+  const stored = { workosMembershipId: "om_x", workosUpdatedAt: 5_000 };
+
+  test.each([
+    {
+      name: "an upsert for a membership recorded as deleted, however new",
+      row: { ...stored, workosMembershipDeleted: true },
+      event: { workosMembershipId: "om_x", workosUpdatedAt: 9_000 },
+      kind: "upsert",
+      stale: true,
+    },
+    {
+      name: "an upsert older than the stored timestamp",
+      row: stored,
+      event: { workosMembershipId: "om_x", workosUpdatedAt: 4_000 },
+      kind: "upsert",
+      stale: true,
+    },
+    {
+      name: "an upsert with an equal timestamp",
+      row: stored,
+      event: { workosMembershipId: "om_x", workosUpdatedAt: 5_000 },
+      kind: "upsert",
+      stale: false,
+    },
+    {
+      name: "a delete of a different membership that is newer than the stored timestamp",
+      row: stored,
+      event: { workosMembershipId: "om_y", workosUpdatedAt: 9_000 },
+      kind: "delete",
+      stale: false,
+    },
+    {
+      name: "a delete of a different membership that is older than the stored timestamp",
+      row: stored,
+      event: { workosMembershipId: "om_y", workosUpdatedAt: 4_000 },
+      kind: "delete",
+      stale: true,
+    },
+    {
+      name: "a timestamp-less delete of a different membership than a timestamped row holds",
+      row: stored,
+      event: { workosMembershipId: "om_y" },
+      kind: "delete",
+      stale: true,
+    },
+    {
+      name: "a timestamp-less delete of a different membership than a legacy row holds",
+      row: { workosMembershipId: "om_x" },
+      event: { workosMembershipId: "om_y" },
+      kind: "delete",
+      stale: false,
+    },
+  ] as const)("$name is stale: $stale", ({ row, event, kind, stale }) => {
+    expect(isStaleMembershipEvent(row as Row, event as Event, kind)).toBe(stale);
   });
 });

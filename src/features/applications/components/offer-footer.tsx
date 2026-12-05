@@ -54,25 +54,13 @@ export function OfferFooter({
   }
 
   let actions: ReactNode;
-  if (timing === "expired") {
-    actions = (
-      <Button disabled className={buttonClass}>
-        Offer expired
-      </Button>
-    );
-  } else if (timing === "declined") {
+  if (timing === "declined") {
     actions = (
       <Button variant="secondary-subtle" disabled className={buttonClass}>
         Offer declined
       </Button>
     );
-  } else if (timing === "accepted") {
-    actions = (
-      <Button disabled className={buttonClass}>
-        Offer accepted
-      </Button>
-    );
-  } else if (timing === "none") {
+  } else if (timing === "none" || timing === "accepted" || timing === "expired") {
     actions = null;
   } else {
     actions = (

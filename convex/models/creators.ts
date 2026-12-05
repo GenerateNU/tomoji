@@ -15,6 +15,7 @@ import { requireCountry } from "./countries";
 import { requireAdultBirthdate } from "../lib/birthdate";
 import schema from "../schema";
 import { followerRange, MAX_ADDITIONAL_LINKS } from "../schemas/creators.schema";
+import { findDuplicateLinks } from "../lib/links";
 
 /**
  * What anyone who may see a creator gets, companies included. Private fields
@@ -39,6 +40,7 @@ export const creatorProfile = v.object({
   skills: v.array(v.string()),
   languages: v.array(v.string()),
   followerRange: v.optional(followerRange),
+  age: v.optional(v.number()),
 });
 
 /** The creator's own view, which adds what only they may read. */
@@ -96,7 +98,21 @@ function toCreatorProfile(
     skills: details.skills,
     languages: details.languages,
     followerRange: creator.followerRange,
+    age: ageFrom(creator.dateOfBirth),
   };
+}
+
+/** Whole years since `dateOfBirth`, or undefined when it has not been given. */
+export function ageFrom(dateOfBirth: number | undefined): number | undefined {
+  if (dateOfBirth === undefined) return undefined;
+  const born = new Date(dateOfBirth);
+  const now = new Date();
+  let age = now.getUTCFullYear() - born.getUTCFullYear();
+  const beforeBirthday =
+    now.getUTCMonth() < born.getUTCMonth() ||
+    (now.getUTCMonth() === born.getUTCMonth() && now.getUTCDate() < born.getUTCDate());
+  if (beforeBirthday) age -= 1;
+  return age >= 0 && age < 130 ? age : undefined;
 }
 
 /** The same profile plus the creator's own private fields. */
@@ -214,30 +230,10 @@ export async function listCreators(
 }
 
 /**
- * Whether a company already works with this creator. A private profile stays
- * reachable for them, because hiding someone a company is mid-campaign with
- * would break the review and assignment screens.
- */
-async function hasCompanyRelationship(
-  ctx: QueryCtx | MutationCtx,
-  creatorId: Id<"creators">,
-  companyId: Id<"companies">,
-): Promise<boolean> {
-  for await (const application of ctx.db
-    .query("applications")
-    .withIndex("by_creatorId_and_status", (q) => q.eq("creatorId", creatorId))) {
-    if (application.companyId === companyId) return true;
-  }
-  for await (const assignment of ctx.db
-    .query("assignments")
-    .withIndex("by_creatorId_and_status", (q) => q.eq("creatorId", creatorId))) {
-    if (assignment.companyId === companyId) return true;
-  }
-  return false;
-}
-
-/**
  * Trims and checks the free-form links on a profile.
+ *
+ * Repeats are checked in `updateCreatorProfile`, against the GitHub and
+ * LinkedIn links too.
  *
  * @throws `invalid_state` with `too_many_links` above the cap, or
  * `invalid_link` if one is not an https URL.
@@ -302,7 +298,12 @@ export async function completeCreatorOnboarding(
   );
 }
 
-/** Updates the editable fields in a creator's own profile and returns the complete profile. */
+/**
+ * Updates the editable fields in a creator's own profile and returns the complete profile.
+ *
+ * @throws `invalid_state` with `duplicate_link` when an extra link repeats
+ * another extra link or the GitHub or LinkedIn link.
+ */
 export async function updateCreatorProfile(
   ctx: MutationCtx,
   user: Doc<"users">,
@@ -333,6 +334,20 @@ export async function updateCreatorProfile(
       hosts: ["linkedin.com"],
     });
   }
+  if (
+    updates.additionalLinks !== undefined ||
+    "githubLink" in updates ||
+    "linkedinLink" in updates
+  ) {
+    // Fields left out of the update keep their saved values, so compare against those.
+    const final = { ...creator, ...patch };
+    if (
+      findDuplicateLinks(final.additionalLinks ?? [], [final.githubLink, final.linkedinLink])
+        .length > 0
+    ) {
+      throw apiError("invalid_state", { reason: "duplicate_link" });
+    }
+  }
   if ("countryOfResidence" in updates) {
     patch.countryOfResidence =
       updates.countryOfResidence === null || updates.countryOfResidence === undefined
@@ -361,11 +376,15 @@ export async function updateCreatorProfile(
   );
 }
 
-/** Returns a visible creator profile by creator ID or throws when it is unavailable. */
+/**
+ * Returns an active creator's profile by id, or throws when there is none.
+ *
+ * Every active creator is visible to every company. There is no private
+ * profile to gate on: the flag that would have driven one does not exist.
+ */
 export async function requireCreatorProfileById(
   ctx: QueryCtx | MutationCtx,
   creatorId: Id<"creators">,
-  viewingCompanyId?: Id<"companies">,
 ): Promise<CreatorProfile> {
   const creator = await ctx.db.get("creators", creatorId);
   if (creator === null) {

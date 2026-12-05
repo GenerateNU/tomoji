@@ -114,7 +114,9 @@ just convex-env
 
 Convex reads `WORKOS_CLIENT_ID`, `WORKOS_API_KEY`, `WORKOS_WEBHOOK_SECRET`, and
 `WORKOS_OPERATOR_ORG_ID` from the deployment rather than `.env.local`, and this copies
-all four across along with `S3_MEDIA_BUCKET` and `S3_MEDIA_REGION`.
+all four across along with `S3_MEDIA_BUCKET` and `S3_MEDIA_REGION`. If you have the
+shared `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in `.env.local`, it copies those
+too: Convex signs every upload, so without them uploads fail even on localhost.
 
 The S3 media foundation also requires a bucket and region on **your personal Convex dev
 deployment**. This is a one-time setup for new and existing contributors; pulling the PR
@@ -160,9 +162,11 @@ If all four work, you're set up.
 — you skipped step 4, or never got a secret from a TL. Run `just convex-env`; it tells you
 which one is missing.
 
-**`Missing environment variables: S3_MEDIA_BUCKET, S3_MEDIA_REGION`** — set both on
-your personal Convex deployment with the commands in step 4. `just convex-env` only copies
-WorkOS values; it does not configure S3.
+**`Missing environment variables: S3_MEDIA_BUCKET, S3_MEDIA_REGION`** — fill in both in
+`.env.local` and run `just convex-env` (step 4).
+
+**Uploads fail with `CredentialsProviderError`** — your deployment has no AWS keys. Add the
+shared `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` to `.env.local` and run `just convex-env`.
 
 **Signed in, but the app can't read your identity** — the token's `iss` doesn't match
 `convex/auth.config.ts`. Paste the access token into [jwt.io](https://jwt.io) and compare

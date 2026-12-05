@@ -15,7 +15,6 @@ import { requireNonBlank, isHalfHourTimestamp } from "../lib/validation";
 import { requireMembership } from "./companyUsers";
 import {
   deliverableCreate,
-  hasDeliverables,
   requireAiReviewCriteria,
   insertDeliverables,
   listOpportunityDeliverables,
@@ -43,7 +42,7 @@ export const opportunityCreate = schema
   .omit("_id", "_creationTime", "companyId", "createdBy", "numFilledSlots", "status")
   .extend({
     status: v.union(v.literal("draft"), v.literal("open")),
-    // Required to create it open; a draft can get them later through `deliverables.create`.
+    // Optional even when open; more can be added later through `deliverables.create`.
     deliverables: v.optional(v.array(deliverableCreate)),
     // Selections are association rows, not columns, so they are inputs of their own.
     niches: v.optional(v.array(v.string())),
@@ -203,10 +202,10 @@ async function applyOpportunityClose(
   if (opportunity.status === "closed") return opportunity;
   await ctx.db.patch("opportunities", opportunity._id, { status: "closed" });
   // Enqueued rather than inline: the deadline cron closes up to 50 opportunities
-  // in one transaction, and an opportunity's applications are unbounded.
+  // in one transaction, and an opportunity's applications are unbounded. The
+  // sweep ends every application still waiting on it, not just notifies.
   await ctx.scheduler.runAfter(0, internal.opportunities.notifyClosed, {
     opportunityId: opportunity._id,
-    cursor: null,
   });
   return { ...opportunity, status: "closed" };
 }
@@ -223,30 +222,54 @@ async function applyOpportunityClose(
  * fails and runs again can renotify its own page, which is why the close
  * notice has to stay safe to deliver more than once.
  */
-export async function notifyWaitingApplicantsBatch(
+/**
+ * Ends one bounded batch of applications left waiting on a closed
+ * opportunity, telling each creator and marking it `opportunityClosed`.
+ *
+ * Not a rejection: nobody judged these creators, the thing they applied to
+ * ended. Offers go too, because a closed opportunity cannot be accepted.
+ *
+ * It needs no cursor, for the same reason `markApplicationsFullBatch` needs
+ * none: every row it patches leaves the `pending` and `offered` ranges, so the
+ * next batch reads the next rows and a retry cannot resee a patched row.
+ * Returns whether more may remain.
+ */
+export async function closeWaitingApplicationsBatch(
   ctx: MutationCtx,
   opportunityId: Id<"opportunities">,
-  cursor: string | null,
-): Promise<string | null> {
+): Promise<boolean> {
   const opportunity = await ctx.db.get("opportunities", opportunityId);
-  if (opportunity === null) return null;
-  const page = await ctx.db
-    .query("applications")
-    .withIndex("by_opportunityId_and_status", (q) => q.eq("opportunityId", opportunityId))
-    .paginate({ numItems: APPLICATION_SWEEP_BATCH, cursor });
-  for (const application of page.page) {
-    if (application.status !== "pending" && application.status !== "offered") continue;
-    await notifyCreator(ctx, application.creatorId, {
-      type: "applicationOpportunityClosed",
-      title: `${opportunity.title} has closed`,
-      target: {
-        kind: "application",
-        applicationId: application._id,
-        opportunityId,
-      },
-    });
+  if (opportunity === null) return false;
+  // Rechecked every batch, so reopening part-way through stops the rest.
+  if (opportunity.status !== "closed") return false;
+  const now = Date.now();
+  let budget = APPLICATION_SWEEP_BATCH;
+  for (const status of ["pending", "offered"] as const) {
+    if (budget === 0) return true;
+    const waiting = await ctx.db
+      .query("applications")
+      .withIndex("by_opportunityId_and_status", (q) =>
+        q.eq("opportunityId", opportunityId).eq("status", status),
+      )
+      .take(budget);
+    budget -= waiting.length;
+    for (const application of waiting) {
+      await ctx.db.patch("applications", application._id, {
+        status: "opportunityClosed" as const,
+        statusLastUpdatedAt: now,
+      });
+      await notifyCreator(ctx, application.creatorId, {
+        type: "applicationOpportunityClosed",
+        title: `${opportunity.title} has closed`,
+        target: {
+          kind: "application",
+          applicationId: application._id,
+          opportunityId,
+        },
+      });
+    }
   }
-  return page.isDone ? null : page.continueCursor;
+  return budget === 0;
 }
 
 /** Permanently closes an owned published opportunity, preserving existing commitments. */
@@ -392,9 +415,6 @@ export async function publishOpportunity(
   }
   if (campaign.status !== "open") {
     throw apiError("invalid_state", { reason: "campaign_not_open" });
-  }
-  if (!(await hasDeliverables(ctx, opportunityId))) {
-    throw apiError("invalid_state", { reason: "deliverables_required" });
   }
   // Validate the target state so a deadline allowed on a draft must still be future at publication.
   const normalized = validateOpportunityFields({
@@ -892,9 +912,6 @@ export async function createOpportunity(
   const { title, description } = validateOpportunityFields(fields);
   const { deliverables = [], ...brief } = fields;
   requireAiReviewCriteria(fields.usesAiReviewDefault, deliverables);
-  if (fields.status === "open" && deliverables.length === 0) {
-    throw apiError("invalid_state", { reason: "deliverables_required" });
-  }
   if (campaign.endsAt !== undefined && fields.deadline > campaign.endsAt) {
     throw apiError("invalid_state", { reason: "deadline_after_campaign_end" });
   }

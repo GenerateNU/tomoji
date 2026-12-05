@@ -1,6 +1,5 @@
 "use client";
 
-import type { Id } from "@convex/_generated/dataModel";
 import {
   RiCheckboxCircleLine,
   RiEqualizer2Line,
@@ -8,6 +7,7 @@ import {
   RiListUnordered,
   RiSearchLine,
   RiListCheck2,
+  RiLoader4Line,
   RiStarLine,
 } from "@remixicon/react";
 import { useState } from "react";
@@ -16,6 +16,9 @@ import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { useLoadOnScroll } from "@/hooks/use-load-on-scroll";
+import { cn } from "@/lib/utils";
+import { useLinkedItem } from "@/hooks/use-linked-item";
 import { useOpportunityFeed } from "../hooks/use-opportunity-feed";
 import { NO_FEED_FILTERS, type FeedFilters, type FeedView } from "../lib/types";
 import { FeedSkeleton } from "./feed-skeleton";
@@ -25,12 +28,15 @@ import { OpportunityModal } from "./opportunity-modal";
 import { OpportunityCard } from "./opportunity-card";
 import { OpportunityTable } from "./opportunity-table";
 
-/** The creator's discovery feed: search, filters, grid or list view, and starring. */
-export function CreatorFeed() {
+/**
+ * The creator's discovery feed: search, filters, grid or list view, and starring.
+ * `linkedOpportunityId` comes from `?opportunity=<id>` and opens that opportunity.
+ */
+export function CreatorFeed({ linkedOpportunityId }: { linkedOpportunityId?: string }) {
   const [view, setView] = useState<FeedView>("grid");
   const [filters, setFilters] = useState<FeedFilters>(NO_FEED_FILTERS);
   // Kept after closing so the dialog keeps its content while it animates out.
-  const [selectedId, setSelectedId] = useState<Id<"opportunities"> | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   // Read once per render so every row's "posted N days ago" agrees.
@@ -39,6 +45,11 @@ export function CreatorFeed() {
   const search = useDebouncedValue(filters.search, 300);
   const feed = useOpportunityFeed({ ...filters, search });
   const loading = feed.status === "LoadingFirstPage";
+  const { ref: endRef, pending } = useLoadOnScroll<HTMLDivElement>(
+    feed.status === "CanLoadMore",
+    feed.loadMore,
+  );
+  const loadingMore = pending || feed.status === "LoadingMore";
   const filtered =
     JSON.stringify({ ...filters, starred: false }) !== JSON.stringify(NO_FEED_FILTERS);
   // Filters only the drawer shows, so the button can say some are on.
@@ -49,14 +60,21 @@ export function CreatorFeed() {
     setFilters((current) => ({ ...current, ...changes }));
   }
 
-  function openOpportunity(opportunityId: Id<"opportunities">) {
+  function openOpportunity(opportunityId: string) {
     setSelectedId(opportunityId);
     setModalOpen(true);
   }
 
+  // The modal loads by ID, so a linked opportunity opens even when it isn't on
+  // the loaded page; a bad or hidden ID shows the modal's unavailable state.
+  const changeModalOpen = useLinkedItem("opportunity", linkedOpportunityId, {
+    onOpen: openOpportunity,
+    onOpenChange: setModalOpen,
+  });
+
   return (
     <div className="flex w-full flex-col gap-10 px-4 py-12 sm:px-10 lg:px-16 lg:py-16">
-      <h1 className="text-heading-lg text-gray-950">Opportunities</h1>
+      <h1 className="text-heading-lg font-medium text-gray-950">Opportunities</h1>
 
       <section aria-label="Filters" className="flex flex-wrap items-end gap-3">
         <TextField
@@ -150,20 +168,29 @@ export function CreatorFeed() {
           <OpportunityTable opportunities={feed.results} now={now} onOpen={openOpportunity} />
         )}
 
-        {(feed.status === "CanLoadMore" || feed.status === "LoadingMore") && (
-          <Button
-            variant="secondary-subtle"
-            className="self-center"
-            disabled={feed.status === "LoadingMore"}
-            onClick={feed.loadMore}
-          >
-            {feed.status === "LoadingMore" ? "Loading…" : "Load more"}
-          </Button>
-        )}
+        <div ref={endRef} aria-hidden className="h-px" />
+        <p
+          role="status"
+          className={cn(
+            "flex items-center gap-2 self-center text-body-sm text-gray-500",
+            !loadingMore && "sr-only",
+          )}
+        >
+          {loadingMore && (
+            <>
+              <RiLoader4Line aria-hidden className="size-4 motion-safe:animate-spin" />
+              Loading more opportunities…
+            </>
+          )}
+        </p>
       </section>
 
       {selectedId !== null && (
-        <OpportunityModal opportunityId={selectedId} open={modalOpen} onOpenChange={setModalOpen} />
+        <OpportunityModal
+          opportunityId={selectedId}
+          open={modalOpen}
+          onOpenChange={changeModalOpen}
+        />
       )}
     </div>
   );

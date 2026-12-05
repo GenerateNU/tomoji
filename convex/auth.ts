@@ -1,7 +1,7 @@
 import { AuthKit, type AuthFunctions } from "@convex-dev/workos-authkit";
 import { components, internal } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
-import { toCompanyRole } from "./lib/identity";
+import { membershipFrom, membershipRefFrom } from "./lib/identity";
 import {
   closeInvite,
   invitationFrom,
@@ -31,24 +31,6 @@ export const authKit = new AuthKit<DataModel>(components.workOSAuthKit, {
     "invitation.resent",
   ],
 });
-
-type WorkosMembership = {
-  userId: string;
-  organizationId: string;
-  organizationName: string;
-  role: { slug: string };
-  status: string;
-};
-
-function membershipFrom(data: WorkosMembership) {
-  return {
-    workosUserId: data.userId,
-    organizationId: data.organizationId,
-    organizationName: data.organizationName,
-    role: toCompanyRole(data.role.slug),
-    status: data.status,
-  };
-}
 
 export const { authKitEvent } = authKit.events({
   "user.created": async (ctx, event) => {
@@ -96,10 +78,7 @@ export const { authKitEvent } = authKit.events({
     await refreshInvite(ctx, invitationFrom(event.data as WorkosInvitation));
   },
   "organization_membership.deleted": async (ctx, event) => {
-    await removeMembership(ctx, {
-      workosUserId: event.data.userId,
-      organizationId: event.data.organizationId,
-    });
+    await removeMembership(ctx, { ...membershipRefFrom(event.data), deleted: true });
   },
 });
 

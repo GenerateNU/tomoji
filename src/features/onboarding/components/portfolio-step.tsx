@@ -6,11 +6,14 @@ import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { useMutation } from "convex/react";
 import { RiAddLine, RiDeleteBinLine } from "@remixicon/react";
+import { errorReason } from "@/lib/errors";
 import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
 import { iconProps } from "@/lib/icons";
 import { useOnboardingDraft } from "../hooks/use-onboarding-draft";
-import { linkError, normalizeLink } from "../lib/validation";
+import { ONBOARDING_LABELS, previousPath, stepIndex } from "../lib/steps";
+import { DUPLICATE_LINK_ERROR } from "@/features/profile/lib/links";
+import { additionalLinkErrors, duplicateLinks, linkError, normalizeLink } from "../lib/validation";
 import { OnboardingShell, StepHeading } from "./onboarding-shell";
 import { ProfilePreview } from "./profile-preview";
 import { StepActions } from "./step-actions";
@@ -38,14 +41,19 @@ export function PortfolioStep({
   const completeOnboarding = useMutation(api.creators.completeOnboarding);
   const [errors, setErrors] = useState<Errors>({ additional: {} });
   const [pending, setPending] = useState(false);
+  const [showDuplicates, setShowDuplicates] = useState(false);
+  // Computed every render but only shown once a link field loses focus or
+  // Continue is pressed, so typing doesn't flash errors. Editing any link hides
+  // them again until the next blur. Only the later copy is marked: a row that
+  // repeats an earlier row, GitHub or LinkedIn.
+  const duplicates = duplicateLinks(draft.additionalLinks, [draft.githubLink, draft.linkedinLink]);
+  const duplicateError = (isDuplicate: boolean) =>
+    showDuplicates && isDuplicate ? DUPLICATE_LINK_ERROR : undefined;
 
   function setLink(index: number, value: string) {
-    setErrors((current) => ({
-      ...current,
-      additional: Object.fromEntries(
-        Object.entries(current.additional).filter(([key]) => Number(key) !== index),
-      ),
-    }));
+    // A duplicate error depends on every row, so editing one clears them all.
+    setShowDuplicates(false);
+    setErrors((current) => ({ ...current, additional: {} }));
     setDraft({
       additionalLinks: draft.additionalLinks.map((link, position) =>
         position === index ? value : link,
@@ -55,13 +63,11 @@ export function PortfolioStep({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
-    const additional: Record<number, string> = {};
-    draft.additionalLinks.forEach((link, index) => {
-      // A blank extra row is simply dropped rather than reported.
-      if (link.trim() === "") return;
-      const message = linkError(link);
-      if (message !== null) additional[index] = message;
-    });
+    setShowDuplicates(true);
+    const additional = additionalLinkErrors(draft.additionalLinks, [
+      draft.githubLink,
+      draft.linkedinLink,
+    ]);
     const found: Errors = {
       github: linkError(draft.githubLink) ?? undefined,
       linkedin: linkError(draft.linkedinLink) ?? undefined,
@@ -87,15 +93,21 @@ export function PortfolioStep({
       });
       await completeOnboarding({});
       router.push("/onboarding/ready");
-    } catch {
-      setErrors({ ...found, github: "We couldn't save your profile. Try again." });
+    } catch (error) {
+      const duplicate = errorReason(error) === "duplicate_link";
+      if (duplicate) setShowDuplicates(true);
+      setErrors({
+        ...found,
+        github: duplicate ? DUPLICATE_LINK_ERROR : "We couldn't save your profile. Try again.",
+      });
       setPending(false);
     }
   }
 
   return (
     <OnboardingShell
-      slug="portfolio"
+      steps={ONBOARDING_LABELS}
+      current={stepIndex("portfolio")}
       asideClassName="bg-blue-subtle/40"
       aside={
         <ProfilePreview
@@ -119,9 +131,11 @@ export function PortfolioStep({
             inputMode="url"
             value={draft.githubLink}
             error={errors.github}
+            onBlur={() => setShowDuplicates(true)}
             onChange={(event) => {
               setDraft({ githubLink: event.target.value });
-              setErrors((current) => ({ ...current, github: undefined }));
+              setShowDuplicates(false);
+              setErrors((current) => ({ ...current, github: undefined, additional: {} }));
             }}
           />
           <TextField
@@ -130,9 +144,11 @@ export function PortfolioStep({
             inputMode="url"
             value={draft.linkedinLink}
             error={errors.linkedin}
+            onBlur={() => setShowDuplicates(true)}
             onChange={(event) => {
               setDraft({ linkedinLink: event.target.value });
-              setErrors((current) => ({ ...current, linkedin: undefined }));
+              setShowDuplicates(false);
+              setErrors((current) => ({ ...current, linkedin: undefined, additional: {} }));
             }}
           />
 
@@ -144,20 +160,23 @@ export function PortfolioStep({
                 placeholder="Enter URL"
                 inputMode="url"
                 value={link}
-                error={errors.additional[index]}
+                error={errors.additional[index] ?? duplicateError(duplicates.includes(index))}
+                onBlur={() => setShowDuplicates(true)}
                 onChange={(event) => setLink(index, event.target.value)}
               />
               <button
                 type="button"
                 aria-label={`Remove link ${index + 1}`}
                 className="mt-9 shrink-0 cursor-pointer rounded-xs p-1 text-gray-500 transition-colors outline-none hover:text-gray-950 focus-visible:ring-4 focus-visible:ring-blue-primary/25"
-                onClick={() =>
+                onClick={() => {
+                  // Rows shift up, so per-row errors would land on the wrong link.
+                  setErrors((current) => ({ ...current, additional: {} }));
                   setDraft({
                     additionalLinks: draft.additionalLinks.filter(
                       (_, position) => position !== index,
                     ),
-                  })
-                }
+                  });
+                }}
               >
                 <RiDeleteBinLine {...iconProps} size={18} />
               </button>
@@ -178,7 +197,11 @@ export function PortfolioStep({
           )}
         </div>
 
-        <StepActions slug="portfolio" pending={pending} pendingLabel="Saving your profile…" />
+        <StepActions
+          back={previousPath("portfolio")}
+          pending={pending}
+          pendingLabel="Saving your profile…"
+        />
       </form>
     </OnboardingShell>
   );

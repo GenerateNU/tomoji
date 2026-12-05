@@ -2,7 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { getCompanyByWorkosId } from "../../models/companies";
+import { createCompany, getCompanyByWorkosId } from "../../models/companies";
 import { getCompanyUserByUserId } from "../../models/companyUsers";
 import { getCreatorByUserId } from "../../models/creators";
 import {
@@ -14,6 +14,7 @@ import {
   requireRole,
   requireUser,
   setUserActive,
+  splitFullName,
   syncMembership,
   upsertUser,
 } from "../../models/users";
@@ -449,6 +450,61 @@ describe("applyMembership", () => {
     expect(memberships).toHaveLength(1);
   });
 
+  test("ignores an unknown organization when the event has no name", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "nameless" });
+
+    await t.run(
+      async (ctx) =>
+        await applyMembership(ctx, {
+          workosUserId: "nameless",
+          organizationId: "org_unknown",
+          role: "admin",
+        }),
+    );
+
+    const after = await t.run(async (ctx) => ({
+      user: await getUserByWorkosId(ctx, "nameless"),
+      companies: await ctx.db.query("companies").collect(),
+      memberships: await ctx.db.query("companyUsers").collect(),
+    }));
+    // Left a creator rather than half-converted, and nothing was written.
+    expect(after.user?.role).toBe("creator");
+    expect(after.companies).toHaveLength(0);
+    expect(after.memberships).toHaveLength(0);
+  });
+
+  test("joins a company that already exists even when the event has no name", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "joiner" });
+    await t.run(
+      async (ctx) =>
+        await ctx.db.insert("companies", {
+          workosId: "org_premade",
+          name: "Premade Co",
+          isActive: true,
+        }),
+    );
+
+    await t.run(
+      async (ctx) =>
+        await applyMembership(ctx, {
+          workosUserId: "joiner",
+          organizationId: "org_premade",
+          role: "admin",
+        }),
+    );
+
+    const after = await t.run(async (ctx) => ({
+      user: await getUserByWorkosId(ctx, "joiner"),
+      companies: await ctx.db.query("companies").collect(),
+      memberships: await ctx.db.query("companyUsers").collect(),
+    }));
+    expect(after.user?.role).toBe("company");
+    expect(after.companies).toHaveLength(1);
+    expect(after.memberships).toHaveLength(1);
+  });
+
   test("two members share one company row", async () => {
     const t = convexTest(schema, modules);
     await seedUser(t, { subject: "u7", org: { id: "org_acme" } });
@@ -459,6 +515,47 @@ describe("applyMembership", () => {
       memberships: (await ctx.db.query("companyUsers").collect()).length,
     }));
     expect(counts).toEqual({ companies: 1, memberships: 2 });
+  });
+
+  test("records the folded name so a later signup cannot claim it", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "invited_member" });
+    await t.run(async (ctx) => {
+      await applyMembership(ctx, {
+        workosUserId: "invited_member",
+        organizationId: "org_fresh",
+        organizationName: "  Acme   Tools ",
+        role: "admin",
+      });
+    });
+
+    const company = await t.run(
+      async (ctx) => await ctx.db.query("companies").withIndex("by_workosId").unique(),
+    );
+    expect(company?.nameKey).toBe("acme tools");
+  });
+
+  /**
+   * WorkOS has already made the organization and the membership by the time
+   * this runs, so refusing a duplicate name would strand whoever accepted the
+   * invitation. Only a signup, where there is someone to tell, refuses.
+   */
+  test("accepts a name another company already uses", async () => {
+    const t = convexTest(schema, modules);
+    await t.run(async (ctx) => await createCompany(ctx, { workosId: "org_one", name: "Acme" }));
+    await seedUser(t, { subject: "second_acme" });
+
+    await t.run(async (ctx) => {
+      await applyMembership(ctx, {
+        workosUserId: "second_acme",
+        organizationId: "org_two",
+        organizationName: "acme",
+        role: "admin",
+      });
+    });
+
+    const companies = await t.run(async (ctx) => await ctx.db.query("companies").collect());
+    expect(companies.map((c) => c.nameKey)).toEqual(["acme", "acme"]);
   });
 
   test("a role change updates the membership in place", async () => {
@@ -1498,5 +1595,172 @@ describe("the Tomoji staff org", () => {
     await seedUser(t, { subject: "staff6", org: { id: "org_acme" } });
 
     expect(await requireSeededUser(t, "staff6")).toMatchObject({ role: "company" });
+  });
+});
+
+describe("splitFullName", () => {
+  test.each([
+    { name: "  Ada   Lovelace  ", expected: { firstName: "Ada", lastName: "Lovelace" } },
+    { name: "Ada Augusta King", expected: { firstName: "Ada", lastName: "Augusta King" } },
+    { name: "Cher", expected: { firstName: "Cher", lastName: "" } },
+  ])("splits $name into $expected", ({ name, expected }) => {
+    expect(splitFullName(name)).toEqual(expected);
+  });
+
+  test.each([
+    { label: "whitespace-only", name: " \t\n ", reason: "name_blank" },
+    { label: "over 100 characters", name: "a".repeat(101), reason: "name_too_long" },
+  ])("rejects a $label name", async ({ name, reason }) => {
+    await expectApiError(async () => splitFullName(name), "invalid_state", reason);
+  });
+});
+
+describe("membership ordering", () => {
+  const day = (n: number) => Date.UTC(2026, 11, n);
+
+  async function sync(
+    t: TestConvex,
+    subject: string,
+    membership: {
+      id: string;
+      at: number;
+      status?: string;
+      role?: "admin" | "member";
+      orgId?: string;
+      orgName?: string;
+    },
+  ) {
+    await t.run(async (ctx) => {
+      await syncMembership(ctx, {
+        workosUserId: subject,
+        organizationId: membership.orgId ?? "org_acme",
+        organizationName: membership.orgName ?? "Acme",
+        role: membership.role ?? "admin",
+        status: membership.status ?? "active",
+        workosMembershipId: membership.id,
+        workosUpdatedAt: membership.at,
+      });
+    });
+  }
+
+  async function end(
+    t: TestConvex,
+    subject: string,
+    membership: { id: string; at?: number; deleted: boolean; orgId?: string },
+  ) {
+    await t.run(async (ctx) => {
+      await removeMembership(ctx, {
+        workosUserId: subject,
+        organizationId: membership.orgId ?? "org_acme",
+        workosMembershipId: membership.id,
+        workosUpdatedAt: membership.at,
+        deleted: membership.deleted,
+      });
+    });
+  }
+
+  /** The user's membership rows, oldest first. */
+  async function rowsOf(t: TestConvex, subject: string) {
+    return await t.run(async (ctx) => {
+      const user = await requireSeededUserInCtx(ctx, subject);
+      return await ctx.db
+        .query("companyUsers")
+        .withIndex("by_userId", (q) => q.eq("userId", user._id))
+        .collect();
+    });
+  }
+
+  async function onlyRow(t: TestConvex, subject: string) {
+    const rows = await rowsOf(t, subject);
+    expect(rows).toHaveLength(1);
+    return rows[0]!;
+  }
+
+  test("a deleted membership stays removed when the same membership later arrives active", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "ord_dead" });
+    await sync(t, "ord_dead", { id: "om_x", at: day(2) });
+    await end(t, "ord_dead", { id: "om_x", at: day(3), deleted: true });
+
+    await sync(t, "ord_dead", { id: "om_x", at: day(9) });
+
+    expect(await onlyRow(t, "ord_dead")).toMatchObject({ isActive: false });
+  });
+
+  test("a new membership id with a newer timestamp rejoins after a delete", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "ord_rejoin" });
+    await sync(t, "ord_rejoin", { id: "om_x", at: day(2) });
+    await end(t, "ord_rejoin", { id: "om_x", at: day(3), deleted: true });
+
+    await sync(t, "ord_rejoin", { id: "om_y", at: day(9), role: "member" });
+
+    const row = await onlyRow(t, "ord_rejoin");
+    expect(row).toMatchObject({
+      isActive: true,
+      role: "member",
+      workosMembershipId: "om_y",
+      workosUpdatedAt: day(9),
+    });
+    expect(row.workosMembershipDeleted).toBeFalsy();
+  });
+
+  test("a delete of a newer membership id keeps a late active event for it out", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "ord_new_id_delete" });
+    await sync(t, "ord_new_id_delete", { id: "om_x", at: day(1) });
+    await end(t, "ord_new_id_delete", { id: "om_x", at: day(1), deleted: true });
+
+    await end(t, "ord_new_id_delete", { id: "om_y", at: day(3), deleted: true });
+    await sync(t, "ord_new_id_delete", { id: "om_y", at: day(2) });
+
+    expect(await onlyRow(t, "ord_new_id_delete")).toMatchObject({
+      isActive: false,
+      workosMembershipId: "om_y",
+      workosMembershipDeleted: true,
+    });
+  });
+
+  test("an end event advances the timestamp of an already inactive membership", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "ord_inactive_advance" });
+    await sync(t, "ord_inactive_advance", { id: "om_x", at: day(1) });
+    await sync(t, "ord_inactive_advance", { id: "om_x", at: day(3), status: "inactive" });
+    await sync(t, "ord_inactive_advance", { id: "om_x", at: day(5), status: "inactive" });
+
+    await sync(t, "ord_inactive_advance", { id: "om_x", at: day(4) });
+
+    expect(await onlyRow(t, "ord_inactive_advance")).toMatchObject({
+      isActive: false,
+      workosUpdatedAt: day(5),
+    });
+  });
+
+  test("a row that predates the ordering fields accepts an event and records them", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "ord_legacy", org: { id: "org_acme", role: "member" } });
+
+    await sync(t, "ord_legacy", { id: "om_x", at: day(2), role: "admin" });
+
+    expect(await onlyRow(t, "ord_legacy")).toMatchObject({
+      role: "admin",
+      workosMembershipId: "om_x",
+      workosUpdatedAt: day(2),
+    });
+  });
+
+  test("a stale event for a former company is a no-op while the user is active elsewhere", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "ord_elsewhere" });
+    await sync(t, "ord_elsewhere", { id: "om_a", at: day(2), orgId: "org_a", orgName: "Alpha" });
+    await end(t, "ord_elsewhere", { id: "om_a", at: day(3), deleted: true, orgId: "org_a" });
+    await sync(t, "ord_elsewhere", { id: "om_b", at: day(4), orgId: "org_b", orgName: "Beta" });
+
+    await sync(t, "ord_elsewhere", { id: "om_a", at: day(5), orgId: "org_a", orgName: "Alpha" });
+
+    const rows = await rowsOf(t, "ord_elsewhere");
+    expect(rows).toHaveLength(2);
+    expect(rows.filter((row) => row.isActive)).toHaveLength(1);
+    expect(await requireSeededUser(t, "ord_elsewhere")).toMatchObject({ isActive: true });
   });
 });

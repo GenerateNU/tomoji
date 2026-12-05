@@ -87,7 +87,7 @@ export function CompanyCampaigns() {
             <div
               aria-busy="true"
               aria-label="Loading campaigns"
-              className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3"
+              className="grid gap-4 md:grid-cols-2 lg:grid-cols-3"
             >
               {[0, 1, 2].map((key) => (
                 <Skeleton key={key} className="h-60 rounded-lg" />
@@ -96,7 +96,7 @@ export function CompanyCampaigns() {
           ) : results.length === 0 ? (
             <EmptyState className="py-24">No campaigns to show</EmptyState>
           ) : view === "grid" ? (
-            <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {results.map((campaign) => (
                 <CampaignCard key={campaign._id} campaign={campaign} now={now} />
               ))}

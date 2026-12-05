@@ -654,10 +654,7 @@ export function CreateOpportunityModal({
       {/* The stepper stays put while the step's fields scroll under it. */}
       <div className="flex h-full flex-col gap-8">
         <Stepper steps={STEPS.map((s) => s.label)} current={step} className="shrink-0" />
-        <div
-          ref={body}
-          className="flex min-h-0 flex-1 flex-col gap-8 overflow-x-hidden overflow-y-auto"
-        >
+        <div ref={body} className="-m-1 flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto p-1">
           {current.step === "confirm" ? (
             input && (
               <section className="flex flex-col gap-4">

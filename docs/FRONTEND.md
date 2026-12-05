@@ -157,6 +157,38 @@ tooltips, and "Change ..." once an image exists) that upload as soon as a file i
 - **Deleting an account** signs the user out straight away. The account is already gone on
   the server, so the dialog stays pending rather than reading anything further.
 
+### Company Pay out
+
+`/payouts` (sidebar "Pay out") is where company users review creators' weekly
+earnings and pay them; everything lives in `features/payouts/`. Unpaid lists payouts
+waiting for approval (`payouts.listForCompany` with `tab: "pending"`), Past payments
+lists approved ones with when the money reached the creator, and Held payments lists
+those an open dispute holds: waiting on a disputed assignment, or approved but stopped
+before the charge. Each held row shows a Dispute open chip whose info icon (a hover
+tooltip) says the payment is withheld; they return when the dispute closes.
+
+Pay and Pay all confirm on Release payment? and approve (`payouts.approveMany`, up to
+50 at once). It shows a processing state; paying one creator ends on its receipt, and
+Pay all closes with a "N payments released, $X in total." toast. The row menu's View
+earnings opens Weekly Earnings, read-only. Rows don't open anything themselves.
+
+A payment that didn't go through raises a banner, shows its reason in Past payments
+(`lib/payout-issues.ts`), and its receipt says what happens next; after a declined
+card an admin can Try again (`payments.retry`). Column headers sort the rows loaded so
+far (`lib/payout-sort.ts`), as Applications does. The totals count to new values with
+`AnimatedNumber` (`components/animated-number.tsx`, ported from the hi-fi library:
+450ms ease-in-out, none with reduced motion). Loading states show only past 400ms
+(`DelayedLoading`), so quick loads don't flash.
+
+Companies don't connect a Stripe account. An admin saves a card on Stripe's Checkout
+page (`stripeCustomers.setupPaymentMethod`, returning to `/payouts`); a webhook stores
+it, so the page shows "Saving your card" until `stripeCustomers.me` reports it. The
+page never shows card details: with a usable card there is no banner, and without one
+the banner asks for one and Pay is disabled; the server refuses with
+`payment_method_required` either way. Members see payouts and the banner but no Pay or
+card controls. Publishing or resuming an opportunity also needs the card, and its flows
+show `PAYMENT_CARD_REQUIRED` when refused.
+
 ### The operator dashboard
 
 Tomoji staff get their own nav (`operatorNavItems`) over four routes: `/` (platform
@@ -268,17 +300,17 @@ We should account for all the states a user might encounter when interacting wit
 
 The main goal is to make sure users understand what's happening, whether their action succeeded, and what they should do next.
 
-| Situation                    | Expected behavior                                                                                   |
-| ---------------------------- | --------------------------------------------------------------------------------------------------- |
-| Data is loading              | Show a skeleton that resembles the content being loaded to minimize layout shifts.                  |
-| Data fails to load           | Display a useful error message and provide a way to retry.                                          |
-| No data is available         | Explain the empty state and suggest an appropriate next step, such as "Create your first campaign." |
-| A form is submitting         | Disable the submit button and display a loading indicator to prevent duplicate submissions.         |
-| An action succeeds           | Confirm the result through a toast, inline message, or visible UI update.                           |
-| Input is invalid             | Validate input as users interact with the form and prevent invalid submissions.                     |
-| An action takes a while      | Show progress or indicate which step is currently running.                                          |
-| A user is typing into search | Debounce input to avoid triggering unnecessary queries.                                             |
-| An action is destructive     | Ask for confirmation and clearly explain what will happen.                                          |
+| Situation                    | Expected behavior                                                                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Data is loading              | Show a skeleton that resembles the content being loaded to minimize layout shifts.                                                    |
+| Data fails to load           | Display a useful error message and provide a way to retry.                                                                            |
+| No data is available         | Explain the empty state and suggest an appropriate next step, such as "Create your first campaign."                                   |
+| A form is submitting         | Disable the submit button and display a loading indicator to prevent duplicate submissions.                                           |
+| An action succeeds           | Confirm the result through a toast (centered at the bottom, no close button, dismisses itself), inline message, or visible UI update. |
+| Input is invalid             | Validate input as users interact with the form and prevent invalid submissions.                                                       |
+| An action takes a while      | Show progress or indicate which step is currently running.                                                                            |
+| A user is typing into search | Debounce input to avoid triggering unnecessary queries.                                                                               |
+| An action is destructive     | Ask for confirmation and clearly explain what will happen.                                                                            |
 
 ### Where should these states be handled?
 

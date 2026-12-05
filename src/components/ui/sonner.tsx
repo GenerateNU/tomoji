@@ -9,13 +9,14 @@ import { IconContainer } from "@/components/icon-container";
  * Shares accessible toast feedback and the application's color tokens.
  * Styled as Figma's "Toast": a floating card with a tinted status icon, gray
  * message text with the affected item in medium weight (wrap it in a
- * `font-medium` span), a subtle action button, and a close button.
+ * `font-medium` span), and a subtle action button. Centered at the bottom,
+ * with no close button: toasts dismiss themselves after a few seconds.
  */
 export function Toaster({ style, toastOptions, ...props }: ToasterProps) {
   return (
     <Sonner
       theme="light"
-      closeButton
+      position="bottom-center"
       icons={{
         success: <IconContainer tone="success" />,
         info: <IconContainer tone="neutral" />,
@@ -33,7 +34,7 @@ export function Toaster({ style, toastOptions, ...props }: ToasterProps) {
       }
       // Sonner's own styles are more specific than utilities, hence the `!`s.
       // Figma's toast is one line as wide as its message (Sonner fixes the
-      // width), truncating a long item name, with the close button inline.
+      // width), truncating a long item name.
       toastOptions={{
         ...toastOptions,
         classNames: {
@@ -47,8 +48,6 @@ export function Toaster({ style, toastOptions, ...props }: ToasterProps) {
           // actions and 16px between them.
           actionButton:
             "ml-3! h-8.25! shrink-0! rounded-sm! bg-gray-50! px-3! text-body! font-medium! text-foreground! hover:bg-[color-mix(in_srgb,var(--color-gray-50),black_6%)]!",
-          closeButton:
-            "static! order-last ml-1! size-4! shrink-0! transform-none! border-0! bg-transparent! text-gray-500! hover:bg-transparent! [&_svg]:size-4!",
           ...toastOptions?.classNames,
         },
       }}

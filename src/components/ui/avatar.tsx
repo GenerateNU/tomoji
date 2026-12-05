@@ -127,7 +127,7 @@ function Avatar(props: AvatarProps) {
     <AvatarBase
       {...props}
       shape="rounded-full"
-      initialsClass="bg-blue-subtle text-blue-primary"
+      initialsClass="bg-gray-50 text-gray-700"
       Placeholder={RiUser3Fill}
     />
   );
@@ -170,7 +170,7 @@ function AvatarFallback({ className, children, ...props }: AvatarPrimitive.Fallb
       data-slot="avatar-fallback"
       data-empty={empty || undefined}
       className={cn(
-        "flex size-full items-center justify-center bg-blue-subtle text-body-xs font-medium text-primary group-data-[shape=square]/avatar:bg-gray-50 group-data-[shape=square]/avatar:text-gray-700 data-empty:bg-gray-50 data-empty:text-gray-400",
+        "flex size-full items-center justify-center bg-gray-50 text-body-xs font-medium text-gray-700 data-empty:text-gray-400",
         "group-data-[size=default]/avatar:text-body-sm group-data-[size=lg]/avatar:text-body group-data-[size=xl]/avatar:text-body-lg",
         "[&>svg]:size-3.5 group-data-[size=default]/avatar:[&>svg]:size-4.5 group-data-[size=lg]/avatar:[&>svg]:size-6 group-data-[size=xl]/avatar:[&>svg]:size-7",
         className,

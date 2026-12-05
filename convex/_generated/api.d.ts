@@ -66,6 +66,7 @@ import type * as migrations_runner from "../migrations/runner.js";
 import type * as models_aiReviewAttempts from "../models/aiReviewAttempts.js";
 import type * as models_applications from "../models/applications.js";
 import type * as models_assignments from "../models/assignments.js";
+import type * as models_campaignCreators from "../models/campaignCreators.js";
 import type * as models_campaigns from "../models/campaigns.js";
 import type * as models_catalog from "../models/catalog.js";
 import type * as models_companies from "../models/companies.js";
@@ -199,6 +200,7 @@ declare const fullApi: ApiFromModules<{
   "models/aiReviewAttempts": typeof models_aiReviewAttempts;
   "models/applications": typeof models_applications;
   "models/assignments": typeof models_assignments;
+  "models/campaignCreators": typeof models_campaignCreators;
   "models/campaigns": typeof models_campaigns;
   "models/catalog": typeof models_catalog;
   "models/companies": typeof models_companies;

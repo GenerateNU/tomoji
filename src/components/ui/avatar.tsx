@@ -122,12 +122,15 @@ function AvatarBase({
   );
 }
 
-function Avatar(props: AvatarProps) {
+/** `neutral` draws initials in gray, for lists of people where the brand tint would be noise. */
+function Avatar({ tone = "primary", ...props }: AvatarProps & { tone?: "primary" | "neutral" }) {
   return (
     <AvatarBase
       {...props}
       shape="rounded-full"
-      initialsClass="bg-blue-subtle text-blue-primary"
+      initialsClass={
+        tone === "neutral" ? "bg-gray-50 text-gray-700" : "bg-blue-subtle text-blue-primary"
+      }
       Placeholder={RiUser3Fill}
     />
   );

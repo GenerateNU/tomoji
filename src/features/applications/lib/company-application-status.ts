@@ -12,8 +12,8 @@ type StatusTag = { label: string; tone: "primary" | "neutral" | "destructive" };
  */
 const LABELS: Record<Doc<"applications">["status"], StatusTag> = {
   pending: { label: "Applied", tone: "neutral" },
-  offered: { label: "Offer sent", tone: "primary" },
-  accepted: { label: "Offer accepted", tone: "primary" },
+  offered: { label: "Offer sent", tone: "neutral" },
+  accepted: { label: "Accepted", tone: "primary" },
   declined: { label: "Declined", tone: "neutral" },
   rejected: { label: "Rejected", tone: "neutral" },
   offerExpired: { label: "Offer expired", tone: "neutral" },

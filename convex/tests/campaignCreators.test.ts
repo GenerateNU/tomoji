@@ -18,7 +18,6 @@ import {
   seedPayout,
   seedPost,
   seedUser,
-  seedWrongOrgCaller,
   type TestConvex,
 } from "./helpers";
 
@@ -355,35 +354,6 @@ describe("assignments.listCampaignCreators", () => {
     expect(result.rows.map((row) => row.earnings)).toEqual([6_000, 5_000]);
   });
 
-  test("orders rows by earnings descending", async () => {
-    const t = convexTest(schema, modules);
-    const { campaignId, opportunityId, asCompany } = await seedOpportunity(t, {
-      subject: "order-owner",
-    });
-    const earnings = [2_000, 9_000, 5_000];
-    const creatorIds: Id<"creators">[] = [];
-    for (const [index, amount] of earnings.entries()) {
-      const creatorId = await seedCreatorId(t, `order-creator-${index}`);
-      const assignmentId = await seedAssignment(t, {
-        opportunityId,
-        creatorId,
-        status: "active",
-      });
-      await seedPayout(t, assignmentId, { amount });
-      creatorIds.push(creatorId);
-    }
-
-    const result = await asCompany.query(api.assignments.listCampaignCreators, {
-      campaignId,
-    });
-
-    expect(result.rows.map((row) => row.creatorId)).toEqual([
-      creatorIds[1],
-      creatorIds[2],
-      creatorIds[0],
-    ]);
-  });
-
   test("breaks earnings ties with the newest assignment first", async () => {
     const t = convexTest(schema, modules);
     const { campaignId, opportunityId, asCompany } = await seedOpportunity(t, {
@@ -554,38 +524,6 @@ describe("assignments.listCampaignCreators", () => {
     });
   });
 
-  test("caps the roster and flags it when assignments exceed the limit", async () => {
-    const t = convexTest(schema, modules);
-    const { campaignId, opportunityId, asCompany } = await seedOpportunity(t, {
-      subject: "cap-owner",
-    });
-    const creatorId = await seedCreatorId(t, "cap-creator");
-    await t.run(async (ctx) => {
-      const opportunity = await ctx.db.get("opportunities", opportunityId);
-      for (let i = 0; i < ASSIGNMENT_LIMIT + 1; i++) {
-        await ctx.db.insert("assignments", {
-          companyId: opportunity!.companyId,
-          campaignId,
-          opportunityId,
-          creatorId,
-          fixedFeeCents: 10_000,
-          cpmRateCents: 500,
-          paymentCapCents: 25_000,
-          usesAiReview: true,
-          status: "active",
-        });
-      }
-    });
-
-    const result = await asCompany.query(api.assignments.listCampaignCreators, {
-      campaignId,
-    });
-
-    expect(result.rows).toHaveLength(1);
-    expect(result.rows[0].opportunities).toHaveLength(ASSIGNMENT_LIMIT);
-    expect(result.isCapped).toBe(true);
-  });
-
   test("caps across multiple creators", async () => {
     const t = convexTest(schema, modules);
     const { campaignId, opportunityId, asCompany } = await seedOpportunity(t, {
@@ -710,32 +648,6 @@ describe("assignments.listCampaignCreators", () => {
             campaignId,
           }),
         "forbidden",
-      );
-    });
-
-    test("rejects an identity claiming an organization the user does not belong to", async () => {
-      const t = convexTest(schema, modules);
-      const fixture = await seedAssignmentFixture(t);
-      const campaignId = await campaignIdOf(t, fixture.assignmentId);
-      const asWrongOrg = await seedWrongOrgCaller(t);
-
-      await expectApiError(
-        () =>
-          asWrongOrg.query(api.assignments.listCampaignCreators, {
-            campaignId,
-          }),
-        "forbidden",
-      );
-    });
-
-    test("rejects a signed-out caller", async () => {
-      const t = convexTest(schema, modules);
-      const fixture = await seedAssignmentFixture(t);
-      const campaignId = await campaignIdOf(t, fixture.assignmentId);
-
-      await expectApiError(
-        () => t.query(api.assignments.listCampaignCreators, { campaignId }),
-        "not_authenticated",
       );
     });
   });

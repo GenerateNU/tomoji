@@ -68,10 +68,7 @@ function Dashboard({ campaignId }: { campaignId: Id<"campaigns"> }) {
   return (
     <div className="flex w-full flex-col md:min-h-svh md:flex-row">
       <CampaignNav title={campaign?.title} />
-      <CampaignOpportunities
-        campaignId={campaignId}
-        campaign={campaign}
-      />
+      <CampaignOpportunities campaignId={campaignId} campaign={campaign} />
     </div>
   );
 }

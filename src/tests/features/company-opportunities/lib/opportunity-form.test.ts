@@ -97,9 +97,13 @@ describe("validateOpportunityStep", () => {
   });
 
   it("rejects a deadline that has passed", () => {
-    const errors = validateOpportunityStep({ ...filled, deadlineDate: "2026-11-13" }, "application", {
-      now,
-    });
+    const errors = validateOpportunityStep(
+      { ...filled, deadlineDate: "2026-11-13" },
+      "application",
+      {
+        now,
+      },
+    );
     expect(errors.deadlineDate).toBeDefined();
   });
 

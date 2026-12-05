@@ -12,11 +12,7 @@ import { Stepper } from "@/components/stepper";
 import { Button } from "@/components/ui/button";
 import { errorMessage, errorReason } from "@/lib/errors";
 import { formatMoney } from "@/lib/money";
-import {
-  labelOf,
-  useCatalogOptions,
-  type CatalogOptions,
-} from "../hooks/use-catalog-options";
+import { labelOf, useCatalogOptions, type CatalogOptions } from "../hooks/use-catalog-options";
 import {
   EMPTY_OPPORTUNITY_FORM,
   FOLLOWER_RANGES,
@@ -76,18 +72,9 @@ const CONFIRM = STEPS.length - 1;
 /** Backend reasons that point at one field, with what to tell the user there. */
 const FIELD_ERRORS: Record<string, [field: string, message: string]> = {
   invalid_deadline: ["deadlineDate", "Pick a date from today on."],
-  deadline_after_campaign_end: [
-    "deadlineDate",
-    "The deadline must fall before the campaign ends.",
-  ],
-  invalid_product_access_link: [
-    "productAccessLink",
-    "Enter a full web address.",
-  ],
-  ai_review_criteria_required: [
-    "deliverables",
-    "AI review needs criteria on every assignment.",
-  ],
+  deadline_after_campaign_end: ["deadlineDate", "The deadline must fall before the campaign ends."],
+  invalid_product_access_link: ["productAccessLink", "Enter a full web address."],
+  ai_review_criteria_required: ["deliverables", "AI review needs criteria on every assignment."],
   deliverables_required: ["deliverables", "Add at least one assignment."],
   too_many_niches: ["niches", "Choose at most 5."],
   too_many_skills: ["skills", "Choose at most 5."],
@@ -98,9 +85,7 @@ const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 
 function focusFirstError() {
   requestAnimationFrame(() => {
-    document
-      .querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]')
-      ?.focus();
+    document.querySelector<HTMLElement>('[aria-invalid="true"], [role="alert"]')?.focus();
   });
 }
 
@@ -111,17 +96,13 @@ function ReviewMethodFields({ values, onChange }: FieldsProps) {
         title="AI review"
         description="Each submission is checked against your criteria automatically."
         checked={values.usesAiReview}
-        onCheckedChange={(checked) =>
-          checked && onChange({ usesAiReview: true })
-        }
+        onCheckedChange={(checked) => checked && onChange({ usesAiReview: true })}
       />
       <SelectableCard
         title="Manual review"
         description="Your team approves each submission."
         checked={!values.usesAiReview}
-        onCheckedChange={(checked) =>
-          checked && onChange({ usesAiReview: false })
-        }
+        onCheckedChange={(checked) => checked && onChange({ usesAiReview: false })}
       />
     </div>
   );
@@ -183,12 +164,7 @@ function Summary({
     <section className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-4">
         <h3 className="text-body font-medium text-gray-950">{label}</h3>
-        <Button
-          variant="secondary-ghost"
-          size="sm"
-          onClick={onEdit}
-          aria-label={`Edit ${label}`}
-        >
+        <Button variant="secondary-ghost" size="sm" onClick={onEdit} aria-label={`Edit ${label}`}>
           Edit
         </Button>
       </div>
@@ -213,16 +189,9 @@ function ConfirmStep({
   catalog: CatalogOptions;
   onEdit: (step: number) => void;
 }) {
-  const names = (
-    list: string[] | undefined,
-    options: CatalogOptions["niches"],
-  ) =>
-    list && list.length > 0
-      ? list.map((name) => labelOf(options, name)).join(", ")
-      : "Any";
-  const followers = FOLLOWER_RANGES.find(
-    (range) => range.value === input.minFollowerRange,
-  );
+  const names = (list: string[] | undefined, options: CatalogOptions["niches"]) =>
+    list && list.length > 0 ? list.map((name) => labelOf(options, name)).join(", ") : "Any";
+  const followers = FOLLOWER_RANGES.find((range) => range.value === input.minFollowerRange);
   return (
     <div className="flex flex-col gap-8">
       <Summary
@@ -236,10 +205,7 @@ function ConfirmStep({
               {input.description}
             </p>,
           ],
-          [
-            "Requirements",
-            <RichText key="r" markdown={input.contentRequirements} />,
-          ],
+          ["Requirements", <RichText key="r" markdown={input.contentRequirements} />],
         ]}
       />
       <Summary
@@ -250,12 +216,7 @@ function ConfirmStep({
           ["Skills", names(input.skills, catalog.skills)],
           ["Followers", followers ? `${followers.label} or more` : "Any"],
           ["Spots", input.maxSlots],
-          [
-            "Claiming",
-            input.isGated
-              ? "Off: creators apply"
-              : "On: eligible creators claim",
-          ],
+          ["Claiming", input.isGated ? "Off: creators apply" : "On: eligible creators claim"],
           ["Apply by", date.format(input.deadline - 1)],
         ]}
       />
@@ -267,9 +228,7 @@ function ConfirmStep({
           ["CPM", `${formatMoney(input.cpmRateCents)} per 1K views`],
           [
             "Payment cap",
-            input.paymentCapCents > 0
-              ? formatMoney(input.paymentCapCents)
-              : "No cap",
+            input.paymentCapCents > 0 ? formatMoney(input.paymentCapCents) : "No cap",
           ],
         ]}
       />
@@ -310,9 +269,7 @@ export function CreateOpportunityModal({
   const [now] = useState(() => Date.now());
   const context = { now, campaignEndsAt: campaign.endsAt };
   const [step, setStep] = useState(0);
-  const [values, setValues] = useState<OpportunityFormValues>(
-    EMPTY_OPPORTUNITY_FORM,
-  );
+  const [values, setValues] = useState<OpportunityFormValues>(EMPTY_OPPORTUNITY_FORM);
   const [errors, setErrors] = useState<OpportunityFormErrors>({});
   const [input, setInput] = useState<OpportunityInput | null>(null);
   const [saving, setSaving] = useState<"open" | "draft" | null>(null);
@@ -438,8 +395,7 @@ export function CreateOpportunityModal({
         }
       >
         <p className="text-body text-gray-500">
-          {live.title} is open to eligible creators until{" "}
-          {date.format(live.deadline - 1)}.
+          {live.title} is open to eligible creators until {date.format(live.deadline - 1)}.
         </p>
       </Modal>
     );
@@ -481,10 +437,7 @@ export function CreateOpportunityModal({
           {step < CONFIRM ? (
             <Button onClick={next}>Continue</Button>
           ) : (
-            <Button
-              onClick={() => save("open")}
-              disabled={saving !== null || !canPublish}
-            >
+            <Button onClick={() => save("open")} disabled={saving !== null || !canPublish}>
               {saving === "open" ? "Publishing…" : "Publish opportunity"}
             </Button>
           )}
@@ -501,8 +454,7 @@ export function CreateOpportunityModal({
         )}
         {step === CONFIRM && !canPublish && (
           <p className="text-body-sm text-gray-500">
-            This campaign isn’t live yet, so save the opportunity as a draft for
-            now.
+            This campaign isn’t live yet, so save the opportunity as a draft for now.
           </p>
         )}
         {error && (

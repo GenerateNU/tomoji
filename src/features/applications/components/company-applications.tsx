@@ -20,6 +20,8 @@ import { Tabs, TabsContent, TabsCount, TabsList, TabsTrigger } from "@/component
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useStablePaginatedQuery } from "@/hooks/use-stable-paginated-query";
 import { useStableQuery } from "@/hooks/use-stable-query";
+import { focusRing } from "@/lib/styles";
+import { cn } from "@/lib/utils";
 import {
   companyApplicationStatusTag,
   tabCountLabel,
@@ -43,9 +45,9 @@ type Sort = { key: SortKey; direction: "ascending" | "descending" };
 
 function formatDate(appliedAt: number): string {
   return new Date(appliedAt).toLocaleDateString("en-US", {
-    month: "2-digit",
-    day: "2-digit",
-    year: "2-digit",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
   });
 }
 
@@ -102,10 +104,7 @@ export function CompanyApplications() {
 
   return (
     <div className="flex flex-col gap-8">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-heading-lg font-medium text-gray-950">Applications</h1>
-        <p className="text-body text-gray-500">Manage and track your campaigns applications</p>
-      </header>
+      <h1 className="text-heading-lg font-medium text-gray-950">Applications</h1>
 
       <TextField
         label="Search"
@@ -143,7 +142,7 @@ export function CompanyApplications() {
                 one <tr> in another and break the column widths. */}
             <TableHeader>
               <TableHead sort={sortState("creatorName")} onSort={() => toggleSort("creatorName")}>
-                Name
+                Creator
               </TableHead>
               <TableHead sort={sortState("status")} onSort={() => toggleSort("status")}>
                 Status
@@ -163,12 +162,23 @@ export function CompanyApplications() {
                   >
                     <TableCell>
                       <div className="flex min-w-0 items-center gap-3">
-                        <Avatar size={32} initials={getInitials(row.creatorName)} />
+                        <Avatar size={32} tone="neutral" initials={getInitials(row.creatorName)} />
                         <div className="flex min-w-0 flex-col">
-                          <span className="truncate font-medium text-gray-950">
+                          {/* The row is clickable for pointers; the name is the keyboard way in. */}
+                          <button
+                            type="button"
+                            className={cn(
+                              "w-fit max-w-full cursor-pointer truncate rounded-xs text-left text-body font-medium text-gray-950",
+                              focusRing,
+                            )}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setOpen(row);
+                            }}
+                          >
                             {row.creatorName}
-                          </span>
-                          <span className="truncate text-body-xs text-gray-500">
+                          </button>
+                          <span className="truncate text-body-sm text-gray-500">
                             {row.campaignTitle}
                           </span>
                         </div>
@@ -177,7 +187,11 @@ export function CompanyApplications() {
                     <TableCell>
                       <Tag tone={tag.tone}>{tag.label}</Tag>
                     </TableCell>
-                    <TableCell className="text-gray-500">{formatDate(row.appliedAt)}</TableCell>
+                    <TableCell className="text-body">
+                      <time dateTime={new Date(row.appliedAt).toISOString()}>
+                        {formatDate(row.appliedAt)}
+                      </time>
+                    </TableCell>
                   </TableRow>
                 );
               })}

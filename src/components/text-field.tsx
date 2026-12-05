@@ -17,6 +17,8 @@ type TextFieldProps = Omit<ComponentProps<"input">, "children"> & {
   error?: string;
   /** A leading Remix icon. */
   icon?: IconComponent;
+  /** Content before the input, e.g. a currency sign. */
+  leading?: ReactNode;
   /** Content after the input, e.g. a unit or a small button. */
   trailing?: ReactNode;
 };
@@ -32,6 +34,7 @@ export function TextField({
   helper,
   error,
   icon: Icon,
+  leading,
   trailing,
   id,
   disabled,
@@ -65,6 +68,7 @@ export function TextField({
         )}
       >
         {Icon && <Icon {...iconProps} className="shrink-0 text-gray-950" />}
+        {leading}
         <input
           id={inputId}
           required={required}

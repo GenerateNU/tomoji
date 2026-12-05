@@ -4,7 +4,7 @@ import { api } from "@convex/_generated/api";
 import { RiAddLine, RiLayoutGridLine, RiListUnordered } from "@remixicon/react";
 import { usePaginatedQuery } from "convex/react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,7 @@ import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { CAMPAIGN_TABS, campaignTiming, type CampaignTab } from "../lib/campaign-status";
 import { CampaignActions } from "./campaign-actions";
+import { CreateCampaignModal } from "./create-campaign-modal";
 import { PerformanceCard } from "./performance-card";
 
 const PAGE_SIZE = 12;
@@ -43,6 +44,7 @@ export function CompanyCampaigns() {
     { initialNumItems: PAGE_SIZE },
   );
   const isAdmin = me?.synced === true && me.role === "company" && me.companyRole === "admin";
+  const [creating, setCreating] = useState(useSearchParams().get("create") === "campaign");
 
   return (
     <div className="flex w-full flex-col gap-8 px-4 py-12 sm:px-10 lg:px-16 lg:py-16">
@@ -52,7 +54,7 @@ export function CompanyCampaigns() {
           <p className="text-body text-gray-500">Manage and track your creator campaigns</p>
         </div>
         {isAdmin && (
-          <Button render={<Link href="/campaigns/new" />} nativeButton={false}>
+          <Button onClick={() => setCreating(true)}>
             <RiAddLine aria-hidden />
             Create New Campaign
           </Button>
@@ -144,6 +146,7 @@ export function CompanyCampaigns() {
           {status === "LoadingMore" ? "Loading…" : "Load more"}
         </Button>
       )}
+      {isAdmin && <CreateCampaignModal open={creating} onOpenChange={setCreating} />}
     </div>
   );
 }

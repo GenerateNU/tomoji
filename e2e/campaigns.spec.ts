@@ -81,11 +81,12 @@ test("shows spend and views on each card, without a menu", async ({ page }) => {
   await expect(card.getByRole("button", { name: /Actions for/ })).toHaveCount(0);
 });
 
-test("switches to the table view without end dates", async ({ page }) => {
+test("switches to the table view with campaign metrics", async ({ page }) => {
   await openCampaigns(page);
   await page.getByRole("radio", { name: "List view" }).click();
-  await expect(page.getByRole("columnheader", { name: "Budget" })).toBeVisible();
-  await expect(page.getByRole("columnheader", { name: "Ends" })).toHaveCount(0);
+  for (const name of ["Name", "Spend", "Views", "Creators", "Posts"]) {
+    await expect(page.getByRole("columnheader", { name })).toBeVisible();
+  }
   await expect(page.getByRole("link", { name: "Owala Pastels" })).toHaveAttribute(
     "href",
     "/campaigns/campaign-1",

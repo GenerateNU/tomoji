@@ -1,6 +1,6 @@
 "use node";
 
-import { WorkOS } from "@workos-inc/node";
+import { WorkOS, type Invitation } from "@workos-inc/node";
 import type { Infer } from "convex/values";
 import { env } from "../_generated/server";
 import { apiError } from "./errors";
@@ -41,18 +41,19 @@ export type SendInvite = {
 };
 
 /**
- * Sends one invitation. The `invitation.created` webhook records it, so this
- * deliberately writes nothing itself.
+ * Sends one invitation and returns it. The `invitation.created` webhook records
+ * it, so this deliberately writes nothing itself; callers that need the row
+ * sooner write it through with the returned invitation.
  *
  * @throws `conflict` if WorkOS already has a pending invitation for the email.
  * @throws `upstream_failure` if WorkOS rejects the request for any other reason.
  */
-export async function sendInvite(invite: SendInvite): Promise<void> {
+export async function sendInvite(invite: SendInvite): Promise<Invitation> {
   // Built outside the try so a misconfigured deployment is not reported as a
   // WorkOS outage.
   const client = workosClient();
   try {
-    await client.userManagement.sendInvitation({
+    return await client.userManagement.sendInvitation({
       email: invite.email,
       organizationId: invite.organizationId,
       roleSlug: invite.roleSlug,
@@ -94,13 +95,50 @@ export async function addWorkosOrganizationMember(
   }
 }
 
-/** Cancels a pending invitation. The `invitation.revoked` webhook clears the row. */
-export async function revokeInvite(workosInvitationId: string): Promise<void> {
+/**
+ * Cancels an invitation. `"revoked"` means WorkOS accepted it and the
+ * `invitation.revoked` webhook will clear the row. `"gone"` means WorkOS no
+ * longer has a pending invitation (expired, accepted, already revoked, or
+ * missing), so no webhook is coming and the caller must close the row itself.
+ *
+ * @throws `upstream_failure` if WorkOS refuses a pending invitation or fails.
+ */
+export async function revokeInvite(workosInvitationId: string): Promise<"revoked" | "gone"> {
   const client = workosClient();
   try {
     await client.userManagement.revokeInvitation(workosInvitationId);
-  } catch {
-    throw apiError("upstream_failure", { reason: "workos_revoke_failed" });
+    return "revoked";
+  } catch (error) {
+    const status = statusOf(error);
+    if (status === 404) return "gone";
+    if (isRefusalStatus(status) && (await workosInviteState(workosInvitationId)) !== "pending") {
+      return "gone";
+    }
+    throw apiError("upstream_failure", {
+      reason: "workos_revoke_failed",
+      upstreamStatus: status ?? null,
+    });
+  }
+}
+
+/**
+ * The state WorkOS holds for an invitation, or `"missing"` if it has none.
+ *
+ * @throws `upstream_failure` if the lookup itself fails.
+ */
+export async function workosInviteState(
+  workosInvitationId: string,
+): Promise<Invitation["state"] | "missing"> {
+  const client = workosClient();
+  try {
+    return (await client.userManagement.getInvitation(workosInvitationId)).state;
+  } catch (error) {
+    const status = statusOf(error);
+    if (status === 404) return "missing";
+    throw apiError("upstream_failure", {
+      reason: "workos_invite_lookup_failed",
+      upstreamStatus: status ?? null,
+    });
   }
 }
 
@@ -116,7 +154,12 @@ function statusOf(error: unknown): number | undefined {
  */
 export function isDefiniteWorkosRefusal(error: unknown): boolean {
   const status = (error as { data?: { upstreamStatus?: unknown } } | null)?.data?.upstreamStatus;
-  return typeof status === "number" && status >= 400 && status < 500 && status !== 408;
+  return typeof status === "number" && isRefusalStatus(status);
+}
+
+/** Whether an HTTP status is a definite refusal: a 4xx other than 408. */
+export function isRefusalStatus(status: number | undefined): boolean {
+  return status !== undefined && status >= 400 && status < 500 && status !== 408;
 }
 
 /** Changes a user's name in WorkOS and returns the profile WorkOS now holds. */

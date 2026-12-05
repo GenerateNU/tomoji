@@ -267,7 +267,14 @@ export const reserveSelfDeletion = internalMutation({
   },
 });
 
-/** Deactivates the account WorkOS has deleted and ends the reservation. */
+/**
+ * Deactivates the account WorkOS has deleted, ends its membership, and ends the
+ * reservation. The membership must end too: left active, it would still count
+ * the account among the company's admins (and their notifications), and
+ * `setUserActive` would let an operator revive an account WorkOS no longer has.
+ * Deleting the user deleted its memberships in WorkOS, so the row is marked
+ * deleted and a late upsert for it cannot reopen it.
+ */
 export const applyDeletion = internalMutation({
   args: {
     workosId: v.string(),
@@ -277,6 +284,13 @@ export const applyDeletion = internalMutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     await deactivateUser(ctx, args.workosId);
+    const membership = await ctx.db.get("companyUsers", args.membershipId);
+    if (membership !== null && membership.isActive) {
+      await ctx.db.patch("companyUsers", membership._id, {
+        isActive: false,
+        workosMembershipDeleted: true,
+      });
+    }
     if (args.claimedAt !== null) await releaseAdminDrop(ctx, args.membershipId, args.claimedAt);
     return null;
   },

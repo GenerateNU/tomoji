@@ -589,6 +589,24 @@ describe("users.removeMe", () => {
     expect(workos.deleteUser).toHaveBeenCalledOnce();
   });
 
+  test("ends the membership so an operator cannot revive the deleted account", async () => {
+    const t = convexTest(schema, modules);
+    const asOperator = await seedOperator(t, "rm_revive_operator");
+    await seedMembership(t, "rm_revive_boss", "org_rm", "admin");
+    const { asMember, membership } = await seedMembership(t, "rm_revive", "org_rm", "admin");
+
+    await asMember.action(api.users.removeMe, {});
+
+    const row = await t.run(async (ctx) => await ctx.db.get("companyUsers", membership._id));
+    expect(row).toMatchObject({ isActive: false, workosMembershipDeleted: true });
+    const userId = (await requireSeededUser(t, "rm_revive"))._id;
+    await expectApiError(
+      () => asOperator.mutation(api.users.setActive, { userId, isActive: true }),
+      "invalid_state",
+      "no_active_membership",
+    );
+  });
+
   test("refuses the second of two admins deleting themselves at once as last_admin", async () => {
     const t = convexTest(schema, modules);
     const { asMember: asA } = await seedMembership(t, "rm_race_a", "org_rm", "admin");

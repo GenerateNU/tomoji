@@ -313,9 +313,9 @@ export async function closeExpiredOpportunities(
   return { closedIds, hasMore };
 }
 
-/** Loads an owned opportunity and its campaign for company lifecycle transitions. */
+/** Loads an owned opportunity and its campaign for company lifecycle transitions and reads. */
 export async function requireOwnedOpportunity(
-  ctx: MutationCtx,
+  ctx: QueryCtx | MutationCtx,
   membership: Doc<"companyUsers">,
   opportunityId: Id<"opportunities">,
 ): Promise<{ opportunity: Doc<"opportunities">; campaign: Doc<"campaigns"> }> {
@@ -893,6 +893,67 @@ export async function listOpportunities(
   return {
     ...result,
     page: await Promise.all(result.page.map((opportunity) => getOpportunityView(ctx, opportunity))),
+  };
+}
+
+export const OPPORTUNITY_COUNT_CAP = 100;
+
+export const opportunityCount = v.object({ value: v.number(), capped: v.boolean() });
+
+export const opportunityCounts = v.object({
+  draft: opportunityCount,
+  open: opportunityCount,
+  paused: opportunityCount,
+  closed: opportunityCount,
+});
+
+/** One owned campaign's opportunity count per status. */
+export async function countCampaignOpportunities(
+  ctx: QueryCtx,
+  companyId: Id<"companies">,
+  campaignId: Id<"campaigns">,
+): Promise<Infer<typeof opportunityCounts>> {
+  const campaign = await ctx.db.get("campaigns", campaignId);
+  if (campaign === null || campaign.companyId !== companyId) {
+    throw apiError("not_found", { resource: "campaign" });
+  }
+  const count = async (status: Doc<"opportunities">["status"]) => {
+    const rows = await ctx.db
+      .query("opportunities")
+      .withIndex("by_campaignId_and_status", (q) =>
+        q.eq("campaignId", campaignId).eq("status", status),
+      )
+      .take(OPPORTUNITY_COUNT_CAP + 1);
+    return {
+      value: Math.min(rows.length, OPPORTUNITY_COUNT_CAP),
+      capped: rows.length > OPPORTUNITY_COUNT_CAP,
+    };
+  };
+  const [draft, open, paused, closed] = await Promise.all([
+    count("draft"),
+    count("open"),
+    count("paused"),
+    count("closed"),
+  ]);
+  return { draft, open, paused, closed };
+}
+
+/** An owned opportunity's pending applications. */
+export async function countPendingApplications(
+  ctx: QueryCtx,
+  membership: Doc<"companyUsers">,
+  opportunityId: Id<"opportunities">,
+): Promise<Infer<typeof opportunityCount>> {
+  await requireOwnedOpportunity(ctx, membership, opportunityId);
+  const rows = await ctx.db
+    .query("applications")
+    .withIndex("by_opportunityId_and_status", (q) =>
+      q.eq("opportunityId", opportunityId).eq("status", "pending"),
+    )
+    .take(OPPORTUNITY_COUNT_CAP + 1);
+  return {
+    value: Math.min(rows.length, OPPORTUNITY_COUNT_CAP),
+    capped: rows.length > OPPORTUNITY_COUNT_CAP,
   };
 }
 

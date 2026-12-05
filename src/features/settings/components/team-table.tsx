@@ -2,7 +2,6 @@
 
 import type { Doc } from "@convex/_generated/dataModel";
 import type { CompanyMember } from "@convex/models/companyUsers";
-import { Avatar, getInitials } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -19,8 +18,6 @@ import { TeamRowMenu, type RowAction } from "./team-row-menu";
 export type TeamRow =
   | { kind: "member"; key: string; name: string; member: CompanyMember }
   | { kind: "invite"; key: string; name: string; invite: Doc<"invites"> };
-
-const roleLabel = (role: "admin" | "member") => (role === "admin" ? "Admin" : "Member");
 
 /** Members and pending invitations in one table, sorted by name. */
 export function TeamTable({
@@ -40,15 +37,19 @@ export function TeamTable({
 }) {
   const now = useNow();
   return (
-    <Table bare className="min-w-[32rem]" aria-label="Workspace members">
-      <TableHeader divider>
-        <TableHead sort={direction} onSort={onToggleSort} className="w-2/5">
+    <Table bare className="min-w-[28rem]" aria-label="Team">
+      <TableHeader>
+        {/* The sort icon shows the direction; the label stays muted like the design. */}
+        <TableHead
+          sort={direction}
+          onSort={onToggleSort}
+          className="text-gray-500 [&_button[data-sorted]]:text-gray-500"
+        >
           Name
         </TableHead>
-        <TableHead className="w-1/5">Role</TableHead>
-        <TableHead className="w-1/4">Status</TableHead>
+        <TableHead className="w-44">Role</TableHead>
         {canManage ? (
-          <TableHead className="w-12">
+          <TableHead className="w-10">
             <span className="sr-only">Actions</span>
           </TableHead>
         ) : null}
@@ -62,29 +63,35 @@ export function TeamTable({
           const expired = !isMember && row.invite.expiresAt < now;
           const actions = canManage && !isYou ? actionsFor(row) : [];
           return (
-            <TableRow key={row.key} divider>
+            <TableRow key={row.key}>
               <TableCell
                 type="avatar"
-                avatar={<Avatar size={32} initials={getInitials(row.name)} />}
-                secondary={row.name !== email ? email : undefined}
+                secondary={
+                  isMember
+                    ? row.name !== email
+                      ? email
+                      : undefined
+                    : `Invited ${formatRelativeTime(row.invite._creationTime, now)}`
+                }
               >
                 <span className="inline-flex min-w-0 items-center gap-2">
                   <span className="truncate">{row.name}</span>
-                  {isYou ? <Badge>You</Badge> : null}
+                  {isYou ? <Badge className="shrink-0">You</Badge> : null}
                 </span>
               </TableCell>
-              <TableCell>{roleLabel(role)}</TableCell>
-              <TableCell>
-                {isMember ? (
-                  "Active"
-                ) : expired ? (
-                  <Badge tone="destructive">Invite expired</Badge>
-                ) : (
-                  `Invited ${formatRelativeTime(row.invite._creationTime, now)}`
-                )}
+              <TableCell type="custom">
+                <Badge
+                  tone={
+                    expired ? "destructive" : role === "admin" && isMember ? "primary" : "neutral"
+                  }
+                  className="shrink-0"
+                >
+                  {role === "admin" ? "Admin" : "Member"}
+                  {isMember ? null : expired ? " · Expired" : " · Pending"}
+                </Badge>
               </TableCell>
               {canManage ? (
-                <TableCell>
+                <TableCell type="custom" className="[&>div]:justify-end">
                   {actions.length > 0 ? <TeamRowMenu name={row.name} actions={actions} /> : null}
                 </TableCell>
               ) : null}

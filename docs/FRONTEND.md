@@ -35,7 +35,7 @@ Nav items come from `components/app-sidebar.tsx` by account type (creator, compa
 with an `href` is a link and an item without one is shown disabled as "coming soon", so give a nav item
 its `href` when its page ships. Below `md` the sidebar becomes a top bar with a navigation drawer; the
 sidebar sits in its own error boundary so a failed account read doesn't take the page down with it.
-For company users the account menu's "Settings" and "Workspace members" entries open the
+For company users the account menu's "Settings" (opens Account) and "Team" entries open the
 settings modal (see [Company settings](#company-settings)) instead of linking; `/team` still
 works but is no longer linked. Creators and operators keep the `/settings` link.
 Notifications open in the bell popover on the desktop home page or mobile top bar.
@@ -122,10 +122,13 @@ or S3 behavior.
 ### Company settings
 
 `features/settings/` holds the settings modal that company users open from the account
-menu: Profile and Account under "You", Company profile and Workspace members under the
-company's name. `AppShell` tracks one overlay at a time (`profile`, or `settings` with a
-tab), so each menu entry opens the modal on its own tab. On narrow screens the modal is
-full screen and the section list becomes a scrolling row.
+menu: Account (photo, name, read-only sign-in email, password, delete account) under "You";
+Company profile, Team, and a disabled "Payment" entry marked "Soon" under the company's name.
+`AppShell` tracks one overlay at a time (`profile`, or `settings` with a tab), so each menu
+entry opens the modal on its own tab; tabs are `account | company | team`. On narrow screens the
+modal is full screen and the section list becomes a scrolling row. Company profile shows a
+banner and logo tile; admins get round "+" buttons (with "Upload banner" / "Upload logo"
+tooltips, and "Change ..." once an image exists) that upload as soon as a file is picked.
 
 - **Drafts and saving.** Text fields (name, website, description) keep their drafts in the
   open dialog, so they survive tab switches. A Cancel / Save changes bar appears only while a
@@ -138,8 +141,16 @@ full screen and the section list becomes a scrolling row.
   them (see [Managing a company's team](BACKEND.md#managing-a-companys-team)).
 - **Team table.** Members (`companyUsers.list`) and pending invitations (`invites.listMine`)
   load 100 at a time with Load more, and are sorted by name on the client, so sorting covers
-  only the rows loaded. Invitations past their expiry show "Invite expired". Removing a member
-  and revoking an invitation ask for confirmation.
+  only the rows loaded. Roles show as badges (Admin in the primary tone, Member neutral). An
+  invitation folds its state into the role badge: "Member · Pending", or "Member · Expired" in
+  the destructive tone past its expiry, with "Invited 3d ago" under the address. The row's "…"
+  menu offers Change role and Remove from team for members, Resend invitation and Revoke
+  invitation for invitations, with the destructive action below a divider. Changing a role
+  opens "Change member role"; if the person has left, the dialog says "This person isn't on
+  your team anymore." Removing a member
+  and revoking an invitation ask for confirmation, as does deleting your account, and all three
+  confirm with the solid red `destructive` Button variant. Invitations are typed into one field
+  with an inline role select.
 - **Delete is blocked** for a company's last admin and while another change to your access is
   in progress. Invite results tell people already in the workspace apart from addresses that
   already have an account; neither is put back in the invite field.

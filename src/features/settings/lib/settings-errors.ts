@@ -18,12 +18,17 @@ const REASONS: Record<string, string> = {
 };
 
 /** Copy for a failed settings action, keyed by the backend's reason first. */
-export function settingsError(error: unknown, fallback?: string): string {
+export function settingsError(
+  error: unknown,
+  fallback?: string,
+  overrides?: Partial<Record<"not_found" | "forbidden", string>>,
+): string {
   const reason = errorReason(error);
   if (reason !== null && reason in REASONS) return REASONS[reason];
   const code = errorCode(error);
-  if (code === "not_found") return "That person or invitation is no longer available.";
-  if (code === "forbidden") return "Only company admins can do this.";
+  if (code === "not_found")
+    return overrides?.not_found ?? "That person or invitation is no longer available.";
+  if (code === "forbidden") return overrides?.forbidden ?? "Only company admins can do this.";
   if (code === "upstream_failure" && fallback) return fallback;
   return errorMessage(error);
 }

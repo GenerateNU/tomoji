@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Modal } from "@/components/modal";
 import { SelectField } from "@/components/select-field";
 import { Button } from "@/components/ui/button";
+import { errorCode } from "@/lib/errors";
 import { memberName } from "@/features/team/lib/member-name";
 import { settingsError } from "../lib/settings-errors";
 
@@ -29,6 +30,7 @@ export function ChangeRoleDialog({
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const role = draft ?? member?.role ?? "member";
+  const [gone, setGone] = useState(false);
   const changed = member !== null && role !== member.role;
 
   async function save() {
@@ -40,7 +42,12 @@ export function ChangeRoleDialog({
       toast.success(`${memberName(member)} is now ${role === "admin" ? "an admin" : "a member"}.`);
       onClose();
     } catch (failure) {
-      setError(settingsError(failure, "We couldn't change the role. Try again."));
+      setGone(errorCode(failure) === "not_found");
+      setError(
+        settingsError(failure, "We couldn't change the role. Try again.", {
+          not_found: "This person isn't on your team anymore.",
+        }),
+      );
     } finally {
       setPending(false);
     }
@@ -52,28 +59,37 @@ export function ChangeRoleDialog({
       onOpenChange={(open) => {
         if (!open && !pending) onClose();
       }}
-      title={member ? `${memberName(member)} · ${member.email}` : "Change role"}
+      title="Change member role"
       className="sm:max-w-md"
       footer={
         <>
-          <Button variant="secondary-ghost" onClick={onClose} disabled={pending}>
-            Cancel
+          <Button variant="secondary-subtle" onClick={onClose} disabled={pending}>
+            {gone ? "Close" : "Cancel"}
           </Button>
-          <Button onClick={() => void save()} disabled={!changed || pending}>
-            {pending ? "Saving…" : "Save role"}
-          </Button>
+          {gone ? null : (
+            <Button onClick={() => void save()} disabled={!changed || pending}>
+              {pending ? "Saving…" : "Save role"}
+            </Button>
+          )}
         </>
       }
     >
       <div className="flex flex-col gap-3">
-        <SelectField
-          label="Role"
-          options={ROLE_OPTIONS}
-          value={role}
-          disabled={pending}
-          helper="Admins can edit the company profile and manage the team. Members can view them."
-          onValueChange={(next) => setDraft(next === "admin" ? "admin" : "member")}
-        />
+        {member && !gone ? (
+          <>
+            <p className="text-body-sm text-gray-500">
+              {memberName(member)} · {member.email}
+            </p>
+            <SelectField
+              label="Role"
+              options={ROLE_OPTIONS}
+              value={role}
+              disabled={pending}
+              helper="Admins can edit the company profile and manage the team. Members can view them."
+              onValueChange={(next) => setDraft(next === "admin" ? "admin" : "member")}
+            />
+          </>
+        ) : null}
         {error ? (
           <p role="alert" className="text-body-sm text-red-600">
             {error}

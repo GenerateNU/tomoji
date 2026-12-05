@@ -17,6 +17,7 @@ export function SettingsPanelFrame({
   error,
   onSave,
   onCancel,
+  after,
   children,
 }: {
   tab: SettingsTab;
@@ -26,6 +27,8 @@ export function SettingsPanelFrame({
   error?: string | null;
   onSave?: () => void;
   onCancel?: () => void;
+  /** Rendered after the body, outside the form. */
+  after?: ReactNode;
   children: ReactNode;
 }) {
   const { headingRef, reportDirty, reportBusy } = useSettingsSession();
@@ -65,7 +68,7 @@ export function SettingsPanelFrame({
         id={`settings-${tab}-title`}
         ref={headingRef}
         tabIndex={-1}
-        className="text-body-lg font-medium text-gray-950 outline-none"
+        className="pr-12 text-heading-sm font-medium text-gray-950 outline-none md:text-heading-lg"
       >
         {title}
       </h2>
@@ -82,6 +85,7 @@ export function SettingsPanelFrame({
       ) : (
         body
       )}
+      {after}
     </section>
   );
 }

@@ -7,6 +7,7 @@ import { RiCloseLine } from "@remixicon/react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { ConfirmDialog } from "@/features/company-opportunities/components/confirm-dialog";
 import type { Me } from "@/features/users/hooks/use-me";
 import { errorMessage } from "@/lib/errors";
@@ -19,7 +20,6 @@ import {
 import type { SettingsTab } from "../lib/settings-tabs";
 import { AccountPanel } from "./account-panel";
 import { CompanyProfilePanel } from "./company-profile-panel";
-import { ProfilePanel } from "./profile-panel";
 import { SettingsNav } from "./settings-nav";
 import { SettingsSkeleton } from "./settings-skeleton";
 import { TeamPanel } from "./team-panel";
@@ -63,18 +63,19 @@ export function SettingsDialog({
         initialFocus={headingRef}
         finalFocus={finalFocus}
         showCloseButton={false}
-        className="flex h-[min(40rem,calc(100dvh-2rem))] max-w-[56rem] flex-col gap-0 overflow-hidden max-md:inset-0 max-md:h-dvh max-md:max-h-none max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none"
+        className="flex h-[min(40rem,calc(100dvh-2rem))] max-w-[51.25rem] flex-col gap-0 overflow-hidden max-md:inset-0 max-md:h-dvh max-md:max-h-none max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:translate-y-0 max-md:rounded-none md:rounded-2xl"
       >
-        <DialogTitle className="sr-only">Settings</DialogTitle>
         {open ? (
-          <SettingsSessionView
-            me={me}
-            tab={tab}
-            onTabChange={onTabChange}
-            onClose={() => onOpenChange(false)}
-            headingRef={headingRef}
-            registerClose={registerClose}
-          />
+          <TooltipProvider>
+            <SettingsSessionView
+              me={me}
+              tab={tab}
+              onTabChange={onTabChange}
+              onClose={() => onOpenChange(false)}
+              headingRef={headingRef}
+              registerClose={registerClose}
+            />
+          </TooltipProvider>
         ) : null}
       </DialogContent>
     </Dialog>
@@ -95,6 +96,7 @@ function SettingsSessionView(props: {
       key={attempt}
       fallback={(error) => (
         <div className="flex flex-col items-start gap-4 p-8">
+          <DialogTitle className="sr-only">Settings</DialogTitle>
           <p role="alert" className="text-body text-gray-700">
             {errorMessage(error, {
               not_found: "Your settings are not available yet. Try again shortly.",
@@ -194,6 +196,7 @@ function SettingsSessionBody({
   if (company === undefined) {
     return (
       <div className="p-8">
+        <DialogTitle className="sr-only">Settings</DialogTitle>
         <SettingsSkeleton label="Loading settings…" />
       </div>
     );
@@ -204,7 +207,6 @@ function SettingsSessionBody({
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <SettingsNav tab={tab} onTabChange={onTabChange} companyName={company.name} />
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 md:p-8">
-          {tab === "profile" ? <ProfilePanel me={me} /> : null}
           {tab === "account" ? <AccountPanel me={me} companyName={company.name} /> : null}
           {tab === "company" ? <CompanyProfilePanel me={me} /> : null}
           {tab === "team" ? <TeamPanel me={me} companyName={company.name} /> : null}
@@ -215,7 +217,7 @@ function SettingsSessionBody({
         aria-label="Close settings"
         onClick={requestClose}
         disabled={busy.size > 0}
-        className="absolute top-3 right-3 flex size-11 cursor-pointer items-center justify-center rounded text-gray-500 hover:text-gray-950 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:ring-4 focus-visible:ring-blue-primary/25 focus-visible:outline-none"
+        className="absolute top-1.5 right-1.5 flex size-11 md:top-[1.9375rem] md:right-[1.375rem] cursor-pointer items-center justify-center rounded text-gray-500 hover:text-gray-950 disabled:cursor-not-allowed disabled:opacity-40 focus-visible:ring-4 focus-visible:ring-blue-primary/25 focus-visible:outline-none"
       >
         <RiCloseLine {...iconProps} size={24} />
       </button>

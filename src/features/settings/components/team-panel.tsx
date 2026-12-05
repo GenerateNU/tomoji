@@ -1,5 +1,12 @@
 "use client";
 
+import {
+  RiDeleteBin6Line,
+  RiMailSendLine,
+  RiUserSettingsLine,
+  RiUserUnfollowLine,
+} from "@remixicon/react";
+
 import { useState } from "react";
 import { useAction } from "convex/react";
 import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
@@ -71,20 +78,32 @@ export function TeamPanel({
   function actionsFor(row: TeamRow): RowAction[] {
     if (row.kind === "member") {
       return [
-        { id: "role", label: "Change role", onSelect: () => setRoleTarget(row.member) },
+        {
+          id: "role",
+          label: "Change role",
+          icon: RiUserSettingsLine,
+          onSelect: () => setRoleTarget(row.member),
+        },
         {
           id: "remove",
-          label: "Remove",
+          label: "Remove from team",
+          icon: RiUserUnfollowLine,
           destructive: true,
           onSelect: () => setConfirm({ kind: "remove", member: row.member }),
         },
       ];
     }
     return [
-      { id: "resend", label: "Resend invite", onSelect: () => void resendInvite(row.invite) },
+      {
+        id: "resend",
+        label: "Resend invitation",
+        icon: RiMailSendLine,
+        onSelect: () => void resendInvite(row.invite),
+      },
       {
         id: "revoke",
-        label: "Revoke invite",
+        label: "Revoke invitation",
+        icon: RiDeleteBin6Line,
         destructive: true,
         onSelect: () => setConfirm({ kind: "revoke", invite: row.invite }),
       },
@@ -133,12 +152,12 @@ export function TeamPanel({
   const loadingMore = members.status === "LoadingMore" || invites.status === "LoadingMore";
 
   return (
-    <SettingsPanelFrame tab="team" title="Workspace members" error={error}>
+    <SettingsPanelFrame tab="team" title="Team" error={error}>
       {isAdmin ? <InviteBar onSent={setSent} /> : null}
       {loading ? (
-        <SettingsSkeleton label="Loading workspace members…" />
+        <SettingsSkeleton label="Loading team…" />
       ) : rows.length === 0 ? (
-        <p className="text-body text-gray-500">No workspace members to show.</p>
+        <p className="text-body text-gray-500">No one to show yet.</p>
       ) : (
         <TeamTable
           rows={rows}
@@ -191,7 +210,8 @@ export function TeamPanel({
               : ""
         }
         confirmLabel={confirm?.kind === "remove" ? "Remove" : "Revoke"}
-        confirmVariant="destructive-subtle"
+        confirmVariant="destructive"
+        cancelVariant="secondary-subtle"
         pending={confirming}
         error={confirmError}
         onConfirm={() => void runConfirmed()}

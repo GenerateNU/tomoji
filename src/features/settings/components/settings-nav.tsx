@@ -1,8 +1,17 @@
 "use client";
 
-import { SETTINGS_TABS, type SettingsTab } from "../lib/settings-tabs";
+import { Badge } from "@/components/ui/badge";
+import { DialogTitle } from "@/components/ui/dialog";
+import { iconProps } from "@/lib/icons";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
+import { SETTINGS_NAV, type SettingsTab } from "../lib/settings-tabs";
+
+const itemBase =
+  "relative flex min-h-11 shrink-0 items-center gap-2 rounded px-3 text-left md:rounded-none md:px-8 text-body whitespace-nowrap md:w-full md:whitespace-normal [&_svg]:size-4 [&_svg]:shrink-0";
+// The left bar at md+; mirrors SidebarItem. Below md the active item keeps a bottom bar instead.
+const bar =
+  "before:absolute before:inset-y-0 before:left-0 before:hidden before:w-0.75 before:bg-transparent before:transition-colors md:before:block";
 
 /** The section list: a left rail from md up, a scrolling row of buttons below. */
 export function SettingsNav({
@@ -19,41 +28,65 @@ export function SettingsNav({
     { id: "company", label: companyName },
   ] as const;
   return (
-    <nav
-      aria-label="Settings"
-      className="flex shrink-0 gap-1 overflow-x-auto border-b border-gray-100 p-2 md:w-56 md:flex-col md:gap-5 md:overflow-visible md:border-r md:border-b-0 md:p-4"
-    >
-      {groups.map((group) => (
-        <div key={group.id} className="flex gap-1 md:flex-col">
-          <p className="hidden truncate px-3 pb-1 text-body-sm text-gray-500 md:block">
-            {group.label}
-          </p>
-          {SETTINGS_TABS.filter((entry) => entry.group === group.id).map((entry) => {
-            const active = entry.id === tab;
-            return (
-              <button
-                key={entry.id}
-                type="button"
-                aria-current={active ? "page" : undefined}
-                onClick={() => onTabChange(entry.id)}
-                className={cn(
-                  "relative min-h-11 shrink-0 cursor-pointer rounded px-3 text-left text-body whitespace-nowrap transition-colors hover:bg-gray-50 md:whitespace-normal",
-                  active ? "bg-gray-50 font-medium text-gray-950" : "text-gray-700",
-                  focusRing,
-                )}
-              >
-                {active ? (
-                  <span
-                    aria-hidden
-                    className="absolute inset-x-3 bottom-0 h-[3px] rounded-full bg-primary md:inset-x-auto md:top-2 md:bottom-2 md:left-0 md:h-auto md:w-[3px]"
-                  />
-                ) : null}
-                {entry.label}
-              </button>
-            );
-          })}
-        </div>
-      ))}
-    </nav>
+    <div className="flex shrink-0 flex-col md:w-56 md:gap-6 md:border-r md:border-gray-100 md:py-8">
+      <DialogTitle className="px-4 pt-4 pr-16 text-body-lg font-medium text-gray-950 md:px-8 md:py-0">
+        Settings
+      </DialogTitle>
+      <nav
+        aria-label="Settings sections"
+        className="flex gap-1 overflow-x-auto border-b border-gray-100 p-2 md:flex-col md:gap-5 md:overflow-visible md:border-b-0 md:p-0"
+      >
+        {groups.map((group) => (
+          <div key={group.id} className="flex gap-1 md:flex-col">
+            <p className="hidden truncate px-3 pb-1 text-body-sm text-gray-500 md:block md:px-8">
+              {group.label}
+            </p>
+            {SETTINGS_NAV.filter((entry) => entry.group === group.id).map((entry) => {
+              const Icon = entry.icon;
+              if (entry.comingSoon) {
+                return (
+                  <span key={entry.id} className={cn(itemBase, "cursor-not-allowed text-gray-500")}>
+                    <Icon {...iconProps} />
+                    {entry.label}
+                    <Badge size="sm" aria-hidden>
+                      Soon
+                    </Badge>
+                    <span className="sr-only">(coming soon)</span>
+                  </span>
+                );
+              }
+              const active = entry.id === tab;
+              const ActiveIcon = entry.activeIcon;
+              return (
+                <button
+                  key={entry.id}
+                  type="button"
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => onTabChange(entry.id)}
+                  className={cn(
+                    itemBase,
+                    bar,
+                    "cursor-pointer transition-colors [&_svg]:text-gray-500",
+                    active
+                      ? "font-medium text-gray-950 before:bg-blue-primary [&_svg]:text-gray-950"
+                      : "text-gray-700 hover:text-gray-950 hover:before:bg-gray-100 hover:[&_svg]:text-gray-700",
+                    focusRing,
+                  )}
+                >
+                  {active ? <ActiveIcon {...iconProps} /> : <Icon {...iconProps} />}
+                  {entry.label}
+                  {active ? (
+                    <span
+                      aria-hidden
+                      className="absolute inset-x-3 bottom-0 h-[3px] rounded-full bg-primary md:hidden"
+                    />
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+    </div>
   );
 }

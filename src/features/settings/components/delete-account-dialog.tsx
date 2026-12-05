@@ -58,10 +58,11 @@ export function DeleteAccountDialog({
         if (!next) setError(null);
         onOpenChange(next);
       }}
-      title="Delete your account?"
+      title="Delete account?"
       description={`Deleting your account signs you out and removes your access to ${companyName}. Campaigns and payments stay with the company. This cannot be undone.`}
       confirmLabel="Delete account"
-      confirmVariant="destructive-subtle"
+      confirmVariant="destructive"
+      cancelVariant="secondary-subtle"
       pending={pending}
       error={error}
       onConfirm={() => void confirm()}

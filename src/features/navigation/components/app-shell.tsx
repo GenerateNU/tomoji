@@ -156,7 +156,7 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
             {
               kind: "action" as const,
               id: "team",
-              label: "Workspace members",
+              label: "Team",
               icon: RiGroupLine,
               onSelect: (trigger: HTMLButtonElement | null) =>
                 openOverlay({ kind: "settings", tab: "team" }, trigger),
@@ -167,7 +167,7 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
               label: "Settings",
               icon: RiSettings3Line,
               onSelect: (trigger: HTMLButtonElement | null) =>
-                openOverlay({ kind: "settings", tab: "profile" }, trigger),
+                openOverlay({ kind: "settings", tab: "account" }, trigger),
             },
           ]
         : []),
@@ -254,7 +254,7 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
         <SettingsDialog
           me={me}
           open={overlay?.kind === "settings"}
-          tab={overlay?.kind === "settings" ? overlay.tab : "profile"}
+          tab={overlay?.kind === "settings" ? overlay.tab : "account"}
           onTabChange={(tab) => setOverlay({ kind: "settings", tab })}
           onOpenChange={(open) => {
             if (!open) setOverlay(null);

@@ -5,8 +5,8 @@ import { useMutation } from "convex/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { api } from "@convex/_generated/api";
 import { COUNTRIES } from "@convex/models/countries";
+import { RiAddLine } from "@remixicon/react";
 import { toast } from "sonner";
-import { CompanyAvatar } from "@/components/ui/avatar";
 import { TextAreaField } from "@/components/text-area-field";
 import { TextField } from "@/components/text-field";
 import { useCompanyLogo } from "@/hooks/use-company-logo";
@@ -45,6 +45,8 @@ export function CompanyProfilePanel({ me }: { me: Extract<Me, { synced: true }> 
   const website = drafts.website ?? savedWebsite;
   const description = drafts.description ?? savedDescription;
   const dirty = website.trim() !== savedWebsite || description.trim() !== savedDescription;
+  const bannerSrc = bannerUpload.previewUrl ?? banner.url;
+  const logoSrc = logoUpload.previewUrl ?? logo.url;
   const country = COUNTRIES.find((entry) => entry.code === company.countryOfResidence)?.name;
 
   async function save() {
@@ -96,42 +98,71 @@ export function CompanyProfilePanel({ me }: { me: Extract<Me, { synced: true }> 
       }}
     >
       <div className="flex flex-col gap-4">
-        <div className="relative h-28 overflow-hidden rounded bg-gray-50">
-          {(bannerUpload.previewUrl ?? banner.url) ? (
+        <div className="relative h-44 w-full overflow-hidden rounded-lg bg-blue-subtle">
+          {bannerSrc ? (
             // eslint-disable-next-line @next/next/no-img-element -- a blob URL; next/image cannot optimize it
-            <img
-              src={bannerUpload.previewUrl ?? banner.url}
-              alt="Company banner"
-              className="size-full object-cover"
-            />
+            <img src={bannerSrc} alt="Company banner" className="size-full object-cover" />
+          ) : null}
+          {isAdmin ? (
+            <div
+              className={
+                bannerSrc
+                  ? "absolute right-3 bottom-3"
+                  : "absolute inset-0 flex items-center justify-center"
+              }
+            >
+              <ImagePickButton
+                variant="primary"
+                size="icon"
+                className="size-9 rounded-full"
+                icon={RiAddLine}
+                label={bannerSrc ? "Change banner" : "Upload banner"}
+                tooltip={bannerSrc ? "Change banner" : "Upload banner"}
+                disabled={bannerUpload.uploading}
+                onPick={(file) => void pickImage("company-banner", file)}
+              />
+            </div>
+          ) : null}
+          {bannerUpload.uploading ? (
+            <span role="status" className="sr-only">
+              Uploading banner…
+            </span>
           ) : null}
         </div>
-        {isAdmin ? (
-          <div className="flex flex-wrap gap-2">
-            <ImagePickButton
-              label="Change banner"
-              disabled={bannerUpload.uploading}
-              onPick={(file) => void pickImage("company-banner", file)}
-            >
-              {bannerUpload.uploading ? "Uploading…" : "Change banner"}
-            </ImagePickButton>
-            <ImagePickButton
-              label="Change logo"
-              disabled={logoUpload.uploading}
-              onPick={(file) => void pickImage("company-profile-picture", file)}
-            >
-              {logoUpload.uploading ? "Uploading…" : "Change logo"}
-            </ImagePickButton>
+        <div className="flex items-center gap-4">
+          <div className="relative size-16 shrink-0 overflow-hidden rounded-lg bg-blue-subtle">
+            {logoSrc ? (
+              // eslint-disable-next-line @next/next/no-img-element -- a blob URL; next/image cannot optimize it
+              <img src={logoSrc} alt="Company logo" className="size-full object-cover" />
+            ) : null}
+            {isAdmin ? (
+              <div
+                className={
+                  logoSrc
+                    ? "absolute right-1 bottom-1"
+                    : "absolute inset-0 flex items-center justify-center"
+                }
+              >
+                <ImagePickButton
+                  variant="primary"
+                  size="icon-sm"
+                  className="size-8 rounded-full"
+                  icon={RiAddLine}
+                  label={logoSrc ? "Change logo" : "Upload logo"}
+                  tooltip={logoSrc ? "Change logo" : "Upload logo"}
+                  disabled={logoUpload.uploading}
+                  onPick={(file) => void pickImage("company-profile-picture", file)}
+                />
+              </div>
+            ) : null}
+            {logoUpload.uploading ? (
+              <span role="status" className="sr-only">
+                Uploading logo…
+              </span>
+            ) : null}
           </div>
-        ) : null}
-        <div className="flex items-center gap-3">
-          <CompanyAvatar
-            size={48}
-            initials={company.name.slice(0, 1).toUpperCase()}
-            src={logoUpload.previewUrl ?? logo.url}
-          />
           <div className="min-w-0">
-            <p className="truncate text-body font-medium text-gray-950">{company.name}</p>
+            <p className="truncate text-body-lg font-medium text-gray-950">{company.name}</p>
             {country ? <p className="text-body-sm text-gray-500">{country}</p> : null}
           </div>
         </div>
@@ -154,6 +185,7 @@ export function CompanyProfilePanel({ me }: { me: Extract<Me, { synced: true }> 
       />
       <TextAreaField
         label="Description"
+        required
         maxLength={MAX_DESCRIPTION}
         value={description}
         disabled={!isAdmin}

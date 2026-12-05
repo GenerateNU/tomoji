@@ -2,14 +2,14 @@
 
 import { api } from "@convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Button } from "@/components/ui/button";
 import { TableBody, TableCard, TableHead, TableHeader } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsCount, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useLinkedItem } from "@/hooks/use-linked-item";
+import { dropQueryParam, useLinkedItem } from "@/hooks/use-linked-item";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useNow } from "@/hooks/use-now";
 import { useStableQuery } from "@/hooks/use-stable-query";
@@ -175,7 +175,11 @@ function ApplicationsContent({
       setModalOpen(true);
       setSyncTabFor(id);
     },
-    onOpenChange: setModalOpen,
+    onOpenChange: (open) => {
+      setModalOpen(open);
+      // Closed before its status loaded: don't move the tab later for this ID.
+      if (!open) setSyncTabFor(null);
+    },
   });
 
   // Only the linked offer moves the tab, and only once; a row opened from the
@@ -344,7 +348,17 @@ export function CreatorApplications({
   // Here rather than in ApplicationsContent because the tab state lives in this
   // component, and onOpen runs during render: only a component's own state may
   // be set then. The Applications tab lists every application that isn't an offer.
-  const changeOpportunityOpen = useLinkedItem("opportunity", linkedOpportunityId, {
+  // A link names one item. If it names both, the offer wins: two stacked
+  // modals would each try to move the tab. The ignored parameter is dropped
+  // too, or closing the offer would make it look like a new link.
+  const linkedOpportunity = linkedApplicationId === undefined ? linkedOpportunityId : undefined;
+  const router = useRouter();
+  const pathname = usePathname();
+  const bothLinked = linkedApplicationId !== undefined && linkedOpportunityId !== undefined;
+  useEffect(() => {
+    if (bothLinked) dropQueryParam(router, pathname, "opportunity");
+  }, [bothLinked, router, pathname]);
+  const changeOpportunityOpen = useLinkedItem("opportunity", linkedOpportunity, {
     onOpen: (id) => {
       setOpportunityId(id);
       setOpportunityOpen(true);

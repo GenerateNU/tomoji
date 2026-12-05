@@ -223,6 +223,12 @@ stops every count at `COUNT_CAP` and returns `{ value, capped }`; the dashboard 
 a capped count as `1,000+`. Add counts there rather than scanning a table in a route,
 and keep each one behind an index.
 
+`campaigns.counts` does the same per campaign status, capped at 100.
+
+`campaigns.metrics` totals one campaign's views from the daily X sync (`posts.views` on
+verified, active posts) and its spend (USD payouts with `paymentStatus: "transferred"`).
+Posts not synced yet are reported as `postsWithoutMetrics`, not counted as 0 views.
+
 ### Searching a directory
 
 `users.list` and `companies.list` take an optional `search`. Without it they paginate
@@ -337,9 +343,11 @@ A deliverable is one piece of content an opportunity asks every assigned creator
 to make (title and description). They are rows in `deliverables`, listed in the
 order they were added, at most 20 per opportunity.
 
-- An opportunity can't be open without one: `opportunities.create` with
-  `status: "open"` needs inline `deliverables`, `publish` refuses a draft with none,
-  and `deliverables.remove` keeps the last one of a published opportunity.
+- An opportunity can go live with none; the company adds them afterward with
+  `deliverables.create`. Until then its assignments have nothing to submit (queue
+  `notStarted`, `next: null`).
+- A deliverable's description is its guidelines: AI review snapshots it as the
+  attempt's `contentRequirements`, falling back to the opportunity's when blank.
 - Once the opportunity has an assignment, in any status, its deliverables can't be
   edited or removed, so the work a creator agreed to never changes under them and
   their drafts keep pointing at real rows. New deliverables can still be added.

@@ -37,7 +37,9 @@ export async function createAiReviewAttempt(
   const criteria = normalizeReviewCriteria(deliverable.reviewCriteria ?? []);
   if (criteria.length === 0)
     throw apiError("invalid_state", { reason: "ai_review_criteria_required" });
-  const { title, description, contentRequirements, reviewPolicy } = opportunity;
+  const { title, description, reviewPolicy } = opportunity;
+  // The assignment's own guidelines, falling back to the opportunity's.
+  const contentRequirements = deliverable.description.trim() || opportunity.contentRequirements;
   return await ctx.db.insert("aiReviewAttempts", {
     submissionId,
     mediaId: submission.mediaId,

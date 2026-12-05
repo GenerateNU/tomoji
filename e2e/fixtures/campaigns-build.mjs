@@ -17,6 +17,9 @@ const result = await build({
         builder.onResolve({ filter: /^convex\/react$/ }, () => ({
           path: resolve("e2e/fixtures/campaigns-convex.ts"),
         }));
+        builder.onResolve({ filter: /^next\/navigation$/ }, () => ({
+          path: resolve("e2e/fixtures/next-navigation.ts"),
+        }));
       },
     },
   ],

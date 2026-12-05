@@ -218,7 +218,7 @@ export const list = companyQuery({
 
 /**
  * Creates a draft or open opportunity in a campaign owned by the caller's company, with
- * its deliverables. An open one needs at least one (`invalid_state` `deliverables_required`).
+ * any initial deliverables; an open one may start with none.
  */
 export const create = companyMutation({
   args: opportunityCreate.fields,

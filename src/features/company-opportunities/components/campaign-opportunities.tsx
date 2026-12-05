@@ -163,7 +163,7 @@ export function CampaignOpportunities({
             <div
               aria-busy="true"
               aria-label="Loading opportunities"
-              className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3"
+              className="grid gap-4 md:grid-cols-2 lg:grid-cols-3"
             >
               {[0, 1, 2].map((key) => (
                 <Skeleton key={key} className="h-80 rounded-lg" />
@@ -172,7 +172,7 @@ export function CampaignOpportunities({
           ) : results.length === 0 ? (
             <EmptyState className="py-24">No opportunities to show</EmptyState>
           ) : view === "grid" ? (
-            <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {results.map((opportunity) => (
                 <OpportunityCard
                   key={opportunity._id}

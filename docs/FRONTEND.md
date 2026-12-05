@@ -412,6 +412,8 @@ When we call `useQuery`, Convex establishes a real-time subscription over a WebS
 
 All reads (`useQuery`, `useQueries`, `usePaginatedQuery`) come from `convex-helpers/react/cache/hooks`, never `convex/react`; ESLint enforces this. `ConvexClientProvider` wraps the app in a `ConvexQueryCacheProvider`, which keeps a query subscribed for 5 minutes (`expiration`) after its last component unmounts, so navigating back shows data immediately and that data is live, not stale. The cost is server re-runs when the data changes, plus memory. At most 200 idle queries are kept (`maxIdleEntries`); when full, a newly released query is dropped immediately rather than evicting the oldest, so keep the cap well above what a heavy page subscribes to.
 
+One exception: a read inside an `ErrorBoundary` whose retry button remounts it. The cache keeps a failed query subscribed, so the remount gets the same error back and the query never runs again. Read those with `convex/react` and an `eslint-disable-next-line no-restricted-imports` comment that says why. This only works if nothing else reads the same query and args through the cache, because the Convex client shares one subscription per query and args.
+
 ### Working with queries
 
 | Question                                                                   | Guidance                                                                                                                                                                                      |

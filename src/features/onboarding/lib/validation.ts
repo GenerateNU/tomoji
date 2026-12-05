@@ -4,7 +4,7 @@
  * designs; the server checks the same rules again on save.
  */
 
-import { findDuplicateLink } from "@convex/lib/links";
+import { findDuplicateLinks, type DuplicateLinks } from "@convex/lib/links";
 import { DUPLICATE_LINK_ERROR } from "@/features/profile/lib/links";
 
 /** Unix ms at UTC midnight for a `MM/DD/YYYY` date, or null if it isn't one. */
@@ -63,7 +63,7 @@ export function linkError(value: string, message = "Enter a valid URL"): string 
 
 /**
  * Per-row messages for the extra links, keyed by row. Blank rows are skipped
- * rather than reported; a repeat is marked on its later row. `otherLinks` are
+ * rather than reported; every copy of a repeat is marked. `otherLinks` are
  * the GitHub and LinkedIn fields as typed, which an extra link may not repeat.
  */
 export function additionalLinkErrors(
@@ -75,21 +75,21 @@ export function additionalLinkErrors(
     const message = linkError(value);
     if (message !== null) errors[index] = message;
   });
-  const duplicate = duplicateLinkRow(links, otherLinks);
-  if (duplicate !== null) errors[duplicate] = DUPLICATE_LINK_ERROR;
+  for (const row of duplicateLinks(links, otherLinks).links) errors[row] = DUPLICATE_LINK_ERROR;
   return errors;
 }
 
 /**
- * The row whose link repeats an earlier row or the GitHub/LinkedIn field, or
- * null. Blank and invalid rows are skipped, so this can run on every render
- * and flag a duplicate before the creator tries to continue.
+ * Every row that repeats another row or the GitHub/LinkedIn field, and which of
+ * those two it repeats (0 GitHub, 1 LinkedIn), so the step marks both copies.
+ * Blank and invalid rows are skipped, so this can run on every render and flag
+ * a duplicate before the creator tries to continue.
  */
-export function duplicateLinkRow(
+export function duplicateLinks(
   links: string[],
   otherLinks: readonly string[] = [],
-): number | null {
-  return findDuplicateLink(
+): DuplicateLinks {
+  return findDuplicateLinks(
     links.map((link) => normalizeLink(link) ?? ""),
     otherLinks.map((link) => normalizeLink(link)),
   );

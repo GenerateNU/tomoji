@@ -1,19 +1,25 @@
 import { describe, expect, test } from "vitest";
-import { duplicateLinkRow, parseAdditionalLinks } from "@/features/profile/lib/links";
+import { duplicateLinks, parseAdditionalLinks } from "@/features/profile/lib/links";
 
-describe("duplicateLinkRow", () => {
-  test("finds the repeated row as typed, skipping rows that aren't valid yet", () => {
-    expect(duplicateLinkRow(["https://a.example", "https://b", "", "https://A.example/"])).toBe(3);
-    expect(duplicateLinkRow(["https://a.example", "a.example"])).toBeNull();
+describe("duplicateLinks", () => {
+  test("finds both copies as typed, skipping rows that aren't valid yet", () => {
+    expect(duplicateLinks(["https://a.example", "https://b", "", "https://A.example/"])).toEqual({
+      links: [0, 3],
+      otherLinks: [],
+    });
+    expect(duplicateLinks(["https://a.example", "a.example"])).toEqual({
+      links: [],
+      otherLinks: [],
+    });
   });
 
-  test("finds a row that repeats the LinkedIn field", () => {
+  test("finds a row and the LinkedIn field it repeats", () => {
     expect(
-      duplicateLinkRow(
+      duplicateLinks(
         ["https://www.linkedin.com/in/creator"],
         [null, "https://www.linkedin.com/in/creator"],
       ),
-    ).toBe(0);
+    ).toEqual({ links: [0], otherLinks: [1] });
   });
 });
 
@@ -41,6 +47,12 @@ describe("parseAdditionalLinks", () => {
 
   test("ignores empty GitHub and LinkedIn fields", () => {
     expect(parseAdditionalLinks(["https://a.example"], [null, null])).toMatchObject({ ok: true });
+  });
+
+  test("accepts links that differ only in their query", () => {
+    expect(
+      parseAdditionalLinks(["https://a.example/?q=a/", "https://a.example/?q=a"]),
+    ).toMatchObject({ ok: true });
   });
 
   test("accepts distinct links", () => {

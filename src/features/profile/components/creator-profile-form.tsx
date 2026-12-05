@@ -20,7 +20,7 @@ import { parseBirthdate, toDateInputValue } from "../lib/birthdate";
 import { parseGithubLink } from "../lib/github-link";
 import {
   DUPLICATE_LINK_ERROR,
-  duplicateLinkRow,
+  duplicateLinks,
   parseAdditionalLinks,
   parseLinkedinLink,
 } from "../lib/links";
@@ -95,10 +95,17 @@ export function CreatorProfileForm({
     githubResult.ok ? githubResult.value : null,
     linkedinResult.ok ? linkedinResult.value : null,
   ];
-  const duplicateRow = duplicateLinkRow(links, otherLinks);
+  // Every copy is marked: each repeated row, and the GitHub or LinkedIn field it repeats.
+  const duplicates = duplicateLinks(links, otherLinks);
   function linkError(index: number): string {
-    return errors[`link-${index}`] || (index === duplicateRow ? DUPLICATE_LINK_ERROR : "");
+    return (
+      errors[`link-${index}`] || (duplicates.links.includes(index) ? DUPLICATE_LINK_ERROR : "")
+    );
   }
+  const githubError =
+    errors.github || (duplicates.otherLinks.includes(0) ? DUPLICATE_LINK_ERROR : "");
+  const linkedinError =
+    errors.linkedin || (duplicates.otherLinks.includes(1) ? DUPLICATE_LINK_ERROR : "");
 
   function clearError(field: string) {
     setErrors((current) => ({ ...current, [field]: "" }));
@@ -321,17 +328,17 @@ export function CreatorProfileForm({
                 value={github}
                 disabled={pending}
                 placeholder="https://github.com/username"
-                aria-invalid={!!errors.github}
-                aria-describedby={errors.github ? `${id}-github-error` : undefined}
+                aria-invalid={!!githubError}
+                aria-describedby={githubError ? `${id}-github-error` : undefined}
                 onChange={(event) => {
                   setGithub(event.target.value);
                   clearError("github");
                   clearLinkErrors();
                 }}
               />
-              {errors.github && (
+              {githubError && (
                 <p id={`${id}-github-error`} role="alert" className="text-body-sm text-red-700">
-                  {errors.github}
+                  {githubError}
                 </p>
               )}
             </div>
@@ -344,17 +351,17 @@ export function CreatorProfileForm({
                 value={linkedin}
                 disabled={pending}
                 placeholder="https://linkedin.com/in/username"
-                aria-invalid={!!errors.linkedin}
-                aria-describedby={errors.linkedin ? `${id}-linkedin-error` : undefined}
+                aria-invalid={!!linkedinError}
+                aria-describedby={linkedinError ? `${id}-linkedin-error` : undefined}
                 onChange={(event) => {
                   setLinkedin(event.target.value);
                   clearError("linkedin");
                   clearLinkErrors();
                 }}
               />
-              {errors.linkedin && (
+              {linkedinError && (
                 <p id={`${id}-linkedin-error`} role="alert" className="text-body-sm text-red-700">
-                  {errors.linkedin}
+                  {linkedinError}
                 </p>
               )}
             </div>

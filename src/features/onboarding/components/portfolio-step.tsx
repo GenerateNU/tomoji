@@ -12,12 +12,7 @@ import { iconProps } from "@/lib/icons";
 import { useOnboardingDraft } from "../hooks/use-onboarding-draft";
 import { ONBOARDING_LABELS, previousPath, stepIndex } from "../lib/steps";
 import { DUPLICATE_LINK_ERROR } from "@/features/profile/lib/links";
-import {
-  additionalLinkErrors,
-  duplicateLinkRow,
-  linkError,
-  normalizeLink,
-} from "../lib/validation";
+import { additionalLinkErrors, duplicateLinks, linkError, normalizeLink } from "../lib/validation";
 import { OnboardingShell, StepHeading } from "./onboarding-shell";
 import { ProfilePreview } from "./profile-preview";
 import { StepActions } from "./step-actions";
@@ -45,11 +40,10 @@ export function PortfolioStep({
   const completeOnboarding = useMutation(api.creators.completeOnboarding);
   const [errors, setErrors] = useState<Errors>({ additional: {} });
   const [pending, setPending] = useState(false);
-  // Shown as soon as a duplicate is on screen, not only after Continue.
-  const duplicateRow = duplicateLinkRow(draft.additionalLinks, [
-    draft.githubLink,
-    draft.linkedinLink,
-  ]);
+  // Shown as soon as a duplicate is on screen, not only after Continue, and on
+  // every copy: each repeated row, and the GitHub or LinkedIn field it repeats.
+  const duplicates = duplicateLinks(draft.additionalLinks, [draft.githubLink, draft.linkedinLink]);
+  const duplicateError = (isDuplicate: boolean) => (isDuplicate ? DUPLICATE_LINK_ERROR : undefined);
 
   function setLink(index: number, value: string) {
     // A duplicate error depends on every row, so editing one clears them all.
@@ -124,7 +118,7 @@ export function PortfolioStep({
             placeholder="Enter URL"
             inputMode="url"
             value={draft.githubLink}
-            error={errors.github}
+            error={errors.github ?? duplicateError(duplicates.otherLinks.includes(0))}
             onChange={(event) => {
               setDraft({ githubLink: event.target.value });
               setErrors((current) => ({ ...current, github: undefined, additional: {} }));
@@ -135,7 +129,7 @@ export function PortfolioStep({
             placeholder="Enter URL"
             inputMode="url"
             value={draft.linkedinLink}
-            error={errors.linkedin}
+            error={errors.linkedin ?? duplicateError(duplicates.otherLinks.includes(1))}
             onChange={(event) => {
               setDraft({ linkedinLink: event.target.value });
               setErrors((current) => ({ ...current, linkedin: undefined, additional: {} }));
@@ -150,10 +144,7 @@ export function PortfolioStep({
                 placeholder="Enter URL"
                 inputMode="url"
                 value={link}
-                error={
-                  errors.additional[index] ??
-                  (index === duplicateRow ? DUPLICATE_LINK_ERROR : undefined)
-                }
+                error={errors.additional[index] ?? duplicateError(duplicates.links.includes(index))}
                 onChange={(event) => setLink(index, event.target.value)}
               />
               <button

@@ -121,6 +121,8 @@ describe("company payout list", () => {
       approvalStatus: "pending",
       campaignTitle,
       cpmRateCents,
+      // The creator seeded by the fixture is named "Test"; the table sorts by it.
+      creatorName: "Test",
       earnings: { variableCents: 20_000, fixedCents: 5_000 },
       review: { hasOpenDispute: false, canApprove: true },
     });
@@ -153,6 +155,94 @@ describe("company payout list", () => {
     expect(result.page[0]).toMatchObject({ paymentStatus: "processing" });
     expect(result.page[1]).toMatchObject({ paymentStatus: "transferred" });
     expect(result.page[1].transferredAt).toBeTypeOf("number");
+  });
+
+  test("says why an approved payout didn't go through", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const stuck = await seedPayout(t, fixture.assignmentId, {
+      approvalStatus: "approved",
+      approvalSource: "company",
+      approvedAt: Date.now() - DAY,
+      paymentStatus: "needsAttention",
+    });
+    const paid = await seedPayout(t, fixture.assignmentId, {
+      approvalStatus: "approved",
+      approvalSource: "company",
+      approvedAt: Date.now() - 2 * DAY,
+      paymentStatus: "transferred",
+      transferredAt: Date.now() - DAY,
+    });
+    await t.run(async (ctx) => {
+      // The latest attempt's reason wins over an earlier one.
+      for (const [attempt, failureCode] of [
+        [1, "company_card_missing"],
+        [2, "card_declined"],
+      ] as const) {
+        await ctx.db.insert("payments", {
+          payoutId: stuck,
+          attempt,
+          stripeAccountId: "acct_test",
+          status: "failed",
+          failureCode,
+        });
+      }
+    });
+
+    const result = await fixture.asCompany.query(api.payouts.listForCompany, {
+      tab: "approved",
+      paginationOpts: firstPage,
+    });
+
+    const byId = new Map(result.page.map((row) => [row._id, row]));
+    expect(byId.get(stuck)?.paymentIssue).toBe("card_declined");
+    expect(byId.get(paid)?.paymentIssue).toBeNull();
+  });
+
+  test("names the open dispute holding a payout", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const payoutId = await seedPayout(t, fixture.assignmentId);
+    const disputeId = await seedDispute(t, fixture);
+    const list = async () =>
+      (
+        await fixture.asCompany.query(api.payouts.listForCompany, {
+          tab: "pending",
+          paginationOpts: firstPage,
+        })
+      ).page.find((row) => row._id === payoutId);
+
+    expect(await list()).toMatchObject({
+      openDisputeId: disputeId,
+      review: { hasOpenDispute: true },
+    });
+  });
+
+  test("names no dispute once the only one is resolved", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    await seedPayout(t, fixture.assignmentId);
+    await seedDispute(
+      t,
+      fixture,
+      {},
+      {
+        resolvedByRole: "creator",
+        resolvedBy: fixture.creatorUserId,
+        resolvedAt: Date.now(),
+        outcome: "approved",
+      },
+    );
+
+    const result = await fixture.asCompany.query(api.payouts.listForCompany, {
+      tab: "pending",
+      paginationOpts: firstPage,
+    });
+
+    expect(result.page[0]).toMatchObject({
+      openDisputeId: null,
+      review: { hasOpenDispute: false },
+    });
   });
 
   test("shows no breakdown when a payout has no recorded calculation", async () => {

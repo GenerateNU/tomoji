@@ -658,10 +658,14 @@ the logic is in `models/companyPayouts.ts`.
 - `payouts.listForCompany({ tab, paginationOpts })` pages the company's payouts.
   `tab: "pending"` (the All tab) is newest `reviewRequestedAt` first; `tab: "approved"`
   (Past Payments) is newest `approvedAt` first. Each row is the public payout view
-  plus `campaignTitle`, the assignment's `cpmRateCents` and `fixedFeeCents` (null
+  plus `campaignTitle`, `creatorName` (for sorting; empty without a name on file), the
+  assignment's `cpmRateCents` and `fixedFeeCents` (null
   once the parent is deleted), and `earnings: { variableCents, fixedCents }`, summed
   from the recorded calculations linked to the payout. `earnings` is null when no
-  calculation records the payout.
+  calculation records the payout. `paymentIssue` is the latest attempt's `failureCode` while
+  the payout needs attention (a charge block such as `payout_disputed`, or a Stripe
+  decline code), else null. `openDisputeId` is the open dispute on the
+  assignment holding the payout, or null.
 - `payouts.companyTotals({})` returns `paidOut` (transferred) and `owed` (everything
   not yet transferred, pending or approved) per currency. It reads at most 2,000
   payouts per payment status; `isPartial` says more exist.

@@ -44,6 +44,7 @@ export function useOpportunityFeed(filters: FeedFilters) {
   );
   const starred = usePaginatedQuery(api.opportunities.listStarred, filters.starred ? {} : "skip", {
     initialNumItems: PAGE_SIZE,
+    customPagination: true,
   });
   const feed = filters.starred ? starred : discover;
   const results = filters.starred

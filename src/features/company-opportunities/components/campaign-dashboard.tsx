@@ -1,21 +1,17 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import type { Id } from "@convex/_generated/dataModel";
-import {
-  RiArrowLeftSLine,
-  RiBriefcase4Line,
-  RiGroupLine,
-  RiLineChartLine,
-  RiSettings3Line,
-} from "@remixicon/react";
+import type { Doc, Id } from "@convex/_generated/dataModel";
+import { RiArrowLeftSLine, RiBriefcase4Line, RiGroupLine, RiLineChartLine } from "@remixicon/react";
 import { useQuery } from "convex/react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { CampaignActions } from "@/features/campaigns/components/campaign-actions";
+import { useMe } from "@/features/users/hooks/use-me";
 import { RequireAccount } from "@/features/users/components/require-account";
 import { errorCode } from "@/lib/errors";
 import { iconProps, type IconComponent } from "@/lib/icons";
@@ -24,18 +20,40 @@ import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { CampaignOpportunities } from "./campaign-opportunities";
 
-type Section = { label: string; icon: IconComponent; href?: (campaignId: string) => string };
+type Section = {
+  label: string;
+  icon: IconComponent;
+  href?: (campaignId: string) => string;
+};
 
 // Sections without a page yet show as "coming soon".
 const SECTIONS: Section[] = [
-  { label: "Opportunities", icon: RiBriefcase4Line, href: (id) => `/campaigns/${id}` },
-  { label: "Creators", icon: RiGroupLine, href: (id) => `/campaigns/${id}/creators` },
+  {
+    label: "Opportunities",
+    icon: RiBriefcase4Line,
+    href: (id) => `/campaigns/${id}`,
+  },
+  {
+    label: "Creators",
+    icon: RiGroupLine,
+    href: (id) => `/campaigns/${id}/creators`,
+  },
   { label: "Analytics", icon: RiLineChartLine },
-  { label: "Settings", icon: RiSettings3Line },
 ];
 
-function CampaignNav({ campaignId, title }: { campaignId: string; title: string | undefined }) {
+function CampaignNav({
+  campaignId,
+  campaign,
+  onRemoving,
+}: {
+  campaignId: string;
+  campaign: Doc<"campaigns"> | undefined;
+  onRemoving: (removing: boolean) => void;
+}) {
   const pathname = usePathname() ?? "";
+  const router = useRouter();
+  const me = useMe();
+  const isAdmin = me?.synced === true && me.role === "company" && me.companyRole === "admin";
   const base = `/campaigns/${campaignId}`;
   return (
     <nav
@@ -52,10 +70,20 @@ function CampaignNav({ campaignId, title }: { campaignId: string; title: string 
         <RiArrowLeftSLine {...iconProps} />
         Campaigns
       </Link>
-      {title === undefined ? (
+      {campaign === undefined ? (
         <Skeleton className="h-6 w-32" aria-label="Loading campaign" />
       ) : (
-        <p className="truncate px-2 text-body-lg font-medium text-gray-950">{title}</p>
+        <div className="flex items-center justify-between gap-2">
+          <p className="min-w-0 truncate px-2 text-body-lg font-medium text-gray-950">
+            {campaign.title}
+          </p>
+          <CampaignActions
+            campaign={campaign}
+            isAdmin={isAdmin}
+            onRemoved={() => router.replace("/campaigns")}
+            onRemoving={onRemoving}
+          />
+        </div>
       )}
       <ul className="flex gap-1 overflow-x-auto max-md:-mx-4 max-md:px-4 max-md:pb-2 md:flex-col">
         {SECTIONS.map(({ label, icon: Icon, href }) => {
@@ -102,7 +130,9 @@ function CampaignNav({ campaignId, title }: { campaignId: string; title: string 
 
 /** The campaign's opportunities by status, for the workspace's default page. */
 export function CampaignOpportunitiesSection({ campaignId }: { campaignId: string }) {
-  const campaign = useQuery(api.campaigns.get, { campaignId: campaignId as Id<"campaigns"> });
+  const campaign = useQuery(api.campaigns.get, {
+    campaignId: campaignId as Id<"campaigns">,
+  });
   return (
     <CampaignOpportunities
       campaignId={campaignId as Id<"campaigns">}
@@ -112,11 +142,21 @@ export function CampaignOpportunitiesSection({ campaignId }: { campaignId: strin
   );
 }
 
-function WorkspaceFrame({ campaignId, children }: { campaignId: string; children: ReactNode }) {
-  const campaign = useQuery(api.campaigns.get, { campaignId: campaignId as Id<"campaigns"> });
+function WorkspaceFrame({
+  campaignId,
+  onRemoving,
+  children,
+}: {
+  campaignId: string;
+  onRemoving: (removing: boolean) => void;
+  children: ReactNode;
+}) {
+  const campaign = useQuery(api.campaigns.get, {
+    campaignId: campaignId as Id<"campaigns">,
+  });
   return (
     <div className="flex w-full flex-col md:min-h-svh md:flex-row">
-      <CampaignNav campaignId={campaignId} title={campaign?.title} />
+      <CampaignNav campaignId={campaignId} campaign={campaign} onRemoving={onRemoving} />
       {children}
     </div>
   );
@@ -175,18 +215,28 @@ export function CampaignWorkspace({
 function GuardedWorkspace({ campaignId, children }: { campaignId: string; children: ReactNode }) {
   // Remounting the boundary is what clears a failed read.
   const [attempt, setAttempt] = useState(0);
+  // Deleting a draft makes its read fail before the redirect lands; that is not an error to show.
+  const [removing, setRemoving] = useState(false);
   return (
     <ErrorBoundary
       key={attempt}
-      fallback={(error) => (
-        <CampaignUnavailable
-          // An id that isn't a campaign id fails argument validation, which has no code.
-          missing={errorCode(error) === "not_found" || errorCode(error) === null}
-          onRetry={() => setAttempt((value) => value + 1)}
-        />
-      )}
+      fallback={(error) =>
+        removing ? (
+          <div className="px-4 py-24 sm:px-10 lg:px-16">
+            <Skeleton className="h-6 w-48" aria-label="Loading" />
+          </div>
+        ) : (
+          <CampaignUnavailable
+            // An id that isn't a campaign id fails argument validation, which has no code.
+            missing={errorCode(error) === "not_found" || errorCode(error) === null}
+            onRetry={() => setAttempt((value) => value + 1)}
+          />
+        )
+      }
     >
-      <WorkspaceFrame campaignId={campaignId}>{children}</WorkspaceFrame>
+      <WorkspaceFrame campaignId={campaignId} onRemoving={setRemoving}>
+        {children}
+      </WorkspaceFrame>
     </ErrorBoundary>
   );
 }

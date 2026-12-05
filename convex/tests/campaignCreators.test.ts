@@ -48,8 +48,42 @@ async function campaignIdOf(t: TestConvex, assignmentId: Id<"assignments">) {
   });
 }
 
+/** Seeds an active assignment for `creatorId` on a new opportunity in the campaign. */
+async function seedExtraAssignment(
+  t: TestConvex,
+  fixture: Awaited<ReturnType<typeof seedAssignmentFixture>>,
+  campaignId: Id<"campaigns">,
+  creatorId: Id<"creators">,
+  title: string,
+) {
+  const opportunityId = await t.run(
+    async (ctx) =>
+      await createOpportunity(ctx, fixture.membership, opportunityArgs(campaignId, { title })),
+  );
+  return await seedAssignment(t, {
+    opportunityId,
+    creatorId,
+    status: "active",
+  });
+}
+
+/** Seeds an active post and records its synced like count, if any. */
+async function seedPostWithLikes(
+  t: TestConvex,
+  assignmentId: Id<"assignments">,
+  likes: number | undefined,
+) {
+  const postId = await seedPost(t, assignmentId);
+  if (likes !== undefined) {
+    await t.run(async (ctx) => {
+      await ctx.db.patch("posts", postId, { likes });
+    });
+  }
+  return postId;
+}
+
 describe("assignments.listCampaignCreators", () => {
-  test("summarizes an assignment with its creator, opportunity, post count and total earnings", async () => {
+  test("summarizes a creator with their opportunity breakdown, post count and total earnings", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t);
     await seedUser(t, {
@@ -82,14 +116,21 @@ describe("assignments.listCampaignCreators", () => {
     expect(result).toEqual({
       rows: [
         {
-          assignmentId: fixture.assignmentId,
           creatorId: fixture.creatorId,
           creatorName: "Ada Lovelace",
-          opportunityId: opportunity!._id,
-          opportunityTitle: opportunity!.title,
-          status: "active",
           posts: 2,
           earnings: 15_000,
+          avgLikes: null,
+          opportunities: [
+            {
+              assignmentId: fixture.assignmentId,
+              opportunityId: opportunity!._id,
+              opportunityTitle: opportunity!.title,
+              status: "active",
+              posts: 2,
+              earnings: 15_000,
+            },
+          ],
         },
       ],
       isCapped: false,
@@ -118,9 +159,14 @@ describe("assignments.listCampaignCreators", () => {
 
     expect(result.rows).toMatchObject([
       {
-        assignmentId: fixture.assignmentId,
-        status: "cancelled",
         earnings: 7_500,
+        opportunities: [
+          {
+            assignmentId: fixture.assignmentId,
+            status: "cancelled",
+            earnings: 7_500,
+          },
+        ],
       },
     ]);
   });
@@ -134,7 +180,13 @@ describe("assignments.listCampaignCreators", () => {
       campaignId,
     });
 
-    expect(result.rows).toMatchObject([{ status: "completed", posts: 0, earnings: 0 }]);
+    expect(result.rows).toMatchObject([
+      {
+        posts: 0,
+        earnings: 0,
+        opportunities: [{ status: "completed", posts: 0, earnings: 0 }],
+      },
+    ]);
   });
 
   test("counts only active posts that have not been removed", async () => {
@@ -153,7 +205,7 @@ describe("assignments.listCampaignCreators", () => {
       campaignId,
     });
 
-    expect(result.rows).toMatchObject([{ posts: 1 }]);
+    expect(result.rows).toMatchObject([{ posts: 1, opportunities: [{ posts: 1 }] }]);
   });
 
   test("does not leak posts or payouts from another campaign of the same company", async () => {
@@ -178,7 +230,10 @@ describe("assignments.listCampaignCreators", () => {
       status: "active",
     });
     const otherPost = await seedPost(t, otherAssignmentId);
-    await seedPayout(t, otherAssignmentId, { postId: otherPost, amount: 90_000 });
+    await seedPayout(t, otherAssignmentId, {
+      postId: otherPost,
+      amount: 90_000,
+    });
     const post = await seedPost(t, fixture.assignmentId);
     await seedPayout(t, fixture.assignmentId, { postId: post, amount: 2_000 });
 
@@ -187,11 +242,17 @@ describe("assignments.listCampaignCreators", () => {
     });
 
     expect(result.rows).toMatchObject([
-      { assignmentId: fixture.assignmentId, posts: 1, earnings: 2_000 },
+      {
+        creatorId: fixture.creatorId,
+        posts: 1,
+        earnings: 2_000,
+        opportunities: [{ assignmentId: fixture.assignmentId, posts: 1, earnings: 2_000 }],
+      },
     ]);
+    expect(result.rows[0].opportunities).toHaveLength(1);
   });
 
-  test("lists the same creator once per opportunity with separate totals", async () => {
+  test("groups a creator's opportunities into one row with a breakdown", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t);
     const campaignId = await campaignIdOf(t, fixture.assignmentId);
@@ -205,29 +266,93 @@ describe("assignments.listCampaignCreators", () => {
     await t.run(async (ctx) => {
       await ctx.db.patch("posts", inactivePost, { isActive: false });
     });
-    await seedPayout(t, fixture.assignmentId, { postId: inactivePost, amount: 1_000 });
+    await seedPayout(t, fixture.assignmentId, {
+      postId: inactivePost,
+      amount: 1_000,
+    });
     const secondPost = await seedPost(t, secondAssignmentId);
-    await seedPayout(t, secondAssignmentId, { postId: secondPost, amount: 4_000 });
+    await seedPayout(t, secondAssignmentId, {
+      postId: secondPost,
+      amount: 4_000,
+    });
 
     const result = await fixture.asCompany.query(api.assignments.listCampaignCreators, {
       campaignId,
     });
 
-    expect(result.rows).toHaveLength(2);
-    expect(result.rows).toMatchObject([
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({
+      creatorId: fixture.creatorId,
+      posts: 1,
+      earnings: 5_000,
+    });
+    expect(result.rows[0].opportunities).toMatchObject([
       {
         assignmentId: secondAssignmentId,
-        creatorId: fixture.creatorId,
+        opportunityId: secondOpportunityId,
+        opportunityTitle: "Second opportunity",
         posts: 1,
         earnings: 4_000,
       },
       {
         assignmentId: fixture.assignmentId,
-        creatorId: fixture.creatorId,
+        opportunityTitle: "Moisturizer launch video",
         posts: 0,
         earnings: 1_000,
       },
     ]);
+  });
+
+  test("orders a creator's opportunities by earnings, then newest assignment first", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const campaignId = await campaignIdOf(t, fixture.assignmentId);
+    const oldest = fixture.assignmentId;
+    const top = await seedExtraAssignment(t, fixture, campaignId, fixture.creatorId, "Top");
+    const newest = await seedExtraAssignment(t, fixture, campaignId, fixture.creatorId, "Newest");
+    await seedPayout(t, oldest, { amount: 2_000 });
+    await seedPayout(t, top, { amount: 5_000 });
+    await seedPayout(t, newest, { amount: 2_000 });
+
+    const result = await fixture.asCompany.query(api.assignments.listCampaignCreators, {
+      campaignId,
+    });
+
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0].opportunities.map((entry) => entry.assignmentId)).toEqual([
+      top,
+      newest,
+      oldest,
+    ]);
+  });
+
+  test("ranks a creator by combined earnings across opportunities", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const campaignId = await campaignIdOf(t, fixture.assignmentId);
+    const splitCreator = fixture.creatorId;
+    const soloCreator = await seedCreatorId(t, "solo-creator");
+    const secondOpportunityId = await seedSecondOpportunity(t, fixture, campaignId);
+    const splitSecond = await seedAssignment(t, {
+      opportunityId: secondOpportunityId,
+      creatorId: splitCreator,
+      status: "active",
+    });
+    const solo = await seedAssignment(t, {
+      opportunityId: secondOpportunityId,
+      creatorId: soloCreator,
+      status: "active",
+    });
+    await seedPayout(t, fixture.assignmentId, { amount: 3_000 });
+    await seedPayout(t, splitSecond, { amount: 3_000 });
+    await seedPayout(t, solo, { amount: 5_000 });
+
+    const result = await fixture.asCompany.query(api.assignments.listCampaignCreators, {
+      campaignId,
+    });
+
+    expect(result.rows.map((row) => row.creatorId)).toEqual([splitCreator, soloCreator]);
+    expect(result.rows.map((row) => row.earnings)).toEqual([6_000, 5_000]);
   });
 
   test("orders rows by earnings descending", async () => {
@@ -236,7 +361,7 @@ describe("assignments.listCampaignCreators", () => {
       subject: "order-owner",
     });
     const earnings = [2_000, 9_000, 5_000];
-    const assignmentIds: Id<"assignments">[] = [];
+    const creatorIds: Id<"creators">[] = [];
     for (const [index, amount] of earnings.entries()) {
       const creatorId = await seedCreatorId(t, `order-creator-${index}`);
       const assignmentId = await seedAssignment(t, {
@@ -245,17 +370,17 @@ describe("assignments.listCampaignCreators", () => {
         status: "active",
       });
       await seedPayout(t, assignmentId, { amount });
-      assignmentIds.push(assignmentId);
+      creatorIds.push(creatorId);
     }
 
     const result = await asCompany.query(api.assignments.listCampaignCreators, {
       campaignId,
     });
 
-    expect(result.rows.map((row) => row.assignmentId)).toEqual([
-      assignmentIds[1],
-      assignmentIds[2],
-      assignmentIds[0],
+    expect(result.rows.map((row) => row.creatorId)).toEqual([
+      creatorIds[1],
+      creatorIds[2],
+      creatorIds[0],
     ]);
   });
 
@@ -264,14 +389,16 @@ describe("assignments.listCampaignCreators", () => {
     const { campaignId, opportunityId, asCompany } = await seedOpportunity(t, {
       subject: "tie-owner",
     });
-    const older = await seedAssignment(t, {
+    const older = await seedCreatorId(t, "tie-creator-a");
+    const newer = await seedCreatorId(t, "tie-creator-b");
+    await seedAssignment(t, {
       opportunityId,
-      creatorId: await seedCreatorId(t, "tie-creator-a"),
+      creatorId: older,
       status: "active",
     });
-    const newer = await seedAssignment(t, {
+    await seedAssignment(t, {
       opportunityId,
-      creatorId: await seedCreatorId(t, "tie-creator-b"),
+      creatorId: newer,
       status: "active",
     });
 
@@ -279,7 +406,115 @@ describe("assignments.listCampaignCreators", () => {
       campaignId,
     });
 
-    expect(result.rows.map((row) => row.assignmentId)).toEqual([newer, older]);
+    expect(result.rows.map((row) => row.creatorId)).toEqual([newer, older]);
+  });
+
+  describe("average likes", () => {
+    test("averages synced likes and ignores posts that have none", async () => {
+      const t = convexTest(schema, modules);
+      const fixture = await seedAssignmentFixture(t);
+      const campaignId = await campaignIdOf(t, fixture.assignmentId);
+      await seedPostWithLikes(t, fixture.assignmentId, 10);
+      await seedPostWithLikes(t, fixture.assignmentId, 20);
+      await seedPostWithLikes(t, fixture.assignmentId, undefined);
+
+      const result = await fixture.asCompany.query(api.assignments.listCampaignCreators, {
+        campaignId,
+      });
+
+      expect(result.rows).toMatchObject([{ posts: 3, avgLikes: 15 }]);
+    });
+
+    test("is null when posts exist but none have synced likes", async () => {
+      const t = convexTest(schema, modules);
+      const fixture = await seedAssignmentFixture(t);
+      const campaignId = await campaignIdOf(t, fixture.assignmentId);
+      await seedPostWithLikes(t, fixture.assignmentId, undefined);
+
+      const result = await fixture.asCompany.query(api.assignments.listCampaignCreators, {
+        campaignId,
+      });
+
+      expect(result.rows).toMatchObject([{ posts: 1, avgLikes: null }]);
+    });
+
+    test("counts a post with zero likes as synced", async () => {
+      const t = convexTest(schema, modules);
+      const fixture = await seedAssignmentFixture(t);
+      const campaignId = await campaignIdOf(t, fixture.assignmentId);
+      await seedPostWithLikes(t, fixture.assignmentId, 0);
+      await seedPostWithLikes(t, fixture.assignmentId, 30);
+
+      const result = await fixture.asCompany.query(api.assignments.listCampaignCreators, {
+        campaignId,
+      });
+
+      expect(result.rows).toMatchObject([{ avgLikes: 15 }]);
+    });
+
+    test("excludes inactive and removed posts", async () => {
+      const t = convexTest(schema, modules);
+      const fixture = await seedAssignmentFixture(t);
+      const campaignId = await campaignIdOf(t, fixture.assignmentId);
+      await seedPostWithLikes(t, fixture.assignmentId, 10);
+      const inactive = await seedPostWithLikes(t, fixture.assignmentId, 1_000);
+      const removed = await seedPostWithLikes(t, fixture.assignmentId, 5_000);
+      await t.run(async (ctx) => {
+        await ctx.db.patch("posts", inactive, { isActive: false });
+        await ctx.db.patch("posts", removed, { removedAt: Date.now() });
+      });
+
+      const result = await fixture.asCompany.query(api.assignments.listCampaignCreators, {
+        campaignId,
+      });
+
+      expect(result.rows).toMatchObject([{ posts: 1, avgLikes: 10 }]);
+    });
+
+    test("averages across all of a creator's opportunities", async () => {
+      const t = convexTest(schema, modules);
+      const fixture = await seedAssignmentFixture(t);
+      const campaignId = await campaignIdOf(t, fixture.assignmentId);
+      const second = await seedExtraAssignment(
+        t,
+        fixture,
+        campaignId,
+        fixture.creatorId,
+        "Second opportunity",
+      );
+      await seedPostWithLikes(t, fixture.assignmentId, 10);
+      await seedPostWithLikes(t, second, 30);
+
+      const result = await fixture.asCompany.query(api.assignments.listCampaignCreators, {
+        campaignId,
+      });
+
+      expect(result.rows).toMatchObject([{ posts: 2, avgLikes: 20 }]);
+    });
+
+    test("is not shared between creators", async () => {
+      const t = convexTest(schema, modules);
+      const fixture = await seedAssignmentFixture(t);
+      const campaignId = await campaignIdOf(t, fixture.assignmentId);
+      const otherCreator = await seedCreatorId(t, "other-liked-creator");
+      const otherAssignment = await seedExtraAssignment(
+        t,
+        fixture,
+        campaignId,
+        otherCreator,
+        "Other opportunity",
+      );
+      await seedPostWithLikes(t, fixture.assignmentId, 10);
+      await seedPostWithLikes(t, otherAssignment, 50);
+
+      const result = await fixture.asCompany.query(api.assignments.listCampaignCreators, {
+        campaignId,
+      });
+
+      const likes = new Map(result.rows.map((row) => [row.creatorId, row.avgLikes]));
+      expect(likes.get(fixture.creatorId)).toBe(10);
+      expect(likes.get(otherCreator)).toBe(50);
+    });
   });
 
   test("falls back to the email when the creator has no name", async () => {
@@ -346,8 +581,54 @@ describe("assignments.listCampaignCreators", () => {
       campaignId,
     });
 
-    expect(result.rows).toHaveLength(ASSIGNMENT_LIMIT);
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0].opportunities).toHaveLength(ASSIGNMENT_LIMIT);
     expect(result.isCapped).toBe(true);
+  });
+
+  test("caps across multiple creators", async () => {
+    const t = convexTest(schema, modules);
+    const { campaignId, opportunityId, asCompany } = await seedOpportunity(t, {
+      subject: "multi-cap-owner",
+    });
+    const creatorIds = [
+      await seedCreatorId(t, "multi-cap-a"),
+      await seedCreatorId(t, "multi-cap-b"),
+    ];
+    const insertedIds = await t.run(async (ctx) => {
+      const opportunity = await ctx.db.get("opportunities", opportunityId);
+      const ids: Id<"assignments">[] = [];
+      for (let i = 0; i < ASSIGNMENT_LIMIT + 1; i++) {
+        ids.push(
+          await ctx.db.insert("assignments", {
+            companyId: opportunity!.companyId,
+            campaignId,
+            opportunityId,
+            creatorId: creatorIds[i % creatorIds.length],
+            fixedFeeCents: 10_000,
+            cpmRateCents: 500,
+            paymentCapCents: 25_000,
+            usesAiReview: true,
+            status: "active",
+          }),
+        );
+      }
+      return ids;
+    });
+
+    const result = await asCompany.query(api.assignments.listCampaignCreators, {
+      campaignId,
+    });
+
+    const returnedIds = result.rows.flatMap((row) => row.opportunities.map((o) => o.assignmentId));
+    expect(result.isCapped).toBe(true);
+    expect(result.rows).toHaveLength(creatorIds.length);
+    expect(returnedIds).toHaveLength(ASSIGNMENT_LIMIT);
+    expect(returnedIds).not.toContain(insertedIds[0]);
+    expect(returnedIds).toContain(insertedIds[insertedIds.length - 1]);
+    for (const row of result.rows) {
+      expect(row.opportunities.length).toBeGreaterThanOrEqual(1);
+    }
   });
 
   test("does not flag a roster that exactly fills the limit", async () => {
@@ -377,7 +658,8 @@ describe("assignments.listCampaignCreators", () => {
       campaignId,
     });
 
-    expect(result.rows).toHaveLength(ASSIGNMENT_LIMIT);
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0].opportunities).toHaveLength(ASSIGNMENT_LIMIT);
     expect(result.isCapped).toBe(false);
   });
 

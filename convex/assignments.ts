@@ -268,11 +268,11 @@ export const complete = internalMutation({
 });
 
 /**
- * Lists a campaign's creators for its Creators page: one row per accepted
- * assignment (active, completed, or cancelled) with the creator's name, the
- * opportunity, live post count, and total earnings in cents, highest earner
- * first. Separate from `list` because it returns joined roster rows, not
- * assignment documents.
+ * Lists a campaign's creators for its Creators page: one row per creator with an
+ * accepted assignment (active, completed, or cancelled), with the creator's
+ * name, a per-opportunity breakdown, live post count, total earnings in cents,
+ * and average likes per synced post, highest earner first. Separate from `list`
+ * because it returns joined roster rows, not assignment documents.
  *
  * @throws `not_found` if the campaign does not exist or belongs to another company.
  */

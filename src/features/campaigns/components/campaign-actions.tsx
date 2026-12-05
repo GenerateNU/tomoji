@@ -87,7 +87,11 @@ function EditCampaignModal({
     setError(null);
     try {
       const { endsAt, ...rest } = parsed.input;
-      await update({ campaignId: campaign._id, ...rest, endsAt: endsAt ?? null });
+      await update({
+        campaignId: campaign._id,
+        ...rest,
+        endsAt: endsAt ?? null,
+      });
       onOpenChange(false);
     } catch (caught) {
       setError(
@@ -146,9 +150,18 @@ function EditCampaignModal({
 export function CampaignActions({
   campaign,
   isAdmin,
+  onRemoved,
+  onRemoving,
 }: {
   campaign: Doc<"campaigns">;
   isAdmin: boolean;
+  /** Called after a draft is deleted, when the page showing it has nothing left to show. */
+  onRemoved?: () => void;
+  /**
+   * Called with true just before a draft delete starts and false if it fails, so a page that
+   * can't show the campaign once it is gone can show a neutral state instead of an error.
+   */
+  onRemoving?: (removing: boolean) => void;
 }) {
   const pause = useMutation(api.campaigns.pause);
   const resume = useMutation(api.campaigns.resume);
@@ -167,6 +180,7 @@ export function CampaignActions({
     setPending(true);
     setError(null);
     const campaignId = campaign._id;
+    if (action === "cancel") onRemoving?.(true);
     try {
       if (action === "pause") await pause({ campaignId });
       if (action === "resume") await resume({ campaignId });
@@ -174,7 +188,9 @@ export function CampaignActions({
       if (action === "end") await close({ campaignId });
       if (action === "cancel") await remove({ campaignId });
       setAction(null);
+      if (action === "cancel") onRemoved?.();
     } catch (caught) {
+      if (action === "cancel") onRemoving?.(false);
       setError(
         errorMessage(caught, {
           invalid_state:

@@ -8,16 +8,27 @@ export const ASSIGNMENT_LIMIT = 200;
 export const POST_LIMIT = 500;
 export const PAYOUT_LIMIT = 1000;
 
-const campaignCreatorRow = v.object({
+const campaignCreatorOpportunity = v.object({
   assignmentId: v.id("assignments"),
-  creatorId: v.id("creators"),
-  creatorName: v.string(),
   opportunityId: v.id("opportunities"),
   opportunityTitle: v.string(),
   status: assignmentStatus,
   posts: v.number(),
   /** Integer cents, summed across every payout on the assignment. Assumes USD. */
   earnings: v.number(),
+});
+
+const campaignCreatorRow = v.object({
+  creatorId: v.id("creators"),
+  creatorName: v.string(),
+  /** One entry per assignment, highest earner first. Never empty. */
+  opportunities: v.array(campaignCreatorOpportunity),
+  /** Sum of `opportunities[].posts`. */
+  posts: v.number(),
+  /** Sum of `opportunities[].earnings`, in cents. */
+  earnings: v.number(),
+  /** Mean synced likes over this creator's active, non-removed posts here; null if none synced. */
+  avgLikes: v.union(v.number(), v.null()),
 });
 
 export const campaignCreators = v.object({
@@ -28,9 +39,10 @@ export const campaignCreators = v.object({
 const ROSTER_STATUSES = ["active", "completed", "cancelled"] as const;
 
 /**
- * Lists a campaign's creators, one row per assignment that has been accepted,
- * with their live post count and total earnings, highest earner first.
- * Every read is bounded; `isCapped` is true when any of them hit its limit.
+ * Lists a campaign's creators, one row per creator with an accepted assignment.
+ * Each row carries a per-opportunity breakdown, the live post count and total
+ * earnings summed across it, and the average likes per synced post, highest
+ * earner first. Every read is bounded; `isCapped` is true when any of them hit its limit.
  */
 export async function listCampaignCreators(
   ctx: QueryCtx,
@@ -69,11 +81,19 @@ export async function listCampaignCreators(
   if (posts.length > POST_LIMIT || payouts.length > PAYOUT_LIMIT) isCapped = true;
 
   const postsBySubmission = new Map<Id<"submissions">, number>();
+  const likesBySubmission = new Map<Id<"submissions">, { total: number; count: number }>();
   for (const post of posts.slice(0, POST_LIMIT)) {
     if (post.removedAt !== undefined) continue;
     postsBySubmission.set(post.submissionId, (postsBySubmission.get(post.submissionId) ?? 0) + 1);
+    if (post.likes !== undefined) {
+      const likes = likesBySubmission.get(post.submissionId) ?? { total: 0, count: 0 };
+      likes.total += post.likes;
+      likes.count += 1;
+      likesBySubmission.set(post.submissionId, likes);
+    }
   }
   const postsByAssignment = new Map<Id<"assignments">, number>();
+  const likesByAssignment = new Map<Id<"assignments">, { total: number; count: number }>();
   const submissions = await Promise.all(
     [...postsBySubmission.keys()].map((id) => ctx.db.get("submissions", id)),
   );
@@ -84,6 +104,14 @@ export async function listCampaignCreators(
       (postsByAssignment.get(submission.assignmentId) ?? 0) +
         (postsBySubmission.get(submission._id) ?? 0),
     );
+    const likes = likesBySubmission.get(submission._id);
+    if (likes !== undefined) {
+      const existing = likesByAssignment.get(submission.assignmentId) ?? { total: 0, count: 0 };
+      likesByAssignment.set(submission.assignmentId, {
+        total: existing.total + likes.total,
+        count: existing.count + likes.count,
+      });
+    }
   }
 
   const earningsByAssignment = new Map<Id<"assignments">, number>();
@@ -113,7 +141,11 @@ export async function listCampaignCreators(
     return title;
   };
 
-  const rows: (Infer<typeof campaignCreatorRow> & { createdAt: number })[] = [];
+  type Entry = Infer<typeof campaignCreatorOpportunity> & { createdAt: number };
+  const byCreator = new Map<
+    Id<"creators">,
+    { name: string; entries: Entry[]; likesTotal: number; likedPosts: number }
+  >();
   await Promise.all(
     assignments.map(async (assignment) => {
       // Fail closed if a legacy row's denormalized owner disagrees with its parent.
@@ -123,10 +155,13 @@ export async function listCampaignCreators(
         opportunityTitle(assignment.opportunityId),
       ]);
       if (title === null) return;
-      rows.push({
+      let group = byCreator.get(assignment.creatorId);
+      if (group === undefined) {
+        group = { name, entries: [], likesTotal: 0, likedPosts: 0 };
+        byCreator.set(assignment.creatorId, group);
+      }
+      group.entries.push({
         assignmentId: assignment._id,
-        creatorId: assignment.creatorId,
-        creatorName: name,
         opportunityId: assignment.opportunityId,
         opportunityTitle: title,
         status: assignment.status,
@@ -134,12 +169,30 @@ export async function listCampaignCreators(
         earnings: earningsByAssignment.get(assignment._id) ?? 0,
         createdAt: assignment._creationTime,
       });
+      const likes = likesByAssignment.get(assignment._id);
+      if (likes !== undefined) {
+        group.likesTotal += likes.total;
+        group.likedPosts += likes.count;
+      }
     }),
   );
-  rows.sort((a, b) => b.earnings - a.earnings || b.createdAt - a.createdAt);
+
+  const rows = [...byCreator].map(([creatorId, group]) => {
+    group.entries.sort((a, b) => b.earnings - a.earnings || b.createdAt - a.createdAt);
+    return {
+      creatorId,
+      creatorName: group.name,
+      posts: group.entries.reduce((sum, entry) => sum + entry.posts, 0),
+      earnings: group.entries.reduce((sum, entry) => sum + entry.earnings, 0),
+      avgLikes: group.likedPosts > 0 ? group.likesTotal / group.likedPosts : null,
+      newestCreation: Math.max(...group.entries.map((entry) => entry.createdAt)),
+      opportunities: group.entries.map(({ createdAt: _createdAt, ...entry }) => entry),
+    };
+  });
+  rows.sort((a, b) => b.earnings - a.earnings || b.newestCreation - a.newestCreation);
 
   return {
-    rows: rows.map(({ createdAt: _createdAt, ...row }) => row),
+    rows: rows.map(({ newestCreation: _newestCreation, ...row }) => row),
     isCapped,
   };
 }

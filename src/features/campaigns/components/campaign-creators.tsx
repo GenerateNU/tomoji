@@ -4,8 +4,7 @@ import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { RiSearchLine } from "@remixicon/react";
 import { useQuery } from "convex/react";
-import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, type RefObject } from "react";
 import { TextField } from "@/components/text-field";
 import { Avatar, getInitials } from "@/components/ui/avatar";
 import {
@@ -29,52 +28,79 @@ import { formatMoney } from "@/lib/money";
 import {
   filterCreatorRows,
   opportunityOptions,
+  resolveOpportunityFilter,
   sortCreatorRows,
+  viewCreatorRows,
+  type CreatorRow,
   type CreatorSort,
   type CreatorSortKey,
 } from "../lib/creator-rows";
+import { CreatorProfileModal, type ProfileTarget } from "./creator-profile-modal";
+import { CreatorRowActions } from "./creator-row-actions";
 
-const CAMPAIGN_OPTION_LIMIT = 100;
-
-/** The creators on one campaign, with how many posts they have live and what they have earned. */
+/** The creators on one campaign, one row each, with their live posts and what they have earned. */
 export function CampaignCreators({ campaignId }: { campaignId: string }) {
-  const router = useRouter();
   const result = useQuery(api.assignments.listCampaignCreators, {
     campaignId: campaignId as Id<"campaigns">,
   });
-  const campaigns = useQuery(api.campaigns.list, {
-    paginationOpts: { numItems: CAMPAIGN_OPTION_LIMIT, cursor: null },
-  });
   const [search, setSearch] = useState("");
-  const [opportunityId, setOpportunityId] = useState("all");
-  const [sort, setSort] = useState<CreatorSort>({ key: "earnings", direction: "descending" });
+  const [selectedOpportunity, setSelectedOpportunity] = useState("all");
+  const [profile, setProfile] = useState<ProfileTarget | null>(null);
+  const finalFocusRef = useRef<HTMLElement | null>(null);
+  const [sort, setSort] = useState<CreatorSort>({
+    key: "earnings",
+    direction: "descending",
+  });
   const debouncedSearch = useDebouncedValue(search, 250);
 
   const rows = result?.rows;
+  const opportunities = useMemo(
+    () => [{ value: "all", label: "All opportunities" }, ...opportunityOptions(rows ?? [])],
+    [rows],
+  );
+  // The chosen opportunity can disappear from a live roster.
+  const opportunityId = resolveOpportunityFilter(selectedOpportunity, opportunities);
   const visible = useMemo(
     () =>
       rows === undefined
         ? []
         : sortCreatorRows(
-            filterCreatorRows(rows, { search: debouncedSearch, opportunityId }),
+            viewCreatorRows(filterCreatorRows(rows, debouncedSearch), opportunityId),
             sort,
           ),
     [rows, debouncedSearch, opportunityId, sort],
   );
-  const opportunities = useMemo(
-    () => [{ value: "all", label: "All opportunities" }, ...opportunityOptions(rows ?? [])],
-    [rows],
-  );
-  const campaignOptions = (campaigns?.page ?? []).map((campaign) => ({
-    value: campaign._id as string,
-    label: campaign.title,
-  }));
+
+  function viewProfile(row: CreatorRow, trigger: RefObject<HTMLElement | null>) {
+    finalFocusRef.current = trigger.current;
+    setProfile({
+      creatorId: row.creatorId,
+      creatorName: row.creatorName,
+      posts: row.posts,
+      avgLikes: row.avgLikes,
+    });
+  }
+
+  // Posts and likes are campaign-wide, so they follow the live row, not the opportunity filter.
+  const liveProfile =
+    profile === null
+      ? null
+      : (() => {
+          const live = rows?.find((row) => row.creatorId === profile.creatorId);
+          return live ? { ...profile, posts: live.posts, avgLikes: live.avgLikes } : profile;
+        })();
 
   function toggleSort(key: CreatorSortKey) {
     setSort((current) =>
       current.key === key
-        ? { key, direction: current.direction === "ascending" ? "descending" : "ascending" }
-        : { key, direction: key === "posts" || key === "earnings" ? "descending" : "ascending" },
+        ? {
+            key,
+            direction: current.direction === "ascending" ? "descending" : "ascending",
+          }
+        : {
+            key,
+            direction: key === "posts" || key === "earnings" ? "descending" : "ascending",
+          },
     );
   }
 
@@ -92,7 +118,7 @@ export function CampaignCreators({ campaignId }: { campaignId: string }) {
         </p>
       </header>
 
-      <div className="flex flex-col gap-4 sm:flex-row">
+      <div className="flex flex-col gap-3 sm:flex-row">
         <TextField
           type="search"
           aria-label="Search creators"
@@ -103,27 +129,9 @@ export function CampaignCreators({ campaignId }: { campaignId: string }) {
           onChange={(event) => setSearch(event.target.value)}
         />
         <Select
-          items={campaignOptions}
-          value={campaignId}
-          onValueChange={(value) => {
-            if (value && value !== campaignId) router.push(`/campaigns/${value}/creators`);
-          }}
-        >
-          <SelectTrigger aria-label="Filter by campaign" className="min-w-0 w-full sm:w-49">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {campaignOptions.map((option) => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select
           items={opportunities}
           value={opportunityId}
-          onValueChange={(value) => setOpportunityId(value ?? "all")}
+          onValueChange={(value) => setSelectedOpportunity(value ?? "all")}
         >
           <SelectTrigger aria-label="Filter by opportunity" className="min-w-0 w-full sm:w-49">
             <SelectValue />
@@ -138,12 +146,6 @@ export function CampaignCreators({ campaignId }: { campaignId: string }) {
         </Select>
       </div>
 
-      {result?.isCapped && (
-        <p className="text-body-sm text-gray-500">
-          Showing a limited set of recent creators. Posts and earnings reflect these results.
-        </p>
-      )}
-
       {rows === undefined ? (
         <TableSkeleton label="Loading creators" />
       ) : rows.length === 0 ? (
@@ -153,50 +155,88 @@ export function CampaignCreators({ campaignId }: { campaignId: string }) {
       ) : visible.length === 0 ? (
         <TabMessage>No creators match these filters.</TabMessage>
       ) : (
-        <TableCard bare hideTitle title="Creators" count={visible.length}>
-          <TableHeader>
-            <TableHead sort={sortState("creatorName")} onSort={() => toggleSort("creatorName")}>
-              Creator
-            </TableHead>
-            <TableHead
-              className="max-md:hidden"
-              sort={sortState("opportunityTitle")}
-              onSort={() => toggleSort("opportunityTitle")}
-            >
-              Opportunity
-            </TableHead>
-            <TableHead
-              className="w-20 max-md:hidden"
-              sort={sortState("posts")}
-              onSort={() => toggleSort("posts")}
-            >
-              Posts
-            </TableHead>
-            <TableHead
-              className="w-28"
-              sort={sortState("earnings")}
-              onSort={() => toggleSort("earnings")}
-            >
-              Earnings
-            </TableHead>
-          </TableHeader>
-          <TableBody>
-            {visible.map((row) => (
-              <TableRow key={row.assignmentId}>
-                <TableCell
-                  avatar={<Avatar size={32} initials={getInitials(row.creatorName)} />}
-                  secondary={<span className="md:hidden">{row.opportunityTitle}</span>}
-                >
-                  {row.creatorName}
-                </TableCell>
-                <TableCell className="max-md:hidden">{row.opportunityTitle}</TableCell>
-                <TableCell className="tabular-nums max-md:hidden">{row.posts}</TableCell>
-                <TableCell className="tabular-nums">{formatMoney(row.earnings)}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </TableCard>
+        <>
+          {result?.isCapped && (
+            <p className="text-body-sm text-gray-500">
+              Some creators, posts, or earnings may be missing.
+            </p>
+          )}
+          <TableCard bare hideTitle title="Creators" count={visible.length}>
+            <TableHeader>
+              <TableHead sort={sortState("creatorName")} onSort={() => toggleSort("creatorName")}>
+                Creator
+              </TableHead>
+              <TableHead
+                className="max-md:hidden"
+                sort={sortState("opportunityTitle")}
+                onSort={() => toggleSort("opportunityTitle")}
+              >
+                Opportunity
+              </TableHead>
+              <TableHead
+                className="w-20 max-md:hidden"
+                sort={sortState("posts")}
+                onSort={() => toggleSort("posts")}
+              >
+                Posts
+              </TableHead>
+              <TableHead
+                className="w-28"
+                sort={sortState("earnings")}
+                onSort={() => toggleSort("earnings")}
+              >
+                Earnings
+              </TableHead>
+              <TableHead className="w-10">
+                <span className="sr-only">Actions</span>
+              </TableHead>
+            </TableHeader>
+            <TableBody>
+              {visible.map((view) => (
+                <TableRow key={view.row.creatorId}>
+                  <TableCell
+                    avatar={
+                      <Avatar
+                        size={32}
+                        tone="neutral"
+                        initials={getInitials(view.row.creatorName)}
+                      />
+                    }
+                    secondary={
+                      <span className="md:hidden">
+                        {view.opportunityTitle}
+                        {view.moreCount > 0 && ` · +${view.moreCount} more`}
+                        {` · ${view.posts} ${view.posts === 1 ? "post" : "posts"}`}
+                      </span>
+                    }
+                  >
+                    {view.row.creatorName}
+                  </TableCell>
+                  <TableCell className="max-md:hidden">
+                    <span className="block truncate">{view.opportunityTitle}</span>
+                    {view.moreCount > 0 && (
+                      <span className="block text-body-xs text-gray-500">
+                        +{view.moreCount} more
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell className="tabular-nums max-md:hidden">{view.posts}</TableCell>
+                  <TableCell className="tabular-nums">{formatMoney(view.earnings)}</TableCell>
+                  <TableCell>
+                    <CreatorRowActions row={view.row} onViewProfile={viewProfile} />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </TableCard>
+        </>
       )}
+
+      <CreatorProfileModal
+        creator={liveProfile}
+        onOpenChange={(open) => !open && setProfile(null)}
+        finalFocus={finalFocusRef}
+      />
     </div>
   );
 }

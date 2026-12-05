@@ -72,10 +72,12 @@ export async function listCampaignCreators(
       .withIndex("by_campaignId_and_isActive", (q) =>
         q.eq("campaignId", campaignId).eq("isActive", true),
       )
+      .order("desc")
       .take(POST_LIMIT + 1),
     ctx.db
       .query("payouts")
       .withIndex("by_campaignId_and_reviewRequestedAt", (q) => q.eq("campaignId", campaignId))
+      .order("desc")
       .take(PAYOUT_LIMIT + 1),
   ]);
   if (posts.length > POST_LIMIT || payouts.length > PAYOUT_LIMIT) isCapped = true;

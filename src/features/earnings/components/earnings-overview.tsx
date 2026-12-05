@@ -87,7 +87,7 @@ function EarningsTotal() {
           labels={series.labels}
           pointLabels={series.pointLabels}
           yLabels={series.yLabels}
-          min={0}
+          min={series.min}
           max={series.max}
           legend={<LegendItem>Earnings</LegendItem>}
           seriesLabel="Earnings"

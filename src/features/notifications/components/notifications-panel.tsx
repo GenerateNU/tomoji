@@ -17,6 +17,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useContainScroll } from "@/hooks/use-contain-scroll";
 import { useNow } from "@/hooks/use-now";
 import { useStablePaginatedQuery } from "@/hooks/use-stable-paginated-query";
 import { errorMessage } from "@/lib/errors";
@@ -42,6 +43,7 @@ export function NotificationBell({ company = false }: { company?: boolean }) {
   const [open, setOpen] = useState(false);
   const [reviewEarnings, setReviewEarnings] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const containScroll = useContainScroll<HTMLDivElement>();
   const hasUnread = (unreadCount ?? 0) > 0;
 
   return (
@@ -69,13 +71,17 @@ export function NotificationBell({ company = false }: { company?: boolean }) {
         </Popover.Trigger>
         {/* Kept mounted while closed, so reopening shows the list at once instead of a skeleton. */}
         <Popover.Portal keepMounted>
+          {/* Fixed to the viewport where it opened, so the page scrolls beneath it instead of carrying it away. */}
           <Popover.Positioner
+            positionMethod="fixed"
+            disableAnchorTracking
             side="bottom"
             align="end"
             sideOffset={company ? 4 : 8}
             collisionPadding={16}
           >
             <Popover.Popup
+              ref={containScroll}
               className={cn(
                 "flex max-h-[min(729px,var(--available-height))] w-[min(427px,calc(100vw-2rem))] flex-col gap-4 overflow-hidden rounded-lg bg-gray-0 p-6 text-gray-950 shadow-[0_0_20px_rgb(0_0_0/0.15)] outline-none",
                 company &&
@@ -223,7 +229,7 @@ function NotificationsPanelContent({
         <div
           aria-busy={isStale}
           className={cn(
-            "-mx-6 -mb-6 flex min-h-0 flex-col gap-2 overflow-y-auto px-6 pb-6 transition-opacity",
+            "-mx-6 -mb-6 flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain px-6 pb-6 transition-opacity",
             isStale && "opacity-60",
           )}
         >

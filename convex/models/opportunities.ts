@@ -425,9 +425,6 @@ export async function publishOpportunity(
     ...opportunity,
     status: "open",
   });
-  if (campaign.endsAt !== undefined && opportunity.deadline > campaign.endsAt) {
-    throw apiError("invalid_state", { reason: "deadline_after_campaign_end" });
-  }
   if (opportunity.usesAiReviewDefault) {
     requireAiReviewCriteria(true, await listOpportunityDeliverables(ctx, opportunityId));
   }
@@ -479,11 +476,7 @@ export async function updateOpportunity(
   opportunityId: Id<"opportunities">,
   updates: OpportunityUpdate,
 ): Promise<OpportunityView> {
-  const { opportunity, campaign } = await requireEditableOpportunity(
-    ctx,
-    membership,
-    opportunityId,
-  );
+  const { opportunity } = await requireEditableOpportunity(ctx, membership, opportunityId);
 
   const patch: Partial<OpportunityCreate> = {};
   for (const field of ["title", "description", "contentRequirements", "reviewPolicy"] as const) {
@@ -518,9 +511,6 @@ export async function updateOpportunity(
     requireAiReviewCriteria(true, await listOpportunityDeliverables(ctx, opportunityId));
   }
   const normalized = validateOpportunityFields(updated);
-  if (campaign.endsAt !== undefined && updated.deadline > campaign.endsAt) {
-    throw apiError("invalid_state", { reason: "deadline_after_campaign_end" });
-  }
   if (updated.maxSlots < opportunity.numFilledSlots) {
     throw apiError("invalid_state", { reason: "capacity_below_filled_slots" });
   }
@@ -918,9 +908,6 @@ export async function createOpportunity(
   requireAiReviewCriteria(fields.usesAiReviewDefault, deliverables);
   if (fields.status === "open" && deliverables.length === 0) {
     throw apiError("invalid_state", { reason: "deliverables_required" });
-  }
-  if (campaign.endsAt !== undefined && fields.deadline > campaign.endsAt) {
-    throw apiError("invalid_state", { reason: "deadline_after_campaign_end" });
   }
   const { niches, skills, languages, ...storedFields } = brief;
   const productAccess =

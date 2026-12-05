@@ -22,7 +22,6 @@ const REASONS: Record<string, string> = {
   campaign_not_open: "The campaign isn't live, so this opportunity can't go live either.",
   invalid_deadline: "The deadline has passed. Edit the opportunity to set a new one first.",
   deliverables_required: "Add at least one assignment before publishing.",
-  deadline_after_campaign_end: "The deadline is after the campaign ends. Edit the deadline first.",
   opportunity_not_removable: "Only a draft that no creator has joined can be deleted.",
   opportunity_has_workflow_history:
     "Creators have applied to or joined this opportunity, so it can't be deleted. Close it instead.",

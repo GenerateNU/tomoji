@@ -11,15 +11,15 @@ export const CAMPAIGN_TABS: { value: CampaignTab; label: string }[] = [
   { value: "closed", label: "Ended" },
 ];
 
-/** "Began 4 weeks ago", "Starts in 3 days", "Ended 2 days ago": the card's second line. */
+/** Recorded creation or closure, never a retired planned start or end. */
 export function campaignTiming(
-  campaign: Pick<Doc<"campaigns">, "status" | "startsAt" | "endsAt">,
+  campaign: Pick<Doc<"campaigns">, "status" | "_creationTime" | "closedAt">,
   now: number,
 ): string {
   if (campaign.status === "closed") {
-    return `Ended ${formatRelativeTime(campaign.endsAt ?? now, now)}`;
+    return campaign.closedAt === undefined
+      ? "Ended"
+      : `Ended ${formatRelativeTime(campaign.closedAt, now)}`;
   }
-  if (campaign.startsAt > now) return `Starts ${formatRelativeTime(campaign.startsAt, now)}`;
-  const began = `Began ${formatRelativeTime(campaign.startsAt, now)}`;
-  return campaign.status === "draft" ? `Draft · ${began.toLowerCase()}` : began;
+  return `Created ${formatRelativeTime(campaign._creationTime, now)}`;
 }

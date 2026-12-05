@@ -1,18 +1,17 @@
 import type { PaginationOptions, PaginationResult, WithoutSystemFields } from "convex/server";
-import { v, type Infer } from "convex/values";
+import type { Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { apiError } from "../lib/errors";
-import { requireNonBlank, isHalfHourTimestamp } from "../lib/validation";
+import { requireNonBlank } from "../lib/validation";
 import schema from "../schema";
-import { notifyCompanyUser } from "./notifications";
+import { assertCampaignCloseEligible } from "./campaignClosure";
 import { applyOpportunityPause } from "./opportunities";
 
 export const campaignUpdate = schema
   .doc("campaigns")
-  .pick("title", "description", "budgetCents", "startsAt")
-  .partial()
-  .extend({ endsAt: v.optional(v.union(v.number(), v.null())) });
+  .pick("title", "description", "budgetCents")
+  .partial();
 
 export type CampaignUpdate = Infer<typeof campaignUpdate>;
 
@@ -48,7 +47,7 @@ export async function listCampaigns(
   return await campaigns.order("desc").paginate(options.paginationOpts);
 }
 
-/** Updates and returns an editable campaign, preserving child deadlines and agreed terms. */
+/** Updates an editable campaign's brief and budget, preserving child terms. */
 export async function updateCampaign(
   ctx: MutationCtx,
   campaignId: Id<"campaigns">,
@@ -70,32 +69,8 @@ export async function updateCampaign(
   if (fields.budgetCents !== undefined) {
     patch.budgetCents = fields.budgetCents;
   }
-  if (fields.startsAt !== undefined) {
-    patch.startsAt = fields.startsAt;
-  }
-  if (fields.endsAt !== undefined) {
-    patch.endsAt = fields.endsAt ?? undefined;
-  }
-
   const updated = { ...campaign, ...patch };
-  if (fields.endsAt === null) delete updated.endsAt;
-  validateCampaignBudgetAndSchedule(updated);
-  const endsAt = fields.endsAt;
-  // Unrelated edits preserve legacy end dates without rounding or rejecting them.
-  if (typeof endsAt === "number") {
-    validateCampaignEndTime(endsAt);
-  }
-  if (typeof endsAt === "number" && endsAt !== campaign.endsAt) {
-    const opportunity = await ctx.db
-      .query("opportunities")
-      .withIndex("by_campaignId_and_deadline", (q) =>
-        q.eq("campaignId", campaignId).gt("deadline", endsAt),
-      )
-      .first();
-    if (opportunity !== null) {
-      throw apiError("invalid_state", { reason: "end_before_opportunity_deadline" });
-    }
-  }
+  validateCampaignBudget(updated);
   await ctx.db.patch("campaigns", campaignId, patch);
   return updated;
 }
@@ -205,60 +180,34 @@ export async function closeCampaign(
     return campaign;
   }
 
-  await ctx.db.patch("campaigns", campaignId, { status: "closed" });
-  return { ...campaign, status: "closed" };
-}
-
-/** Closes up to 50 expired campaigns per eligible status; true means another batch may remain. */
-export async function closeExpiredCampaigns(ctx: MutationCtx): Promise<boolean> {
-  const now = Date.now();
-  const batchSize = 50;
-  let shouldContinue = false;
-
-  for (const status of ["open", "paused"] as const) {
-    const campaigns = await ctx.db
-      .query("campaigns")
-      .withIndex("by_status_and_endsAt", (q) =>
-        // Missing end dates sort first; exclude them from the index range.
-        q.eq("status", status).gt("endsAt", undefined).lte("endsAt", now),
-      )
-      .take(batchSize);
-
-    for (const campaign of campaigns) {
-      await ctx.db.patch("campaigns", campaign._id, { status: "closed" });
-      // A manual close is the company's own action; only the end-date close is news to them.
-      await notifyCompanyUser(ctx, campaign.createdBy, {
-        type: "campaignClosed",
-        title: `${campaign.title} ended`,
-        target: { kind: "campaign", campaignId: campaign._id },
-      });
-    }
-    if (campaigns.length === batchSize) {
-      shouldContinue = true;
-    }
-  }
-
-  return shouldContinue;
+  const closedAt = Date.now();
+  await assertCampaignCloseEligible(ctx, campaignId, closedAt);
+  await ctx.db.patch("campaigns", campaignId, { status: "closed", closedAt });
+  return { ...campaign, status: "closed", closedAt };
 }
 
 /**
  * Creates a draft or open campaign with a trimmed, nonblank brief.
  *
- * @throws `invalid_state` for blank brief fields, an invalid initial status or budget,
- * nonfinite timestamps, an end that is not after the start, or an end off the half-hour grid.
+ * @throws `invalid_state` for blank brief fields or an invalid initial status or budget.
  */
 export async function createCampaign(
   ctx: MutationCtx,
-  campaign: Omit<WithoutSystemFields<Doc<"campaigns">>, "isPausingOpportunities">,
+  campaign: Omit<
+    WithoutSystemFields<Doc<"campaigns">>,
+    "isPausingOpportunities" | "closedAt" | "startsAt" | "endsAt"
+  >,
 ): Promise<Id<"campaigns">> {
   if (campaign.status !== "draft" && campaign.status !== "open") {
     throw apiError("invalid_state", { reason: "invalid_status" });
   }
-  validateCampaignBudgetAndSchedule(campaign);
-  validateCampaignEndTime(campaign.endsAt);
+  validateCampaignBudget(campaign);
 
   return await ctx.db.insert("campaigns", {
-    ...campaign,
+    companyId: campaign.companyId,
+    createdBy: campaign.createdBy,
+    status: campaign.status,
+    budgetCents: campaign.budgetCents,
     title: requireNonBlank(campaign.title, "campaign_title"),
     description: requireNonBlank(campaign.description, "campaign_description"),
   });
@@ -283,36 +232,14 @@ async function pauseOpenOpportunities(
 }
 
 function validateCampaignForOpening(campaign: Doc<"campaigns">): void {
-  validateCampaignBudgetAndSchedule(campaign);
+  validateCampaignBudget(campaign);
   for (const field of ["title", "description"] as const) {
     requireNonBlank(campaign[field], `campaign_${field}`);
   }
-  if (campaign.endsAt !== undefined && campaign.endsAt <= Date.now()) {
-    throw apiError("invalid_state", { reason: "campaign_expired" });
-  }
-  validateCampaignEndTime(campaign.endsAt);
 }
 
-/** Requires supplied end dates to match the cron's exact :00/:30 UTC boundaries. */
-function validateCampaignEndTime(endsAt: number | undefined): void {
-  if (endsAt !== undefined && !isHalfHourTimestamp(endsAt)) {
-    throw apiError("invalid_state", { reason: "invalid_end_time" });
-  }
-}
-
-function validateCampaignBudgetAndSchedule(
-  campaign: Pick<Doc<"campaigns">, "budgetCents" | "startsAt" | "endsAt">,
-): void {
+function validateCampaignBudget(campaign: Pick<Doc<"campaigns">, "budgetCents">): void {
   if (!Number.isSafeInteger(campaign.budgetCents) || campaign.budgetCents < 0) {
     throw apiError("invalid_state", { reason: "invalid_budget" });
-  }
-  if (
-    !Number.isFinite(campaign.startsAt) ||
-    (campaign.endsAt !== undefined && !Number.isFinite(campaign.endsAt))
-  ) {
-    throw apiError("invalid_state", { reason: "invalid_schedule" });
-  }
-  if (campaign.endsAt !== undefined && campaign.endsAt <= campaign.startsAt) {
-    throw apiError("invalid_state", { reason: "end_not_after_start" });
   }
 }

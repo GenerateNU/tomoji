@@ -830,7 +830,6 @@ export const run = internalMutation({
       description: "A collection of creator tutorials for the Northstar Studio launch.",
       status: "open",
       budgetCents: 900_000,
-      startsAt: now - dayMs,
     });
     const demoProfile = await seedDemoProfile(ctx, now);
     const signals = isSyntheticCreator
@@ -1584,7 +1583,6 @@ export const seedReviewQueue = internalMutation({
         description: plan.description,
         status: "open",
         budgetCents: 500_000,
-        startsAt: now - 30 * dayMs,
       });
       const deadline =
         Math.ceil((now + (14 + campaignIndex) * dayMs) / HALF_HOUR_MS) * HALF_HOUR_MS;

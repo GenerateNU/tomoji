@@ -304,7 +304,7 @@ function PageBell() {
  */
 export function AppShell({ children }: { children: ReactNode }) {
   return (
-    <div className="flex flex-1 flex-col md:flex-row">
+    <div className="flex flex-1 flex-col md:flex-row md:has-[[data-slot=campaign-workspace]]:[&_[data-sidebar]]:border-r md:has-[[data-slot=campaign-workspace]]:[&_[data-sidebar]]:border-gray-50">
       <ErrorBoundary
         fallback={() => (
           <PlainChrome>
@@ -314,7 +314,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         <ShellChrome />
       </ErrorBoundary>
-      <SidebarPage className="flex min-w-0 flex-1 flex-col">
+      <SidebarPage className="flex min-w-0 flex-1 flex-col md:has-[[data-slot=campaign-workspace]]:shadow-none">
         <PageBell />
         {children}
       </SidebarPage>

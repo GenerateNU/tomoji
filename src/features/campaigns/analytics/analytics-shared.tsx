@@ -5,19 +5,24 @@ import {
   RiChat1Line,
   RiDoubleQuotesL,
   RiEyeLine,
+  RiHeartLine,
   RiRefreshLine,
-  RiThumbUpLine,
 } from "@remixicon/react";
 import { EmptyState } from "@/components/empty-state";
 import { StatTile } from "@/components/stat-tile";
 import { Progress } from "@/components/ui/progress";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { IconComponent } from "@/lib/icons";
 import { cn } from "@/lib/utils";
 import type { Metric } from "./types";
 
-export const ANALYTICS_METRICS: { value: Metric; label: string; icon: IconComponent }[] = [
+export const ANALYTICS_METRICS: {
+  value: Metric;
+  label: string;
+  icon: IconComponent;
+}[] = [
   { value: "views", label: "Views", icon: RiEyeLine },
-  { value: "likes", label: "Likes", icon: RiThumbUpLine },
+  { value: "likes", label: "Likes", icon: RiHeartLine },
   { value: "comments", label: "Comments", icon: RiChat1Line },
   { value: "reposts", label: "Reposts", icon: RiRefreshLine },
   { value: "quotes", label: "Quotes", icon: RiDoubleQuotesL },
@@ -41,12 +46,15 @@ export function AnalyticsStat({
     <div
       role="group"
       aria-label={label}
-      className={cn("flex min-w-0 flex-col gap-2 rounded-lg bg-gray-0 p-5 shadow-tile", className)}
+      className={cn(
+        "flex min-w-0 flex-col gap-2 rounded-lg bg-gray-0 px-5 py-4 shadow-page",
+        className,
+      )}
     >
       <StatTile
         label={label}
         value={value}
-        className="rounded-none bg-transparent p-0 shadow-none! [&>p:first-child]:text-gray-600"
+        className="rounded-none bg-transparent p-0 shadow-none!"
       />
       <p className="text-body-sm text-gray-500">{detail}</p>
       {children}
@@ -88,7 +96,10 @@ export function useAnalyticsSort<T, K extends string>(
   rows: T[],
   values: Record<K, (row: T) => string | number | null>,
 ) {
-  const [sort, setSort] = useState<{ key: K; direction: "ascending" | "descending" } | null>(null);
+  const [sort, setSort] = useState<{
+    key: K;
+    direction: "ascending" | "descending";
+  } | null>(null);
   const sorted = sort
     ? [...rows].sort((left, right) => {
         const a = values[sort.key](left);
@@ -126,9 +137,37 @@ export function weekLabel(at: number, includeYear = false) {
 }
 
 /** A readable positive chart ceiling, even when every point is zero. */
-export function chartCeiling(values: number[]) {
-  const maximum = Math.max(0, ...values);
+export function chartCeiling(values: (number | null)[]) {
+  const maximum = Math.max(0, ...values.filter((value): value is number => value !== null));
   if (maximum === 0) return 1;
   const unit = 10 ** Math.floor(Math.log10(maximum));
   return Math.ceil(maximum / unit) * unit;
+}
+
+export function AnalyticsLoading({
+  label = "Loading chart",
+  compact = false,
+}: {
+  label?: string;
+  compact?: boolean;
+}) {
+  return (
+    <div
+      role="status"
+      aria-label={label}
+      className={cn("min-w-0 flex-1 space-y-4", !compact && "p-8 sm:p-16")}
+    >
+      {!compact && <Skeleton className="h-10 w-52" />}
+      <Skeleton className="h-40 w-full" />
+      <span className="sr-only">{label}…</span>
+    </div>
+  );
+}
+
+export function AnalyticsPartial() {
+  return (
+    <p role="status" className="mb-4 text-body-sm text-gray-500">
+      Some records could not be included. These figures are partial.
+    </p>
+  );
 }

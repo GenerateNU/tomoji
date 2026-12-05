@@ -22,7 +22,6 @@ import {
 import { CampaignFields } from "./campaign-fields";
 
 const STEPS = ["Campaign Details", "Review"];
-const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 
 function ReviewItem({
   label,
@@ -95,7 +94,7 @@ export function CreateCampaignFlow() {
     } catch (caught) {
       setError(
         errorMessage(caught, {
-          invalid_state: "Check the campaign's dates and budget, then try again.",
+          invalid_state: "Check the campaign's details and budget, then try again.",
           forbidden: "Only company admins can create campaigns.",
         }),
       );
@@ -174,10 +173,6 @@ export function CreateCampaignFlow() {
             </ReviewItem>
             <ReviewItem label="Budget" onEdit={() => setStep(0)}>
               {formatMoney(input.budgetCents)}
-            </ReviewItem>
-            <ReviewItem label="Campaign Duration" onEdit={() => setStep(0)}>
-              {date.format(input.startsAt)} –{" "}
-              {input.endsAt === undefined ? "no end date" : date.format(input.endsAt - 1)}
             </ReviewItem>
           </div>
         )}

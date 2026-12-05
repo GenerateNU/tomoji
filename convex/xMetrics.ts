@@ -8,6 +8,7 @@ import {
   type ActionCtx,
 } from "./_generated/server";
 import { getXPostMetrics, readXMetricsConfig, type XMissingPost } from "./lib/xApi";
+import { apiError } from "./lib/errors";
 import {
   CUTOFF_READ_WINDOW_MS,
   earningPost,
@@ -22,8 +23,8 @@ import {
 const PAGE_SIZE = 100;
 
 /**
- * Daily analytics sync: refreshes views and engagement for one page of posts in
- * the sync window, then schedules the next page with the same cutoff. Does
+ * Daily sync refreshes campaign Analytics and required earnings evidence in one
+ * bounded union, then schedules the next page with the same selection time. Does
  * nothing unless `X_METRICS_SYNC_ENABLED` is "true". A page that fails is skipped
  * so it can't block later pages; only a rate limit stops the run, and tomorrow's
  * run reads the same posts again.
@@ -40,9 +41,15 @@ export const sync = internalAction({
     if (!config.enabled) return null;
     const now = args.now ?? Date.now();
     const pageSize = args.pageSize ?? PAGE_SIZE;
+    if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > PAGE_SIZE)
+      throw apiError("invalid_state", { reason: "too_many_posts" });
     const page = await ctx.runQuery(internal.posts.listEarning, {
       now,
-      paginationOpts: { numItems: pageSize, cursor: args.cursor ?? null },
+      paginationOpts: {
+        numItems: pageSize,
+        cursor: args.cursor ?? null,
+        maximumRowsRead: PAGE_SIZE,
+      },
     });
     if (page.page.length > 0) {
       // X's rate limit covers every page, so wait for tomorrow's run.
@@ -117,12 +124,14 @@ async function syncPage(
   bearerToken: string,
   posts: EarningPost[],
 ): Promise<"synced" | "skipped" | "rateLimited"> {
+  // Pages and explicit requests can become stale before this action runs.
+  const current: EarningPost[] = await ctx.runQuery(internal.xMetrics.collectionTargets, {
+    postIds: posts.map((post) => post.postId),
+  });
+  if (current.length === 0) return "synced";
   let result;
   try {
-    result = await getXPostMetrics(
-      bearerToken,
-      posts.map((post) => post.xPostId),
-    );
+    result = await getXPostMetrics(bearerToken, [...new Set(current.map((post) => post.xPostId))]);
   } catch (error) {
     if (!(error instanceof ConvexError)) throw error;
     if ((error.data as { reason?: unknown }).reason === "x_rate_limited") {
@@ -136,15 +145,17 @@ async function syncPage(
     console.warn("X metrics sync: posts without counts", countReasons(result.missing));
   }
   if (result.found.length === 0) return "synced";
-  const postIds = new Map(posts.map((post) => [post.xPostId, post.postId]));
+  const observedAt = Date.now();
+  const byId = new Map(result.found.map((post) => [post.xPostId, post]));
   let saved;
   try {
     saved = await ctx.runMutation(internal.xMetrics.saveCounts, {
-      counts: result.found.map(({ xPostId, views, engagement }) => ({
-        postId: postIds.get(xPostId)!,
-        views,
-        engagement,
-      })),
+      counts: current.flatMap(({ postId, xPostId }) => {
+        const found = byId.get(xPostId);
+        return found
+          ? [{ postId, xPostId, views: found.views, engagement: found.engagement, observedAt }]
+          : [];
+      }),
     });
   } catch (error) {
     if (!(error instanceof ConvexError)) throw error;

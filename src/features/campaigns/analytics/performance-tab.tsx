@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { api } from "@convex/_generated/api";
+import type { Id } from "@convex/_generated/dataModel";
+import { useQuery } from "convex/react";
 import { Chart } from "@/components/charts/line-chart";
 import { FilterChip } from "@/components/filter-chip";
 import {
@@ -14,27 +17,41 @@ import {
 import {
   ANALYTICS_METRICS,
   AnalyticsEmpty,
+  AnalyticsLoading,
+  AnalyticsPartial,
   AnalyticsStat,
   chartCeiling,
   useAnalyticsSort,
   weekLabel,
 } from "./analytics-shared";
-import { formatCount, formatMoney, groupOpportunities, summarizePosts } from "./data";
-import type { CampaignAnalyticsData, Metric } from "./types";
+import { formatCount, formatMetric, formatMoney, analyticsRange } from "./data";
+import type { Metric } from "./types";
+import type { AnalyticsOverview } from "./api-types";
 
-export function PerformanceTab({ data }: { data: CampaignAnalyticsData }) {
+export function PerformanceTab({
+  campaignId,
+  overview: data,
+  now,
+}: {
+  campaignId: Id<"campaigns">;
+  overview: AnalyticsOverview;
+  now: number;
+}) {
   const [metric, setMetric] = useState<Metric>("views");
-  const totals = summarizePosts(data.posts);
-  const points = [...data.dailyMetrics].sort((a, b) => a.at - b.at).slice(-42);
-  const lastWeek = points.slice(-7);
-  const lastWeekTotal = lastWeek.reduce((sum, point) => sum + point.metrics[metric], 0);
+  const totals = data;
+  const history = useQuery(api.campaignAnalytics.performanceHistory, {
+    campaignId,
+    ...analyticsRange(now, 42),
+  });
+  const points = history?.points ?? [];
   const values = points.map((point) => point.metrics[metric]);
   const maximum = chartCeiling(values);
-  const hasMetric = values.some((value) => value > 0);
+  const hasMetric = values.some((value) => value !== null && value > 0);
+  const hasMissing = values.some((value) => value === null);
   const metricLabel = ANALYTICS_METRICS.find((item) => item.value === metric)!.label;
-  const costPerThousand = (spent: number, views: number) =>
-    views > 0 ? (spent / views) * 1000 : null;
-  const opportunities = useAnalyticsSort(groupOpportunities(data.posts, data.opportunities), {
+  const costPerThousand = (spent: number, views: number | null) =>
+    views !== null && views > 0 ? (spent / views) * 1000 : null;
+  const opportunities = useAnalyticsSort(data.opportunities, {
     title: (row) => row.title,
     posts: (row) => row.postCount,
     views: (row) => row.metrics.views,
@@ -50,12 +67,14 @@ export function PerformanceTab({ data }: { data: CampaignAnalyticsData }) {
           <AnalyticsStat
             key={item.value}
             label={item.label}
-            value={formatCount(totals.metrics[item.value])}
+            value={formatMetric(totals.metrics[item.value])}
             detail={
               item.value === "views"
                 ? `across ${totals.postCount} ${totals.postCount === 1 ? "post" : "posts"}`
-                : totals.metrics.views > 0
-                  ? `${((totals.metrics[item.value] / totals.metrics.views) * 100).toFixed(1)}% of views`
+                : totals.metrics.views !== null &&
+                    totals.metrics.views > 0 &&
+                    totals.metrics[item.value] !== null
+                  ? `${((totals.metrics[item.value]! / totals.metrics.views) * 100).toFixed(1)}% of views`
                   : "—"
             }
           />
@@ -71,7 +90,7 @@ export function PerformanceTab({ data }: { data: CampaignAnalyticsData }) {
               onPressedChange={() => setMetric(item.value)}
               icon={item.icon}
               showClear={false}
-              className="h-9 gap-2 px-3 text-body-sm [&>svg]:size-4"
+              className="h-9 gap-2 px-4 text-body-sm [&>svg]:size-4"
             >
               {item.label}
             </FilterChip>
@@ -79,15 +98,14 @@ export function PerformanceTab({ data }: { data: CampaignAnalyticsData }) {
         </div>
         <div className="flex flex-col gap-0.5" aria-live="polite">
           <h2 id="performance-chart-heading" className="text-body-lg font-medium text-gray-950">
-            {formatCount(lastWeekTotal)} {metric}
+            {formatMetric(totals.metrics[metric])} {metric}
           </h2>
-          <p className="text-body text-gray-500">
-            {hasMetric && lastWeek.length > 0
-              ? `week of ${weekLabel(lastWeek[0].at, true)}`
-              : `no ${metric} yet`}
-          </p>
+          <p className="text-body text-gray-500">Total recorded {metric}</p>
         </div>
-        {hasMetric ? (
+        {history?.isPartial && <AnalyticsPartial />}
+        {history === undefined ? (
+          <AnalyticsLoading compact />
+        ) : hasMetric ? (
           <Chart
             compactLabels
             yAxisSide="right"
@@ -110,9 +128,16 @@ export function PerformanceTab({ data }: { data: CampaignAnalyticsData }) {
           />
         ) : (
           <AnalyticsEmpty
-            title={`No ${metric} yet`}
-            detail={`${metricLabel} show up once creators’ posts go live.`}
+            title={hasMissing ? `${metricLabel} history unavailable` : `No ${metric} yet`}
+            detail={
+              hasMissing
+                ? "History appears as post metrics are collected."
+                : `${metricLabel} show up once creators’ posts go live.`
+            }
           />
+        )}
+        {hasMetric && hasMissing && (
+          <p className="text-body-xs text-gray-500">Gaps indicate unavailable historical totals.</p>
         )}
       </section>
 
@@ -147,12 +172,12 @@ export function PerformanceTab({ data }: { data: CampaignAnalyticsData }) {
             {opportunities.rows.map((row) => {
               const cost = costPerThousand(row.spentAmount, row.metrics.views);
               return (
-                <TableRow key={row.id}>
+                <TableRow key={row.id ?? "unattributed"}>
                   <TableCell title={row.title}>{row.title}</TableCell>
                   <TableCell>{row.postCount}</TableCell>
-                  <TableCell>{formatCount(row.metrics.views)}</TableCell>
-                  <TableCell>{formatCount(row.metrics.likes)}</TableCell>
-                  <TableCell>{formatCount(row.metrics.reposts)}</TableCell>
+                  <TableCell>{formatMetric(row.metrics.views)}</TableCell>
+                  <TableCell>{formatMetric(row.metrics.likes)}</TableCell>
+                  <TableCell>{formatMetric(row.metrics.reposts)}</TableCell>
                   <TableCell>{cost === null ? "—" : formatMoney(cost, data.currency)}</TableCell>
                 </TableRow>
               );

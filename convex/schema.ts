@@ -32,6 +32,7 @@ import { deliverablesTable } from "./schemas/deliverables.schema";
 import { aiReviewAttemptsTable } from "./schemas/aiReviewAttempts.schema";
 import { deliverableEarningsTable } from "./schemas/deliverableEarnings.schema";
 import { postViewSnapshotsTable } from "./schemas/postViewSnapshots.schema";
+import { postMetricSnapshotsTable } from "./schemas/postMetricSnapshots.schema";
 import { earningCalculationsTable } from "./schemas/earningCalculations.schema";
 import { earningsSchedulesTable } from "./schemas/earningsSchedules.schema";
 
@@ -54,6 +55,7 @@ export default defineSchema({
   deliverables: deliverablesTable,
   deliverableEarnings: deliverableEarningsTable,
   postViewSnapshots: postViewSnapshotsTable,
+  postMetricSnapshots: postMetricSnapshotsTable,
   earningCalculations: earningCalculationsTable,
   earningsSchedules: earningsSchedulesTable,
   applications: applicationsTable,

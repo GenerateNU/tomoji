@@ -1,6 +1,9 @@
 "use client";
 
 import { useId, useState, type RefObject } from "react";
+import { api } from "@convex/_generated/api";
+import type { Id } from "@convex/_generated/dataModel";
+import { useQuery } from "convex/react";
 import {
   RiExternalLinkLine,
   RiFileCopyLine,
@@ -8,9 +11,10 @@ import {
   RiLink,
   RiMoreFill,
   RiScales3Line,
+  RiTimeLine,
 } from "@remixicon/react";
 import { Chart } from "@/components/charts/line-chart";
-import { FilterChip } from "@/components/filter-chip";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Modal } from "@/components/modal";
 import { Avatar, getInitials } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -22,41 +26,85 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Progress } from "@/components/ui/progress";
-import { VideoPreview } from "@/features/assignments/components/video-preview";
-import { ANALYTICS_METRICS, chartCeiling, weekLabel } from "./analytics-shared";
-import { formatCount, formatMoney } from "./data";
-import type { AnalyticsPost, Metric } from "./types";
+import { SubmittedVideo } from "@/features/assignments/components/submitted-video";
+import { AnalyticsAssignmentDialog } from "@/features/campaigns/analytics-actions/analytics-assignment-dialog";
+import { AnalyticsDisputeDialog } from "@/features/campaigns/analytics-actions/analytics-dispute-dialog";
+import {
+  ANALYTICS_METRICS,
+  AnalyticsLoading,
+  AnalyticsPartial,
+  chartCeiling,
+  weekLabel,
+} from "./analytics-shared";
+import { analyticsRange, formatCount, formatAmount } from "./data";
+import type { Metric } from "./types";
 
 const DAY = 86400000;
 const exactCount = new Intl.NumberFormat("en-US");
 
-/** Presentation-only post analytics; sample posts never invoke assignment or payment operations. */
+/** Details subscribe only while the post is open, so updated metrics and access stay current. */
 export function AnalyticsPostDetail({
-  post,
+  campaignId,
+  postId,
+  title,
+  historyReferenceTime,
   currency,
   referenceTime,
   open,
   onOpenChange,
   finalFocus,
 }: {
-  post: AnalyticsPost;
+  campaignId: Id<"campaigns">;
+  postId: Id<"posts">;
+  title: string;
+  historyReferenceTime: number;
   currency: string;
   referenceTime: number;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   finalFocus: RefObject<HTMLButtonElement | null>;
 }) {
+  const post = useQuery(
+    api.campaignAnalytics.getPost,
+    open ? { campaignId, postId, ...analyticsRange(historyReferenceTime, 42) } : "skip",
+  );
+  const [assignmentOpen, setAssignmentOpen] = useState(false);
+  const [disputeOpen, setDisputeOpen] = useState(false);
   const [metric, setMetric] = useState<Metric>("views");
-  const [copyStatus, setCopyStatus] = useState<{ text: string; error: boolean } | null>(null);
+  const [copyStatus, setCopyStatus] = useState<{
+    text: string;
+    error: boolean;
+  } | null>(null);
   const performanceId = useId();
   const spendId = useId();
   const selected = ANALYTICS_METRICS.find((item) => item.value === metric)!;
+  if (!post)
+    return (
+      <Modal
+        open={open}
+        onOpenChange={onOpenChange}
+        title={title}
+        finalFocus={finalFocus}
+        className="max-w-[816px]"
+      >
+        <AnalyticsLoading label="Loading post details" compact />
+      </Modal>
+    );
   const history = [...post.history].sort((a, b) => a.at - b.at);
   const values = history.map((point) => point.metrics[metric]);
   const ceiling = chartCeiling(values);
-  const spent = post.baseAmount + post.cpmAmount;
-  const trackingDays = Math.max(0, Math.ceil((post.trackingEndsAt - referenceTime) / DAY));
-  const money = (amount: number) => formatMoney(amount, currency);
+  const spent = post.spentAmount;
+  const trackingDays =
+    post.trackingEndsAt === null
+      ? null
+      : Math.max(0, Math.ceil((post.trackingEndsAt - referenceTime) / DAY));
+  const trackingLabel =
+    post.trackingStopped || trackingDays === 0
+      ? "Tracking ended"
+      : trackingDays === null
+        ? "Tracking until campaign ends"
+        : `Tracking ends in ${trackingDays} ${trackingDays === 1 ? "day" : "days"}`;
+  const money = (amount: number | null) => formatAmount(amount, currency);
 
   async function copy(value: string, label: string) {
     try {
@@ -77,7 +125,7 @@ export function AnalyticsPostDetail({
       title={post.title}
       titleSize="lg"
       eyebrow={
-        <span className="min-w-0 truncate text-body-sm text-gray-500">
+        <span className="min-w-0 truncate text-body font-medium text-gray-950">
           {post.opportunity.title}
         </span>
       }
@@ -98,7 +146,10 @@ export function AnalyticsPostDetail({
             <RiMoreFill aria-hidden className="size-6" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem icon={RiFileCopyLine} onClick={() => void copy(post.id, "Post ID")}>
+            <DropdownMenuItem
+              icon={RiFileCopyLine}
+              onClick={() => void copy(post.xPostId, "Post ID")}
+            >
               Copy post ID
             </DropdownMenuItem>
             <DropdownMenuItem
@@ -110,7 +161,11 @@ export function AnalyticsPostDetail({
             >
               Copy link to post
             </DropdownMenuItem>
-            <DropdownMenuItem icon={RiScales3Line} disabled>
+            <DropdownMenuItem
+              icon={RiScales3Line}
+              disabled={!post.canOpenDispute || !post.assignmentId}
+              onClick={() => setDisputeOpen(true)}
+            >
               Open dispute
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -118,18 +173,23 @@ export function AnalyticsPostDetail({
       }
     >
       <div className="flex min-w-0 flex-col gap-6">
+        {post.isPartial && <AnalyticsPartial />}
         <div className="flex flex-wrap items-center gap-3">
-          <Badge>
-            Posted{" "}
-            <time dateTime={new Date(post.postedAt).toISOString()}>
-              {weekLabel(post.postedAt, true)}
-            </time>
-          </Badge>
+          {post.postedAt !== null && (
+            <Badge size="md" icon={RiTimeLine}>
+              Posted{" "}
+              <time dateTime={new Date(post.postedAt).toISOString()}>
+                {weekLabel(post.postedAt, true)}
+              </time>
+            </Badge>
+          )}
           <Button
             variant="secondary-ghost"
             size="sm"
-            disabled
-            className="rounded-full border border-gray-200 text-body-xs"
+            disabled={!post.canViewAssignment || !post.assignmentId}
+            onClick={() => setAssignmentOpen(true)}
+            icon={RiExternalLinkLine}
+            className="h-auto rounded-full border border-gray-200 py-1.5 text-body-xs"
           >
             View assignment details
           </Button>
@@ -144,13 +204,13 @@ export function AnalyticsPostDetail({
             {copyStatus.text}
           </p>
         )}
-        <div className="grid min-w-0 gap-5 rounded-lg border border-gray-100 p-4 sm:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
-          {post.mediaUrl ? (
-            <VideoPreview url={post.mediaUrl} label={`${post.title} video`} />
+        <div className="grid min-w-0 gap-6 rounded-lg bg-gray-0 p-5 shadow-page sm:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
+          {post.mediaId ? (
+            <SubmittedVideo mediaId={post.mediaId} />
           ) : (
             <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-lg bg-gray-50 text-gray-500">
               <RiFilmLine aria-hidden size={28} />
-              <span className="text-body-xs">Sample media</span>
+              <span className="text-body-xs">Media unavailable</span>
             </div>
           )}
           <div className="flex min-w-0 flex-col items-start gap-3">
@@ -164,25 +224,29 @@ export function AnalyticsPostDetail({
               </span>
               <div className="min-w-0">
                 <p className="break-words text-body font-medium">{post.creator.name}</p>
-                <p className="break-words text-body-sm text-gray-500">@{post.creator.handle}</p>
+                {post.creator.handle && (
+                  <p className="break-words text-body-sm text-gray-500">@{post.creator.handle}</p>
+                )}
               </div>
             </div>
-            <p className="break-words text-body-sm">{post.caption}</p>
+            <p className="break-words text-body">{post.caption}</p>
             {post.url ? (
               <Button
                 nativeButton={false}
-                variant="secondary-subtle"
+                variant="secondary-ghost"
                 size="sm"
-                trailingIcon={RiExternalLinkLine}
+                className="mt-auto h-auto gap-2 rounded-full border border-gray-200 px-4 py-2 text-body-sm"
+                icon={RiExternalLinkLine}
                 render={<a href={post.url} target="_blank" rel="noopener noreferrer" />}
               >
                 View post on X
               </Button>
             ) : (
               <Button
-                variant="secondary-subtle"
+                variant="secondary-ghost"
                 size="sm"
-                trailingIcon={RiExternalLinkLine}
+                className="mt-auto h-auto gap-2 rounded-full border border-gray-200 px-4 py-2 text-body-sm"
+                icon={RiExternalLinkLine}
                 disabled
               >
                 View post on X
@@ -191,72 +255,81 @@ export function AnalyticsPostDetail({
           </div>
         </div>
 
-        <section aria-labelledby={performanceId} className="flex flex-col gap-4">
+        <section
+          aria-labelledby={performanceId}
+          className="flex min-w-0 flex-col gap-5 rounded-lg bg-gray-0 p-4 shadow-page sm:p-6"
+        >
           <h3 id={performanceId} className="text-body-lg font-medium">
             Performance
           </h3>
-          <div className="flex flex-col gap-5 rounded-lg border border-gray-100 p-4">
-            <div role="group" aria-label="Post performance metric" className="flex flex-wrap gap-2">
+          <Tabs
+            value={metric}
+            onValueChange={(value) => setMetric(value as Metric)}
+            className="min-w-0 gap-5"
+          >
+            <TabsList aria-label="Post performance metric" className="gap-3 sm:gap-6">
               {ANALYTICS_METRICS.map((item) => (
-                <FilterChip
+                <TabsTrigger
                   key={item.value}
-                  selected={metric === item.value}
-                  onPressedChange={() => setMetric(item.value)}
-                  icon={item.icon}
-                  showClear={false}
+                  value={item.value}
+                  className="text-body-xs sm:text-body"
                 >
                   {item.label}
-                </FilterChip>
+                </TabsTrigger>
               ))}
-            </div>
-            <div>
-              <p className="text-heading-md font-medium">
-                {exactCount.format(post.metrics[metric])}
-              </p>
-              <p className="text-body-sm text-gray-500">Total {selected.label}</p>
-            </div>
-            {history.length > 0 ? (
-              <Chart
-                className="p-0 shadow-none!"
-                compactLabels
-                values={values}
-                min={0}
-                max={ceiling}
-                yAxisSide="right"
-                yLabels={[formatCount(ceiling), formatCount(ceiling / 2), "0"]}
-                labels={history.map((point, index) =>
-                  index === 0 ||
-                  index === Math.floor((history.length - 1) / 2) ||
-                  index === history.length - 1
-                    ? weekLabel(point.at)
-                    : "",
-                )}
-                pointLabels={history.map((point) => weekLabel(point.at, true))}
-                format={(value) => exactCount.format(value)}
-                seriesLabel={selected.label}
-                aria-label={`Post ${selected.label.toLowerCase()} over time`}
-              />
-            ) : (
-              <p className="py-8 text-center text-body-sm text-gray-500">No {metric} yet</p>
-            )}
-            <p className="text-body-xs text-gray-500">
-              {trackingDays > 0
-                ? `Tracking ends in ${trackingDays} ${trackingDays === 1 ? "day" : "days"}`
-                : "Tracking ended"}
-            </p>
-          </div>
+            </TabsList>
+            <TabsContent value={metric} className="flex min-w-0 flex-col gap-5">
+              <div>
+                <p className="text-heading-md font-medium">
+                  {post.metrics[metric] === null ? "—" : exactCount.format(post.metrics[metric])}
+                </p>
+                <p className="text-body text-gray-950">Total {selected.label}</p>
+              </div>
+              {values.some((value) => value !== null) ? (
+                <Chart
+                  className="p-0 shadow-none!"
+                  compactLabels
+                  values={values}
+                  xValues={history.map((point) => point.at)}
+                  min={0}
+                  max={ceiling}
+                  yAxisSide="right"
+                  yLabels={[formatCount(ceiling), formatCount(ceiling / 2), "0"]}
+                  labels={history.map((point, index) =>
+                    index === 0 ||
+                    index === Math.floor((history.length - 1) / 2) ||
+                    index === history.length - 1
+                      ? weekLabel(point.at)
+                      : "",
+                  )}
+                  pointLabels={history.map((point) => weekLabel(point.at, true))}
+                  format={(value) => exactCount.format(value)}
+                  seriesLabel={selected.label}
+                  aria-label={`Post ${selected.label.toLowerCase()} over time`}
+                />
+              ) : (
+                <p className="py-8 text-center text-body-sm text-gray-500">
+                  No {metric} history available
+                </p>
+              )}
+              <p className="text-body-xs text-gray-500">{trackingLabel}</p>
+            </TabsContent>
+          </Tabs>
         </section>
 
-        <section aria-labelledby={spendId} className="flex flex-col gap-4">
+        <section
+          aria-labelledby={spendId}
+          className="flex flex-col gap-5 rounded-lg bg-gray-0 p-4 shadow-page sm:p-6"
+        >
           <h3 id={spendId} className="text-body-lg font-medium">
             Spend
           </h3>
-          <div className="flex flex-col gap-5 rounded-lg border border-gray-100 p-4">
+          <div className="flex flex-col gap-5">
             <div>
               <p className="text-heading-md font-medium">{money(spent)}</p>
-              <p className="text-body-sm text-gray-500">Total spend</p>
+              <p className="text-body text-gray-950">Total spend</p>
               <p className="mt-2 text-body-xs text-gray-500">
-                {money(post.baseAmount)} base · {money(post.cpmRateAmount)} CPM ·{" "}
+                {money(post.fixedFeeAmount)} base · {money(post.cpmRateAmount)} CPM ·{" "}
                 {money(post.paymentCapAmount)} Payment Cap
               </p>
             </div>
@@ -266,10 +339,7 @@ export function AnalyticsPostDetail({
                 <dd>{money(post.baseAmount)}</dd>
               </div>
               <div className="flex justify-between gap-4">
-                <dt className="text-gray-500">
-                  CPM ({money(post.cpmRateAmount)} per 1K views, {formatCount(post.metrics.views)}{" "}
-                  views)
-                </dt>
+                <dt className="text-gray-500">CPM ({money(post.cpmRateAmount)} per 1K views)</dt>
                 <dd className="shrink-0">{money(post.cpmAmount)}</dd>
               </div>
               <div className="flex justify-between gap-4 font-medium">
@@ -277,7 +347,7 @@ export function AnalyticsPostDetail({
                 <dd>{money(spent)}</dd>
               </div>
             </dl>
-            {post.paymentCapAmount > 0 && (
+            {post.paymentCapAmount !== null && post.paymentCapAmount > 0 && (
               <div className="flex flex-col gap-2">
                 <div className="flex justify-between gap-4 text-body-xs text-gray-500">
                   <span>Payment cap</span>
@@ -295,6 +365,22 @@ export function AnalyticsPostDetail({
           </div>
         </section>
       </div>
+      {post.assignmentId && (
+        <>
+          <AnalyticsAssignmentDialog
+            assignmentId={post.assignmentId}
+            deliverableId={post.deliverableId ?? undefined}
+            open={assignmentOpen}
+            onOpenChange={setAssignmentOpen}
+          />
+          <AnalyticsDisputeDialog
+            assignmentId={post.assignmentId}
+            postId={post.id}
+            open={disputeOpen}
+            onOpenChange={setDisputeOpen}
+          />
+        </>
+      )}
     </Modal>
   );
 }

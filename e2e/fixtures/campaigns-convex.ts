@@ -5,7 +5,7 @@ import type { FunctionReturnType } from "convex/server";
 import type { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 
-const campaigns: Doc<"campaigns">[] = ["draft", "open", "paused", "closed", "open"].map(
+export const campaigns: Doc<"campaigns">[] = ["draft", "open", "paused", "closed", "open"].map(
   (status, i) => ({
     _id: `campaign-${i}` as Id<"campaigns">,
     _creationTime: 1790000000000 - i,
@@ -21,8 +21,7 @@ const campaigns: Doc<"campaigns">[] = ["draft", "open", "paused", "closed", "ope
     description: "Show how the product helps your daily workflow.",
     status: status as Doc<"campaigns">["status"],
     budgetCents: 125050,
-    startsAt: Date.parse("2026-10-15T14:00:00Z"),
-    endsAt: i === 0 ? undefined : Date.parse("2026-11-15T14:00:00Z"),
+    ...(status === "closed" ? { closedAt: Date.parse("2026-11-15T14:00:00Z") } : {}),
   }),
 );
 let version = 0;
@@ -31,10 +30,24 @@ const update = () => {
   version++;
   listeners.forEach((listener) => listener());
 };
+type CloseEligibility = {
+  closeAvailableAt: number | null;
+  hasUnknownVerificationTime: boolean;
+};
 export const fixture = {
   mode: new URLSearchParams(location.search).get("scenario") ?? "company",
   queries: [] as { name: string; args: unknown }[],
   writes: [] as Record<string, unknown>[],
+  navigations: [] as string[],
+  operations: [] as { name: string; args: unknown }[],
+  closeEligibility: { closeAvailableAt: null, hasUnknownVerificationTime: false } as
+    | CloseEligibility
+    | undefined,
+  closeFailure: null as { reason: string; closeAvailableAt?: number } | null,
+  setCloseEligibility(value: CloseEligibility | undefined) {
+    this.closeEligibility = value;
+    update();
+  },
   fail: false,
   hold: false,
   release: null as (() => void) | null,
@@ -64,9 +77,20 @@ export function useConvexAuth() {
 export function useQuery(
   reference: FunctionReference<"query">,
   args: unknown,
-): FunctionReturnType<typeof api.users.me> | undefined {
-  if (getFunctionName(reference) !== "users:me") throw new Error("Unexpected query");
+): FunctionReturnType<typeof api.users.me> | typeof fixture.closeEligibility {
+  useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    () => version,
+  );
   if (args === "skip" || fixture.mode === "loading") return undefined;
+  const name = getFunctionName(reference);
+  if (name === "campaigns:closeEligibility") return fixture.closeEligibility;
+  if (name !== "users:me") throw new Error("Unexpected query");
   if (fixture.mode === "unsynced") return { synced: false };
   const base = {
     synced: true as const,
@@ -88,9 +112,14 @@ export function useQuery(
 
 /** Records local create calls and simulates a deferred response or structured failure. */
 export function useMutation(reference: FunctionReference<"mutation">) {
-  if (getFunctionName(reference) !== "campaigns:create") throw new Error("Unexpected mutation");
+  const name = getFunctionName(reference);
+  if (!/^campaigns:(create|update|pause|resume|publish|close|remove)$/.test(name))
+    throw new Error("Unexpected mutation");
   return async (args: Record<string, unknown>) => {
     fixture.writes.push(args);
+    fixture.operations.push({ name, args });
+    if (name === "campaigns:close" && fixture.closeFailure)
+      throw new ConvexError({ code: "invalid_state", ...fixture.closeFailure });
     if (fixture.hold)
       await new Promise<void>((resolve) => {
         fixture.release = resolve;
@@ -109,8 +138,8 @@ export function usePaginatedQuery(
   args: "skip" | { status?: string },
 ) {
   const key = JSON.stringify(args);
-  const [page, setPage] = useState({ key, limit: 2 });
-  if (page.key !== key) setPage({ key, limit: 2 });
+  const [page, setPage] = useState({ key, limit: 1 });
+  if (page.key !== key) setPage({ key, limit: 1 });
   const name = getFunctionName(reference);
   if (name !== "campaigns:list") throw new Error("Unexpected paginated query");
   if (args !== "skip" && !fixture.queries.some((query) => JSON.stringify(query.args) === key))
@@ -120,7 +149,7 @@ export function usePaginatedQuery(
     args === "skip" || fixture.mode === "empty"
       ? []
       : campaigns.filter((item) => !args.status || item.status === args.status);
-  const limit = page.key === key ? page.limit : 2;
+  const limit = page.key === key ? page.limit : 1;
   return {
     results: all.slice(0, limit),
     status: args === "skip" ? "LoadingFirstPage" : all.length > limit ? "CanLoadMore" : "Exhausted",

@@ -70,7 +70,14 @@ test.each(["before removal", "after removal"] as const)(
     expect(await t.run((ctx) => ctx.db.query("postViewSnapshots").take(7))).toEqual(snapshots);
     const removed = await t.run((ctx) => ctx.db.get("posts", postId));
     expect(await t.run((ctx) => recordPostRemoval(ctx, removal))).toEqual(removed);
-    expect(removed).toMatchObject({ views: 250, viewsUpdatedAt: NOW + 5 * DAY_MS });
+    if (order === "before removal") {
+      expect(removed).toMatchObject({ views: 250, viewsUpdatedAt: NOW + 5 * DAY_MS });
+    } else {
+      // Evidence received after removal still reconciles earnings above, but it
+      // cannot populate the already-stopped public Analytics counters.
+      expect(removed).not.toHaveProperty("views");
+      expect(removed).not.toHaveProperty("viewsUpdatedAt");
+    }
   },
 );
 

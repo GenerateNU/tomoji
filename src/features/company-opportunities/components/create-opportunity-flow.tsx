@@ -74,7 +74,6 @@ const REVIEW = STEPS.length - 1;
 /** Backend reasons that point at one field, with what to tell the user there. */
 const FIELD_ERRORS: Record<string, [field: string, message: string]> = {
   invalid_deadline: ["deadlineDate", "Pick a date from today on."],
-  deadline_after_campaign_end: ["deadlineDate", "The deadline must fall before the campaign ends."],
   invalid_product_access_link: ["productAccessLink", "Enter a full web address."],
   ai_review_criteria_required: [
     "usesAiReview",
@@ -113,7 +112,7 @@ function Flow({ campaign }: { campaign: Doc<"campaigns"> }) {
   const create = useMutation(api.opportunities.create);
   const catalog = useCatalogOptions();
   const [now] = useState(() => Date.now());
-  const context = { now, campaignEndsAt: campaign.endsAt };
+  const context = { now };
   const [step, setStep] = useState(0);
   const [values, setValues] = useState<OpportunityFormValues>(EMPTY_OPPORTUNITY_FORM);
   const [errors, setErrors] = useState<OpportunityFormErrors>({});
@@ -241,7 +240,6 @@ function Flow({ campaign }: { campaign: Doc<"campaigns"> }) {
     values,
     errors,
     onChange: change,
-    campaignEndsAt: campaign.endsAt,
   };
   const { title, subtitle } = STEPS[step];
 
@@ -329,7 +327,6 @@ function Flow({ campaign }: { campaign: Doc<"campaigns"> }) {
             onErrors={setErrors}
             input={input}
             catalog={catalog}
-            campaignEndsAt={campaign.endsAt}
             editing={editing}
             onEditingChange={setEditing}
           />

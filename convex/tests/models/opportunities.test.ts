@@ -640,24 +640,14 @@ describe("resumeOpportunity", () => {
 });
 
 describe("publishOpportunity", () => {
-  test("rejects publishing when the campaign end moved before the draft deadline", async () => {
+  test("publishes despite an obsolete campaign end before the draft deadline", async () => {
     const t = convexTest(schema, modules);
     const owner = await seedOpportunity(t, { subject: "publish_owner" }, { status: "draft" });
-    const before = await t.run(
-      async (ctx) => await ctx.db.get("opportunities", owner.opportunityId),
+    await t.run((ctx) => ctx.db.patch("campaigns", owner.campaignId, { endsAt: Date.now() - 1 }));
+    const result = await t.run((ctx) =>
+      publishOpportunity(ctx, owner.membership, owner.opportunityId),
     );
-    await t.run(
-      async (ctx) =>
-        await ctx.db.patch("campaigns", owner.campaignId, { endsAt: Date.now() + 60_000 }),
-    );
-    await expectApiError(
-      () =>
-        t.run(async (ctx) => await publishOpportunity(ctx, owner.membership, owner.opportunityId)),
-      "invalid_state",
-    );
-    expect(
-      await t.run(async (ctx) => await ctx.db.get("opportunities", owner.opportunityId)),
-    ).toEqual(before);
+    expect(result.status).toBe("open");
   });
 
   test("rejects publishing a legacy off-grid draft deadline", async () => {
@@ -1444,30 +1434,17 @@ describe("updateOpportunity", () => {
     );
   });
 
-  test("rejects extending a deadline beyond the campaign end", async () => {
+  test("updates an opportunity deadline beyond an obsolete campaign end", async () => {
     const t = convexTest(schema, modules);
     const owner = await seedOpportunity(t, { subject: "update_owner" });
-    const before = await t.run(
-      async (ctx) => await ctx.db.get("opportunities", owner.opportunityId),
+    await t.run((ctx) =>
+      ctx.db.patch("campaigns", owner.campaignId, { endsAt: Date.now() + 86_400_000 }),
     );
-    await t.run(
-      async (ctx) =>
-        await ctx.db.patch("campaigns", owner.campaignId, { endsAt: Date.now() + 86_400_000 }),
+    const deadline = Date.now() + 172_800_000;
+    const result = await t.run((ctx) =>
+      updateOpportunity(ctx, owner.membership, owner.opportunityId, { deadline }),
     );
-
-    await expectApiError(
-      () =>
-        t.run(
-          async (ctx) =>
-            await updateOpportunity(ctx, owner.membership, owner.opportunityId, {
-              deadline: Date.now() + 172_800_000,
-            }),
-        ),
-      "invalid_state",
-    );
-    expect(
-      await t.run(async (ctx) => await ctx.db.get("opportunities", owner.opportunityId)),
-    ).toEqual(before);
+    expect(result.deadline).toBe(deadline);
   });
 
   test("rejects a deadline at the current time for an open opportunity", async () => {
@@ -2432,23 +2409,18 @@ describe("createOpportunity", () => {
     expect(await t.run(async (ctx) => await ctx.db.query("opportunities").take(1))).toEqual([]);
   });
 
-  test("rejects a deadline after the campaign ends without writing", async () => {
+  test("creates an opportunity without applying an obsolete campaign end", async () => {
     const t = convexTest(schema, modules);
     const { campaignId, membership } = await seedCampaign(t, { subject: "op_owner" });
-    await t.run(
-      async (ctx) =>
-        await ctx.db.patch("campaigns", campaignId, { endsAt: Date.now() + 86_400_000 - 1 }),
-    );
+    await t.run((ctx) => ctx.db.patch("campaigns", campaignId, { endsAt: Date.now() - 1 }));
     const args = opportunityArgs(campaignId);
-
-    await expectApiError(
-      () => t.run(async (ctx) => await createOpportunity(ctx, membership, args)),
-      "invalid_state",
+    const id = await t.run((ctx) => createOpportunity(ctx, membership, args));
+    expect(await t.run((ctx) => ctx.db.get("opportunities", id))).toMatchObject(
+      withoutDeliverables(args),
     );
-    expect(await t.run(async (ctx) => await ctx.db.query("opportunities").take(1))).toEqual([]);
   });
 
-  test("allows a deadline equal to the campaign end", async () => {
+  test("allows a deadline equal to an obsolete campaign end", async () => {
     const t = convexTest(schema, modules);
     const { campaignId, membership } = await seedCampaign(t, { subject: "op_owner" });
     const args = opportunityArgs(campaignId);

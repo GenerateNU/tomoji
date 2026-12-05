@@ -27,7 +27,6 @@ import { CampaignActions } from "./campaign-actions";
 import { PerformanceCard } from "./performance-card";
 
 const PAGE_SIZE = 12;
-const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 
 /** The company's campaigns by status, as cards or a table. `RequireAccount` has proven the role. */
 export function CompanyCampaigns() {
@@ -35,7 +34,7 @@ export function CompanyCampaigns() {
   const router = useRouter();
   const [tab, setTab] = useState<CampaignTab>("open");
   const [view, setView] = useState<"grid" | "list">("grid");
-  // Read once so every card's "began N days ago" agrees.
+  // Read once so every card's relative creation or closure time agrees.
   const [now] = useState(() => Date.now());
   const { results, status, loadMore } = usePaginatedQuery(
     api.campaigns.list,
@@ -108,8 +107,6 @@ export function CompanyCampaigns() {
         <Table className="min-w-[640px]">
           <TableHeader>
             <TableHead className="w-[40%]">Campaign</TableHead>
-            <TableHead className="w-40">Starts</TableHead>
-            <TableHead className="w-40">Ends</TableHead>
             <TableHead className="w-32">Budget</TableHead>
           </TableHeader>
           <TableBody>
@@ -122,10 +119,6 @@ export function CompanyCampaigns() {
                   >
                     {campaign.title}
                   </Link>
-                </TableCell>
-                <TableCell>{date.format(campaign.startsAt)}</TableCell>
-                <TableCell>
-                  {campaign.endsAt === undefined ? "No end date" : date.format(campaign.endsAt)}
                 </TableCell>
                 <TableCell>{formatMoney(campaign.budgetCents)}</TableCell>
               </TableRow>

@@ -17,6 +17,12 @@ const result = await build({
         builder.onResolve({ filter: /^convex\/react$/ }, () => ({
           path: resolve("e2e/fixtures/campaigns-convex.ts"),
         }));
+        builder.onResolve({ filter: /^next\/navigation$/ }, () => ({
+          path: resolve("e2e/fixtures/campaigns-navigation.ts"),
+        }));
+        builder.onResolve({ filter: /^next\/link$/ }, () => ({
+          path: resolve("e2e/fixtures/plain-next-link.tsx"),
+        }));
       },
     },
   ],
@@ -28,5 +34,5 @@ const css = await postcss([tailwindcss()]).process(await readFile(cssPath, "utf8
 });
 await writeFile(
   resolve(outputDirectory, "campaigns.css"),
-  `${css.css}\n:root { --font-inter: Arial, sans-serif; }`,
+  `${css.css}\n:root { --font-host-grotesk: "Host Grotesk Analytics", sans-serif; }`,
 );

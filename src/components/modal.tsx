@@ -51,6 +51,10 @@ type ModalProps = {
   eyebrow?: ReactNode;
   /** Tags or status beside the title. It wraps below a long title and stays outside the dialog's accessible name. */
   titleAddon?: ReactNode;
+  /** Rendered left of the title block, vertically centered with it, e.g. an avatar. Decorative by default; mark it aria-hidden if it repeats the title. */
+  leading?: ReactNode;
+  /** Rendered directly below the title and outside the dialog's accessible name. Style it in the caller. */
+  subtitle?: ReactNode;
   /** Header controls placed before the close button. */
   actions?: ReactNode;
   /** Right-aligned action row. */
@@ -73,6 +77,8 @@ export function Modal({
   breadcrumbs,
   eyebrow,
   titleAddon,
+  leading,
+  subtitle,
   actions,
   footer,
   children,
@@ -106,13 +112,29 @@ export function Modal({
       {title}
     </DialogPrimitive.Title>
   );
-  const headingRow = titleAddon ? (
+  const titleRow = titleAddon ? (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
       {heading}
       {titleAddon}
     </div>
   ) : (
     heading
+  );
+  const titleBlock = subtitle ? (
+    <div className="flex min-w-0 flex-col gap-1">
+      {titleRow}
+      {subtitle}
+    </div>
+  ) : (
+    titleRow
+  );
+  const headingRow = leading ? (
+    <div className="flex min-w-0 items-center gap-4">
+      {leading}
+      {titleBlock}
+    </div>
+  ) : (
+    titleBlock
   );
 
   return (

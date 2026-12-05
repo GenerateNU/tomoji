@@ -49,6 +49,8 @@ export const OPPORTUNITIES = [
     _id: "opportunity1",
     _creationTime: now - 28 * DAY,
     title: "Opus 5.5 - Web Dev",
+    // Claimed directly, so it has no applicants to count.
+    isGated: false,
     description: "Build a functional web app using Claude and share the process on X.",
     status: "open",
     maxSlots: 10,

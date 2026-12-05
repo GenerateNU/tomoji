@@ -14,7 +14,14 @@ import { OpportunityActions } from "./opportunity-actions";
 
 type CardOpportunity = Pick<
   Doc<"opportunities">,
-  "_id" | "_creationTime" | "title" | "status" | "deadline" | "maxSlots" | "numFilledSlots"
+  | "_id"
+  | "_creationTime"
+  | "title"
+  | "status"
+  | "deadline"
+  | "isGated"
+  | "maxSlots"
+  | "numFilledSlots"
 >;
 
 /** An opportunity on its campaign's page. Drafts open in the editor. */
@@ -45,7 +52,7 @@ export function OpportunityCard({
       </div>
 
       <ul className="flex flex-col gap-1 text-body-sm text-gray-500">
-        {!(opportunity.status === "open" && stats.applicants?.value === 0) && (
+        {stats.applicants !== null && (
           <li className="flex items-center gap-1.5">
             <RiUserLine {...iconProps} />
             {stats.applicants === undefined ? (

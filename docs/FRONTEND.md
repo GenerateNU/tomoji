@@ -35,6 +35,9 @@ Nav items come from `components/app-sidebar.tsx` by account type (creator, compa
 with an `href` is a link and an item without one is shown disabled as "coming soon", so give a nav item
 its `href` when its page ships. Below `md` the sidebar becomes a top bar with a navigation drawer; the
 sidebar sits in its own error boundary so a failed account read doesn't take the page down with it.
+For company users the account menu's "Settings" (opens Account) and "Team" entries open the
+settings modal (see [Company settings](#company-settings)) instead of linking; there is no
+separate team page. Creators and operators keep the `/settings` link.
 Notifications open in the bell popover on the desktop home page or mobile top bar.
 The standalone `/notifications` page and its account-menu entry have been removed.
 
@@ -59,6 +62,26 @@ does not run it.
 ## Routes
 
 Our routes should describe the resource being accessed rather than the role of the person accessing it, so keep URLs independent of user roles. For example, `/opportunities` serves as the discovery feed for creators and the company's opportunity list for company users. The page determines which component to render based on the current user.
+
+### Linking to one item
+
+Pages that show items in a modal open one from a query parameter, so notifications and shared
+links land on the item rather than the list: `/opportunities?opportunity=<id>` and
+`/applications?application=<id>` (the offer, switched to the tab that lists it). An item opens over
+the page that lists it: a creator's rejected, full or closed application has no modal of its own,
+so `/applications?opportunity=<id>` opens the opportunity over the Applications tab. The page reads the
+parameter from `searchParams` and passes it down; `useLinkedItem` (`hooks/use-linked-item.ts`)
+opens it and drops that parameter, leaving the rest of the query string, when the modal closes. The modal loads the item by ID, so it works
+when the item isn't on the loaded page, and an ID that's gone, malformed or not the viewer's shows
+the modal's "unavailable" state: the queries behind these modals take the ID as a string and
+report a bad one as `not_found`. Company members get the company's own list at `/applications`,
+which doesn't open a linked application yet and drops the parameter; a draft to review links to
+their queue at `/submissions`, which doesn't open a linked submission yet. `notificationHref`
+(`features/notifications/lib/notification-display.ts`) maps each notification to its link. No
+company notification links to `/assignments`, a creator page: a creator accepting an offer,
+claiming a spot or answering its terms opens `/applications`, and a failed payment opens
+`/payouts`. The payout alerts sent to operators (charged twice, card dispute closed, refunded;
+the seed also shows them to the demo company admin) open `/payouts` too.
 
 ### Creator profile and settings
 
@@ -95,6 +118,44 @@ from `xAccounts.me`. X linking is independent of the Profile Save/Cancel control
 Browser tests use isolated Convex and authentication fixtures. Their screenshots
 verify layout and interaction states, not live Stripe, WorkOS email, X authorization,
 or S3 behavior.
+
+### Company settings
+
+`features/settings/` holds the settings modal that company users open from the account
+menu: Account (photo, name, read-only sign-in email, password, delete account) under "You";
+Company profile, Team, and a disabled "Payment" entry marked "Soon" under the company's name.
+`AppShell` tracks one overlay at a time (`profile`, or `settings` with a tab), so each menu
+entry opens the modal on its own tab; tabs are `account | company | team`. On narrow screens the
+modal is full screen and the section list becomes a scrolling row. Company profile shows a
+banner and logo tile; admins get round "+" buttons (with "Upload banner" / "Upload logo"
+tooltips, and "Change ..." once an image exists) that upload as soon as a file is picked.
+
+- **Drafts and saving.** Text fields (name, website, description) keep their drafts in the
+  open dialog, so they survive tab switches. A Cancel / Save changes bar appears only while a
+  panel is dirty, and Enter submits. Closing with unsaved changes asks "Discard changes?".
+  Images upload as soon as they are picked, and closing is blocked while anything saves.
+- **Who can do what.** Everyone edits their own name and photo and password, and can delete
+  their own account (a company's only admin cannot). Only admins edit the company profile,
+  invite, resend, revoke, change roles, or remove people; members see those fields read-only
+  and never load pending invitations. These checks only shape the UI; the backend enforces
+  them (see [Managing a company's team](BACKEND.md#managing-a-companys-team)).
+- **Team table.** Members (`companyUsers.list`) and pending invitations (`invites.listMine`)
+  load 100 at a time with Load more, and are sorted by name on the client, so sorting covers
+  only the rows loaded. Roles show as badges (Admin in the primary tone, Member neutral). An
+  invitation folds its state into the role badge: "Member · Pending", or "Member · Expired" in
+  the destructive tone past its expiry, with "Invited 3d ago" under the address. The row's "…"
+  menu offers Change role and Remove from team for members, Resend invitation and Revoke
+  invitation for invitations, with the destructive action below a divider. Changing a role
+  opens "Change member role"; if the person has left, the dialog says "This person isn't on
+  your team anymore." Removing a member
+  and revoking an invitation ask for confirmation, as does deleting your account, and all three
+  confirm with the solid red `destructive` Button variant. Invitations are typed into one field
+  with an inline role select.
+- **Delete is blocked** for a company's last admin and while another change to your access is
+  in progress. Invite results tell people already in the workspace apart from addresses that
+  already have an account; neither is put back in the invite field.
+- **Deleting an account** signs the user out straight away. The account is already gone on
+  the server, so the dialog stays pending rather than reading anything further.
 
 ### The operator dashboard
 
@@ -171,6 +232,11 @@ export function useOpportunityFeed() {
 We use `useMutation` for operations that modify application data.
 
 The exceptions are signing in and signing out, which use server actions defined in `app/auth/actions.ts`. The forms call them through `useAuthForm` (`features/auth/hooks/`), which checks the same field rules (`features/auth/lib/rules.ts`) in the browser before submitting. After a sign-in succeeds, the hook reloads AuthKit's client state before navigating, so Convex sees the new session, then navigates to `next` — the page the user was sent to log in from, validated by `safeNext` and carried through the verify-email step and Google sign-in — or home (`/`, signed-in only). Password-reset links always land home.
+
+The email-verification form keeps its code in local controlled state through the
+verification action and AuthKit session refresh. The code and submit button are
+disabled while busy. Failed attempts preserve the code for correction; the code
+is cleared when the verification email changes and discarded when the form unmounts.
 
 ### Error handling
 

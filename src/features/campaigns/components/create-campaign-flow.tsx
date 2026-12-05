@@ -175,9 +175,8 @@ export function CreateCampaignFlow() {
             <ReviewItem label="Budget" onEdit={() => setStep(0)}>
               {formatMoney(input.budgetCents)}
             </ReviewItem>
-            <ReviewItem label="Campaign Duration" onEdit={() => setStep(0)}>
-              {date.format(input.startsAt)} –{" "}
-              {input.endsAt === undefined ? "no end date" : date.format(input.endsAt - 1)}
+            <ReviewItem label="Start Date" onEdit={() => setStep(0)}>
+              {date.format(input.startsAt)}
             </ReviewItem>
           </div>
         )}

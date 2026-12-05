@@ -1320,6 +1320,23 @@ describe("opportunities.create", () => {
 });
 
 describe("opportunities.get", () => {
+  // The ID can come from a link (`/opportunities?opportunity=<id>`), so a bad one
+  // is an item that isn't there, not a failed request.
+  test("reports a malformed or other-table ID as not found", async () => {
+    const t = convexTest(schema, modules);
+    const { asCompany, campaignId } = await seedOpportunity(t, { subject: "op_owner" });
+    const asCreator = await seedUser(t, { subject: "op_creator" });
+
+    for (const caller of [asCreator, asCompany]) {
+      for (const opportunityId of ["abc", campaignId]) {
+        await expectApiError(
+          () => caller.query(api.opportunities.get, { opportunityId }),
+          "not_found",
+        );
+      }
+    }
+  });
+
   test("allows a creator to view a gated open opportunity", async () => {
     const t = convexTest(schema, modules);
     const { opportunityId } = await seedOpportunity(t, { subject: "op_owner" }, { isGated: true });

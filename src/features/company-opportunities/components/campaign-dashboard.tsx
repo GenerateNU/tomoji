@@ -11,6 +11,7 @@ import {
 } from "@remixicon/react";
 import { useQuery } from "convex/react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,7 @@ import { errorCode } from "@/lib/errors";
 import { iconProps, type IconComponent } from "@/lib/icons";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
+import { CampaignLiveModal } from "@/features/campaigns/components/campaign-live-modal";
 import { CampaignOpportunities } from "./campaign-opportunities";
 
 type Section = { label: string; icon: IconComponent; active?: boolean };
@@ -84,8 +86,22 @@ function CampaignNav({ title }: { title: string | undefined }) {
 
 function Dashboard({ campaignId }: { campaignId: Id<"campaigns"> }) {
   const campaign = useQuery(api.campaigns.get, { campaignId });
+  const router = useRouter();
+  const pathname = usePathname();
+  const [intro, setIntro] = useState(useSearchParams().get("created") === "1");
   return (
     <div className="flex w-full flex-col md:min-h-svh md:flex-row">
+      {campaign && (
+        <CampaignLiveModal
+          title={campaign.title}
+          createHref={`/campaigns/${campaignId}/opportunities/new`}
+          open={intro}
+          onOpenChange={(open) => {
+            setIntro(open);
+            if (!open) router.replace(pathname);
+          }}
+        />
+      )}
       <CampaignNav title={campaign?.title} />
       <CampaignOpportunities
         campaignId={campaignId}

@@ -172,6 +172,11 @@ We use `useMutation` for operations that modify application data.
 
 The exceptions are signing in and signing out, which use server actions defined in `app/auth/actions.ts`. The forms call them through `useAuthForm` (`features/auth/hooks/`), which checks the same field rules (`features/auth/lib/rules.ts`) in the browser before submitting. After a sign-in succeeds, the hook reloads AuthKit's client state before navigating, so Convex sees the new session, then navigates to `next` — the page the user was sent to log in from, validated by `safeNext` and carried through the verify-email step and Google sign-in — or home (`/`, signed-in only). Password-reset links always land home.
 
+The email-verification form keeps its code in local controlled state through the
+verification action and AuthKit session refresh. The code and submit button are
+disabled while busy. Failed attempts preserve the code for correction; the code
+is cleared when the verification email changes and discarded when the form unmounts.
+
 ### Error handling
 
 Convex mutations can reject with a `ConvexError` containing a `code` and `reason`.

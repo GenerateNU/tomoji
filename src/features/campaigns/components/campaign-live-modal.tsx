@@ -14,11 +14,17 @@ export function CampaignLiveModal({
   open,
   onOpenChange,
 }: {
-  title: string;
+  /** Undefined while the campaign loads: only the backdrop shows, so the dimming carries over from the create modal. */
+  title: string | undefined;
   createHref: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  if (title === undefined) {
+    // Same look as the dialog's backdrop. A plain div, so the real dialog
+    // opens (and takes focus) only once there is something to show.
+    return open ? <div aria-hidden className="fixed inset-0 isolate z-50 bg-gray-950/40" /> : null;
+  }
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogContent showCloseButton={false} className="sm:max-w-[530px]">

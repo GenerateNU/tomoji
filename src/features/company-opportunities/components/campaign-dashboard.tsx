@@ -98,17 +98,15 @@ function Dashboard({ campaignId }: { campaignId: Id<"campaigns"> }) {
   const [intro, setIntro] = useState(useSearchParams().get("created") === "1");
   return (
     <div className="flex w-full flex-col md:min-h-svh md:flex-row">
-      {campaign && (
-        <CampaignLiveModal
-          title={campaign.title}
-          createHref={`/campaigns/${campaignId}/opportunities/new`}
-          open={intro}
-          onOpenChange={(open) => {
-            setIntro(open);
-            if (!open) router.replace(pathname);
-          }}
-        />
-      )}
+      <CampaignLiveModal
+        title={campaign?.title}
+        createHref={`/campaigns/${campaignId}/opportunities/new`}
+        open={intro}
+        onOpenChange={(open) => {
+          setIntro(open);
+          if (!open) router.replace(pathname);
+        }}
+      />
       <CampaignNav campaign={campaign} />
       <CampaignOpportunities
         campaignId={campaignId}

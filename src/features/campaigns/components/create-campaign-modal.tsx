@@ -90,16 +90,22 @@ export function CreateCampaignModal({
         startsAt: Date.now(),
         status,
       });
-      close();
-      if (status === "draft") toast.success(`${title} was saved as a draft.`);
-      else router.push(`/campaigns/${campaignId}?created=1`);
+      if (status === "draft") {
+        close();
+        setSaving(null);
+        toast.success(`${title} was saved as a draft.`);
+      } else {
+        // Stay open, still "Creating…", until the campaign page replaces this
+        // one, so the dimmed backdrop runs straight into its campaign-is-live
+        // modal instead of flashing the list in between.
+        router.push(`/campaigns/${campaignId}?created=1`);
+      }
     } catch (caught) {
+      setSaving(null);
       setDiscarding(false);
       setError(
         errorMessage(caught, { invalid_state: "Check the campaign’s details, then try again." }),
       );
-    } finally {
-      setSaving(null);
     }
   }
 

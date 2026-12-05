@@ -10,6 +10,7 @@ import { TextAreaField } from "@/components/text-area-field";
 import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
 import { errorMessage } from "@/lib/errors";
+import { onMoneyInput } from "@/lib/money-input";
 import { DESCRIPTION_MAX_LENGTH } from "../lib/campaign-form";
 
 type Values = { title: string; budget: string; description: string };
@@ -17,20 +18,6 @@ type Errors = Partial<Record<keyof Values, string>>;
 
 const EMPTY: Values = { title: "", budget: "", description: "" };
 const MONEY = /^\d+(\.\d{1,2})?$/;
-
-/** "12323.456" → "12,323.45": digits, one point, two decimals, grouped with commas. */
-export function formatBudgetInput(raw: string): string {
-  const cleaned = raw.replace(/[^\d.]/g, "");
-  const point = cleaned.indexOf(".");
-  const whole = (point === -1 ? cleaned : cleaned.slice(0, point)).replace(/^0+(?=\d)/, "");
-  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return point === -1
-    ? grouped
-    : `${grouped}.${cleaned
-        .slice(point + 1)
-        .replace(/\./g, "")
-        .slice(0, 2)}`;
-}
 
 function validate(values: Values): Errors {
   const errors: Errors = {};
@@ -165,22 +152,7 @@ export function CreateCampaignModal({
             leading={dollar}
             trailing={usd}
             value={values.budget}
-            onChange={(event) => {
-              const input = event.target;
-              // Keep the caret after the same number of digits once commas move.
-              const digitsBefore = input.value
-                .slice(0, input.selectionStart ?? input.value.length)
-                .replace(/[^\d.]/g, "").length;
-              const budget = formatBudgetInput(input.value);
-              change({ budget });
-              requestAnimationFrame(() => {
-                let caret = 0;
-                for (let seen = 0; caret < budget.length && seen < digitsBefore; caret++) {
-                  if (/[\d.]/.test(budget[caret])) seen++;
-                }
-                input.setSelectionRange(caret, caret);
-              });
-            }}
+            onChange={(event) => onMoneyInput(event, (budget) => change({ budget }))}
             error={errors.budget}
             helper="A planning number for tracking spend. Creators keep getting paid if you go over it."
           />

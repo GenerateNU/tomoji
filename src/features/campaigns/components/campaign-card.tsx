@@ -1,6 +1,6 @@
 "use client";
 
-import type { Doc, Id } from "@convex/_generated/dataModel";
+import type { Doc } from "@convex/_generated/dataModel";
 import { RiEyeLine, RiWallet3Line } from "@remixicon/react";
 import Link from "next/link";
 import { StatTile } from "@/components/stat-tile";
@@ -10,21 +10,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { campaignStatusLabel, campaignTiming } from "../lib/campaign-status";
-import { formatCount, mockCampaignMetrics } from "../lib/mock-analytics";
-
-/**
- * NOT HOOKED UP YET: returns mock numbers. The backend query `campaigns.metrics`
- * is built and tested, but views stay empty until the daily X sync is enabled
- * on the deployment. To connect it, replace the body with:
- *
- *   return useQuery(api.campaigns.metrics, isDraft ? "skip" : { campaignId });
- *
- * The loading, "—", and "not counted yet" states below already handle its results.
- */
-function useCampaignMetrics(campaignId: Id<"campaigns">, isDraft: boolean) {
-  // Drafts have no posts or payouts yet.
-  return isDraft ? undefined : mockCampaignMetrics(campaignId);
-}
+import { useCampaignMetrics } from "../hooks/use-campaign-metrics";
+import { formatCount } from "../lib/mock-analytics";
 
 /** A campaign in the company's list, with its views and spend (mock data for now). */
 export function CampaignCard({ campaign, now }: { campaign: Doc<"campaigns">; now: number }) {

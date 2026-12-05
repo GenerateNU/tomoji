@@ -13,7 +13,10 @@ import {
   expectApiError,
   campaignArgs,
   opportunityArgs,
+  seedAssignmentFixture,
   seedOperator,
+  seedPayout,
+  seedPost,
   seedUser,
   workosIdentity,
   type TestConvex,
@@ -281,6 +284,81 @@ describe("campaigns.counts", () => {
     const asCreator = await seedUser(t, { subject: "cc-creator" });
 
     await expectApiError(() => asCreator.query(api.campaigns.counts, {}), "forbidden");
+  });
+});
+
+describe("campaigns.metrics", () => {
+  test("totals verified active post views and transferred spend for one campaign", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const synced = await seedPost(t, fixture.assignmentId);
+    await seedPost(t, fixture.assignmentId); // Verified, not synced from X yet.
+    const unverified = await seedPost(t, fixture.assignmentId);
+    const replaced = await seedPost(t, fixture.assignmentId);
+    const campaignId = await t.run(async (ctx) => {
+      await ctx.db.patch("posts", synced, { views: 1_200 });
+      await ctx.db.patch("posts", unverified, { isVerified: false, views: 50_000 });
+      await ctx.db.patch("posts", replaced, { isActive: false, views: 50_000 });
+      return (await ctx.db.get("posts", synced))!.campaignId;
+    });
+    await seedPayout(t, fixture.assignmentId, {
+      postId: synced,
+      amount: 3_000,
+      paymentStatus: "transferred",
+    });
+    await seedPayout(t, fixture.assignmentId, { postId: synced, amount: 9_999 });
+
+    const metrics = await fixture.asCompany.query(api.campaigns.metrics, { campaignId });
+
+    expect(metrics).toEqual({
+      views: 1_200,
+      postsWithoutMetrics: 1,
+      spendCents: 3_000,
+      isPartial: false,
+    });
+  });
+
+  test("reports zeros for a campaign with no posts or payouts", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "cm-empty",
+      org: { id: "org_acme", role: "admin" },
+    });
+    const campaignId = await asAdmin.mutation(api.campaigns.create, campaignArgs());
+
+    expect(await asAdmin.query(api.campaigns.metrics, { campaignId })).toEqual({
+      views: 0,
+      postsWithoutMetrics: 0,
+      spendCents: 0,
+      isPartial: false,
+    });
+  });
+
+  test("rejects another company's campaign", async () => {
+    const t = convexTest(schema, modules);
+    const asOwner = await seedUser(t, {
+      subject: "cm-owner",
+      org: { id: "org_acme", role: "admin" },
+    });
+    const asOther = await seedUser(t, {
+      subject: "cm-other",
+      org: { id: "org_other", role: "admin" },
+    });
+    const campaignId = await asOwner.mutation(api.campaigns.create, campaignArgs());
+
+    await expectApiError(() => asOther.query(api.campaigns.metrics, { campaignId }), "not_found");
+  });
+
+  test("rejects a creator", async () => {
+    const t = convexTest(schema, modules);
+    const asOwner = await seedUser(t, {
+      subject: "cm-owner",
+      org: { id: "org_acme", role: "admin" },
+    });
+    const asCreator = await seedUser(t, { subject: "cm-creator" });
+    const campaignId = await asOwner.mutation(api.campaigns.create, campaignArgs());
+
+    await expectApiError(() => asCreator.query(api.campaigns.metrics, { campaignId }), "forbidden");
   });
 });
 

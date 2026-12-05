@@ -27,7 +27,7 @@ import { DeliverableForm } from "./deliverable-form";
 import { DeliverablesTab } from "./deliverables-tab";
 import { deliverableRules, type DeliverableRules } from "./lib/deliverable-rules";
 import { countLabel } from "./lib/status-labels";
-import { PAGE_SIZE, TabMessage } from "./paginated-table";
+import { PAGE_SIZE } from "./paginated-table";
 import { SubmissionsTab } from "./submissions-tab";
 
 const created = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });

@@ -104,7 +104,7 @@ export const EMPTY_OPPORTUNITY_FORM: OpportunityFormValues = {
   paymentCap: "",
   reviewPolicy: DEFAULT_REVIEW_POLICY,
   usesAiReview: false,
-  deliverables: [EMPTY_DELIVERABLE],
+  deliverables: [],
 };
 
 const HALF_HOUR = 1_800_000;
@@ -166,7 +166,7 @@ type Context = {
 };
 
 const STEP_FIELDS: Record<OpportunityStep, (keyof OpportunityFormValues)[]> = {
-  basics: ["title", "description", "contentRequirements"],
+  basics: ["title", "description"],
   application: [
     "niches",
     "skills",
@@ -200,9 +200,6 @@ export function validateOpportunityStep(
   if (step === "basics") {
     if (values.title.trim() === "") errors.title = "Give the opportunity a name.";
     if (values.description.trim() === "") errors.description = "Describe the opportunity.";
-    if (values.contentRequirements.trim() === "") {
-      errors.contentRequirements = "List what creators' content must include.";
-    }
   }
   if (step === "application") {
     for (const field of ["niches", "skills", "languages"] as const) {
@@ -237,7 +234,6 @@ export function validateOpportunityStep(
     errors.reviewPolicy = "Tell creators how their content will be reviewed.";
   }
   if (step === "assignments") {
-    if (values.deliverables.length === 0) errors.deliverables = "Add at least one assignment.";
     values.deliverables.forEach((deliverable, index) => {
       if (deliverable.title.trim() === "") {
         errors[`deliverables.${index}.title`] = "Name the assignment.";

@@ -93,7 +93,7 @@ describe("parseOpportunityForm", () => {
 describe("validateOpportunityStep", () => {
   it("names the basics that are missing", () => {
     const errors = validateOpportunityStep(EMPTY_OPPORTUNITY_FORM, "basics", { now });
-    expect(Object.keys(errors).sort()).toEqual(["contentRequirements", "description", "title"]);
+    expect(Object.keys(errors).sort()).toEqual(["description", "title"]);
   });
 
   it("rejects a deadline that has passed", () => {

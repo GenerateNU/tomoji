@@ -36,7 +36,7 @@ export function CompanyPicker({
   const { results } = usePaginatedQuery(
     api.companies.list,
     { isActive: true, search: debounced },
-    { initialNumItems: 20 },
+    { initialNumItems: 20, customPagination: true },
   );
 
   return (

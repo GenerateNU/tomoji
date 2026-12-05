@@ -46,7 +46,7 @@ export function OperatorCompanies() {
   const query = usePaginatedQuery(
     api.companies.list,
     { search: term || undefined },
-    { initialNumItems: PAGE_SIZE },
+    { initialNumItems: PAGE_SIZE, customPagination: true },
   );
   const page = useTablePage(query, PAGE_SIZE, term);
 

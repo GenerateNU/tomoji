@@ -134,7 +134,7 @@ function UsersTable({
   const query = usePaginatedQuery(
     api.users.list,
     { role, search: search || undefined, includeInactive: includeInactive || undefined },
-    { initialNumItems: PAGE_SIZE },
+    { initialNumItems: PAGE_SIZE, customPagination: true },
   );
   const page = useTablePage(query, PAGE_SIZE, `${role}:${search}:${includeInactive}`);
   const showCompany = role === "company";

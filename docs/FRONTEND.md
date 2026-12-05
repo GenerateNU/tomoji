@@ -36,8 +36,8 @@ with an `href` is a link and an item without one is shown disabled as "coming so
 its `href` when its page ships. Below `md` the sidebar becomes a top bar with a navigation drawer; the
 sidebar sits in its own error boundary so a failed account read doesn't take the page down with it.
 For company users the account menu's "Settings" (opens Account) and "Team" entries open the
-settings modal (see [Company settings](#company-settings)) instead of linking; `/team` still
-works but is no longer linked. Creators and operators keep the `/settings` link.
+settings modal (see [Company settings](#company-settings)) instead of linking; there is no
+separate team page. Creators and operators keep the `/settings` link.
 Notifications open in the bell popover on the desktop home page or mobile top bar.
 The standalone `/notifications` page and its account-menu entry have been removed.
 

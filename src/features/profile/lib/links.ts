@@ -1,4 +1,5 @@
 import { MAX_ADDITIONAL_LINKS } from "@convex/schemas/creators.schema";
+import { findDuplicateLinks } from "@convex/lib/links";
 
 type LinkResult = { ok: true; value: string | null } | { ok: false; error: string };
 type LinksResult =
@@ -35,8 +36,13 @@ export function parseLinkedinLink(input: string): LinkResult {
 /**
  * Validates the whole set at once. `index` points at the row to mark, or null
  * when the problem is the number of links rather than one of them.
+ * `otherLinks` are the profile's GitHub and LinkedIn links, which an extra
+ * link may not repeat.
  */
-export function parseAdditionalLinks(inputs: string[]): LinksResult {
+export function parseAdditionalLinks(
+  inputs: string[],
+  otherLinks: readonly (string | null)[] = [],
+): LinksResult {
   const entered = inputs
     .map((input, index) => ({ value: input.trim(), index }))
     .filter((entry) => entry.value !== "");
@@ -60,5 +66,29 @@ export function parseAdditionalLinks(inputs: string[]): LinksResult {
     }
     links.push(url.href);
   }
+  // The save error marks the first later copy; the form marks every later copy as it renders.
+  const [duplicate] = findDuplicateLinks(parsedRows(inputs), otherLinks);
+  if (duplicate !== undefined) {
+    return { ok: false, error: DUPLICATE_LINK_ERROR, index: duplicate };
+  }
   return { ok: true, value: links };
+}
+
+export const DUPLICATE_LINK_ERROR = "You've already added this link.";
+
+/** Each row as a parsed URL, or "" for rows that aren't valid links yet. */
+function parsedRows(inputs: string[]): string[] {
+  return inputs.map((input) => parseHttpsUrl(input.trim())?.href ?? "");
+}
+
+/**
+ * Every row that repeats an earlier row or the GitHub/LinkedIn link; only the
+ * later copy is reported. Rows that aren't valid links yet are skipped, so this can run on every
+ * render and flag a duplicate before the creator tries to save.
+ */
+export function duplicateLinks(
+  inputs: string[],
+  otherLinks: readonly (string | null)[] = [],
+): number[] {
+  return findDuplicateLinks(parsedRows(inputs), otherLinks);
 }

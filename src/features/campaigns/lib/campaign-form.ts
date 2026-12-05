@@ -8,23 +8,20 @@ export type CampaignFormValues = {
   budget: string;
   /** `yyyy-mm-dd` in the viewer's time zone. */
   startDate: string;
-  endDate: string;
 };
 
 export type CampaignInput = Pick<
   Doc<"campaigns">,
-  "title" | "description" | "budgetCents" | "startsAt" | "endsAt"
+  "title" | "description" | "budgetCents" | "startsAt"
 >;
 
 export const DESCRIPTION_MAX_LENGTH = 1000;
-const HALF_HOUR = 1_800_000;
 
 export const EMPTY_CAMPAIGN_FORM: CampaignFormValues = {
   title: "",
   description: "",
   budget: "",
   startDate: "",
-  endDate: "",
 };
 
 function toDateInput(timestamp: number): string {
@@ -45,7 +42,6 @@ export function campaignFormValues(campaign: CampaignInput): CampaignFormValues 
     description: campaign.description,
     budget: (campaign.budgetCents / 100).toFixed(2),
     startDate: toDateInput(campaign.startsAt),
-    endDate: campaign.endsAt === undefined ? "" : toDateInput(campaign.endsAt - 1),
   };
 }
 
@@ -67,13 +63,6 @@ export function parseCampaignForm(
   }
   if (values.startDate === "") errors.startDate = "Pick a start date.";
   const startsAt = values.startDate === "" ? NaN : startOfDay(values.startDate);
-  const endsAt =
-    values.endDate === ""
-      ? undefined
-      : Math.round((startOfDay(values.endDate) + 86_400_000) / HALF_HOUR) * HALF_HOUR;
-  if (endsAt !== undefined && Number.isFinite(startsAt) && endsAt <= startsAt) {
-    errors.endDate = "The end date can't be before the start date.";
-  }
   if (Object.keys(errors).length > 0) return { errors };
   return {
     input: {
@@ -81,7 +70,6 @@ export function parseCampaignForm(
       description: values.description.trim(),
       budgetCents: Math.round(Number(values.budget.trim()) * 100),
       startsAt,
-      endsAt,
     },
   };
 }

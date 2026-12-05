@@ -785,4 +785,18 @@ describe("applications.getMineDetail", () => {
       data: { code: "not_found", resource: "application" },
     });
   });
+
+  // The ID can come from a link (`/applications?application=<id>`), so a bad one
+  // is an item that isn't there, not a failed request.
+  test("reports a malformed or other-table ID as not found", async () => {
+    const t = convexTest(schema, modules);
+    const { asCreator, opportunityId } = await seedApplication(t);
+
+    for (const applicationId of ["abc", opportunityId]) {
+      await expectApiError(
+        () => asCreator.query(api.applications.getMineDetail, { applicationId }),
+        "not_found",
+      );
+    }
+  });
 });

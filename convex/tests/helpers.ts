@@ -270,6 +270,10 @@ export function stubWorkos() {
     sendInvitation: vi
       .spyOn(userManagement, "sendInvitation")
       .mockResolvedValue({ id: "invitation_sent" } as never),
+    getInvitation: vi.spyOn(userManagement, "getInvitation").mockResolvedValue({
+      id: "invitation_fetched",
+      state: "pending",
+    } as never),
     revokeInvitation: vi
       .spyOn(userManagement, "revokeInvitation")
       .mockResolvedValue({ id: "invitation_revoked" } as never),

@@ -3,6 +3,8 @@ import { getFunctionName, type FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 
+export { useMutation } from "./mutation-double";
+
 const campaign: Doc<"campaigns"> = {
   _id: "campaign1" as Id<"campaigns">,
   _creationTime: Date.parse("2026-09-01T00:00:00Z"),

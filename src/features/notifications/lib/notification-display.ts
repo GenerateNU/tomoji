@@ -11,6 +11,7 @@ import {
   RiVideoOnLine,
 } from "@remixicon/react";
 import type { Doc } from "@convex/_generated/dataModel";
+import type { notificationTargetKind } from "@convex/schemas/notifications.schema";
 import type { IconComponent } from "@/lib/icons";
 
 /** The icon that names each notification's event, per the Activity Item guidance. */
@@ -44,21 +45,127 @@ export const NOTIFICATION_ICONS = {
   payoutRefunded: RiRefundLine,
 } satisfies Record<Doc<"notifications">["type"], IconComponent>;
 
+/** The notification types whose target is `kind`. */
+type NotificationTypeFor<Kind extends Doc<"notifications">["target"]["kind"]> = {
+  [T in keyof typeof notificationTargetKind]: (typeof notificationTargetKind)[T] extends Kind
+    ? T
+    : never;
+}[keyof typeof notificationTargetKind];
+type ApplicationNotificationType = NotificationTypeFor<"application">;
+type SubmissionNotificationType = NotificationTypeFor<"submission">;
+type AssignmentNotificationType = NotificationTypeFor<"assignment">;
+
+/**
+ * Where each application notification leads. A Record, so a new type with an
+ * application target is a type error until it picks one instead of falling
+ * into a default meant for another role.
+ * - offer: the offer itself. The company member also gets
+ *   applicationOfferExpired; /applications shows them the company's list,
+ *   which doesn't open a linked application yet.
+ * - company: sent to the company member; /applications shows them the
+ *   applications their company received.
+ * - opportunity: sent to the creator. There is no single-application view
+ *   yet, so /applications opens the opportunity over the Applications tab,
+ *   which lists the application; the opportunity shows its status.
+ */
+const APPLICATION_LINKS = {
+  applicationOffered: "offer",
+  applicationOfferExpired: "offer",
+  applicationReceived: "company",
+  applicationDeclined: "company",
+  applicationRejected: "opportunity",
+  applicationOpportunityFull: "opportunity",
+  applicationOpportunityClosed: "opportunity",
+} as const satisfies Record<ApplicationNotificationType, "offer" | "company" | "opportunity">;
+
+/**
+ * Where each submission notification leads, a Record for the same reason.
+ * - assignment: sent to the creator; the assignment shows the draft's review.
+ * - company: sent to the company member to review a draft; /submissions is
+ *   their review queue, which doesn't open a linked submission yet.
+ */
+const SUBMISSION_LINKS = {
+  submissionApproved: "assignment",
+  submissionChangesRequested: "assignment",
+  submissionCreated: "company",
+  submissionResubmitted: "company",
+} as const satisfies Record<SubmissionNotificationType, "assignment" | "company">;
+
+/**
+ * Where each assignment notification leads, a Record for the same reason.
+ * /assignments is a creator page, so no company notification links there.
+ * - assignment: sent to the creator; the assignment's own page. Operators
+ *   also get payoutDisputed and see a wrong-role message there until a page
+ *   that serves both roles exists.
+ * - applications: sent to the company member about a creator taking a spot:
+ *   accepting their offer, claiming one, or accepting or declining its terms.
+ *   They open /applications, like applicationDeclined.
+ * - payouts: payoutPaymentFailed (to company admins) and the payout alerts
+ *   sent to operators (the seed also shows these to the demo company admin).
+ *   /payouts picks its view by role (arriving in a later PR).
+ */
+const ASSIGNMENT_LINKS = {
+  applicationAccepted: "applications",
+  assignmentCancelled: "assignment",
+  assignmentClaimed: "applications",
+  assignmentTermsAccepted: "applications",
+  assignmentTermsDeclined: "applications",
+  payoutStripeSetupNeeded: "assignment",
+  payoutPaymentFailed: "payouts",
+  payoutDisputed: "assignment",
+  payoutChargedTwice: "payouts",
+  payoutDisputeClosed: "payouts",
+  payoutRefunded: "payouts",
+} as const satisfies Record<AssignmentNotificationType, "assignment" | "applications" | "payouts">;
+
 /**
  * The page a notification opens, or null when its target has no page yet.
  * Routes don't encode the viewer's role; each page decides what to show.
+ * Query parameters open one item in a page's modal; the page reads them.
  */
-export function notificationHref(target: Doc<"notifications">["target"]): string | null {
+export function notificationHref({
+  type,
+  target,
+}: Pick<Doc<"notifications">, "type" | "target">): string | null {
   switch (target.kind) {
     case "application":
-      return "/applications";
-    case "assignment":
+      switch (APPLICATION_LINKS[type as ApplicationNotificationType]) {
+        case "offer":
+          return `/applications?application=${encodeURIComponent(target.applicationId)}`;
+        case "company":
+          return "/applications";
+        case "opportunity":
+          return `/applications?opportunity=${encodeURIComponent(target.opportunityId)}`;
+        default:
+          // Only a row whose type doesn't match its target lands here.
+          return null;
+      }
     case "submission":
-      return `/assignments/${target.assignmentId}`;
+      switch (SUBMISSION_LINKS[type as SubmissionNotificationType]) {
+        case "assignment":
+          return `/assignments/${encodeURIComponent(target.assignmentId)}`;
+        case "company":
+          return "/submissions";
+        default:
+          return null;
+      }
+    case "assignment":
+      switch (ASSIGNMENT_LINKS[type as AssignmentNotificationType]) {
+        case "assignment":
+          return `/assignments/${encodeURIComponent(target.assignmentId)}`;
+        case "applications":
+          return "/applications";
+        case "payouts":
+          return "/payouts";
+        default:
+          return null;
+      }
     case "opportunity":
-      return "/opportunities";
-    case "campaign":
+      // Only company members get opportunity notifications (opportunityClosed);
+      // their opportunities sit under a campaign, which the target doesn't name.
       return "/campaigns";
+    case "campaign":
+      return `/campaigns/${encodeURIComponent(target.campaignId)}`;
     case "dispute":
       return null;
   }

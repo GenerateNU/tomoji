@@ -1,7 +1,7 @@
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { ConvexError, v, type Infer } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
 import {
   companyAdminAction,
@@ -16,6 +16,7 @@ import {
   resendWorkosInvite,
   revokeInvite,
   sendInvite,
+  workosInviteState,
 } from "./lib/workos";
 import { createCompany, requireCompany } from "./models/companies";
 import { getCompanyUser } from "./models/companyUsers";
@@ -24,9 +25,11 @@ import {
   listCompanyInvites,
   listInvitesByKind,
   refreshInvite,
+  replaceInvite,
   requireRevocableInvite,
+  closeInvite,
 } from "./models/invites";
-import { getEmailOwner, normalizeEmail } from "./models/users";
+import { getEmailOwner, isOperatorOrg, normalizeEmail } from "./models/users";
 import schema from "./schema";
 import { companyRole } from "./schemas/companyUsers.schema";
 import { inviteKind } from "./schemas/invites.schema";
@@ -249,69 +252,144 @@ export const list = operatorQuery({
 });
 
 /**
- * Cancels one of the caller's company's pending invitations. The row clears
- * when WorkOS confirms with `invitation.revoked`.
+ * Cancels one of the caller's company's invitations. The row clears when WorkOS
+ * confirms with `invitation.revoked`. If WorkOS no longer has the invitation
+ * pending (expired, accepted, or gone), no webhook will come, so the row is
+ * closed here.
  *
  * @throws `not_found` if the invitation is missing or belongs to another company.
+ * @throws `upstream_failure` if WorkOS refuses a pending invitation or fails.
  */
 export const revokeMine = companyAdminAction({
   args: { inviteId: v.id("invites") },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const workosId: string = await ctx.runQuery(internal.invites.revocableWorkosId, {
+    const invite: Doc<"invites"> = await ctx.runQuery(internal.invites.manageableInvite, {
       inviteId: args.inviteId,
       companyId: ctx.membership.companyId,
     });
-    await revokeInvite(workosId);
+    if ((await revokeInvite(invite.workosId)) === "gone") {
+      await ctx.runMutation(internal.invites.applyClose, { workosId: invite.workosId });
+    }
     return null;
   },
 });
 
 /**
- * Re-sends one of the caller's company's pending invitations, which emails the
+ * Re-sends one of the caller's company's invitations, which emails the
  * recipient again and extends the expiry. The row takes the expiry WorkOS
  * returns; the `invitation.resent` webhook repeats the write harmlessly.
+ *
+ * WorkOS will not resend an expired invitation, so that one is replaced: a new
+ * invitation to the same email, organization, and role is sent and the row is
+ * swapped for it without waiting for the webhook. The same one-email-one-account
+ * check as `inviteTeammate` applies first, and the old row is kept if it fails.
+ * Returns `"resent"` or `"reissued"`.
  *
  * Each call emails the recipient again.
  *
  * @throws `not_found` if the invitation is missing, belongs to another company,
- * or WorkOS no longer has it.
+ * or WorkOS no longer has it (the row is closed in that case).
  * @throws `invalid_state` with reason `invite_not_resendable` if WorkOS refuses
- * because it was already accepted, revoked, or expired.
+ * a still-pending invitation.
+ * @throws `conflict` if the email already has an account, or a newer invitation
+ * is already pending (the old row is closed in that case).
  * @throws `upstream_failure` for any other WorkOS failure.
  */
 export const resendMine = companyAdminAction({
   args: { inviteId: v.id("invites") },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    const workosId: string = await ctx.runQuery(internal.invites.revocableWorkosId, {
+  returns: v.union(v.literal("resent"), v.literal("reissued")),
+  handler: async (ctx, args): Promise<"resent" | "reissued"> => {
+    const invite: Doc<"invites"> = await ctx.runQuery(internal.invites.manageableInvite, {
       inviteId: args.inviteId,
       companyId: ctx.membership.companyId,
     });
-    const invitation = invitationFrom(await resendWorkosInvite(workosId));
-    await ctx.runMutation(internal.invites.applyResend, {
-      workosId: invitation.workosId,
-      email: invitation.email,
-      expiresAt: invitation.expiresAt,
+    const workosId = invite.workosId;
+    try {
+      const invitation = invitationFrom(await resendWorkosInvite(workosId));
+      await ctx.runMutation(internal.invites.applyResend, {
+        workosId: invitation.workosId,
+        email: invitation.email,
+        expiresAt: invitation.expiresAt,
+      });
+      return "resent";
+    } catch (error) {
+      if (!isResendRefusal(error)) throw error;
+    }
+
+    const state = await workosInviteState(workosId);
+    if (state === "pending") throw apiError("invalid_state", { reason: "invite_not_resendable" });
+    if (state !== "expired") {
+      await ctx.runMutation(internal.invites.applyClose, { workosId });
+      throw apiError("not_found", { resource: "invite" });
+    }
+
+    const [taken]: RegisteredEmail[] = await ctx.runQuery(internal.invites.registeredEmails, {
+      emails: [normalizeEmail(invite.email)],
+      companyId: ctx.membership.companyId,
     });
-    return null;
+    if (taken !== undefined) throw apiError("conflict", { reason: taken.result });
+
+    let sent;
+    try {
+      sent = await sendInvite({
+        email: invite.email,
+        organizationId: ctx.orgId,
+        roleSlug: invite.role ?? "member",
+      });
+    } catch (error) {
+      if (isConflictReason(error, "invite_already_pending")) {
+        await ctx.runMutation(internal.invites.applyClose, { workosId });
+      }
+      throw error;
+    }
+    const replacement = invitationFrom(sent);
+    await ctx.runMutation(internal.invites.applyReissue, {
+      oldWorkosId: workosId,
+      workosId: replacement.workosId,
+      email: replacement.email,
+      organizationId: replacement.organizationId,
+      roleSlug: replacement.roleSlug,
+      expiresAt: replacement.expiresAt,
+    });
+    return "reissued";
   },
 });
 
+/** Whether `resendWorkosInvite` said the invitation cannot be resent or is gone. */
+function isResendRefusal(error: unknown): boolean {
+  if (!(error instanceof ConvexError)) return false;
+  const data = error.data as ApiErrorData;
+  return (
+    data.code === "not_found" ||
+    (data.code === "invalid_state" && data.reason === "invite_not_resendable")
+  );
+}
+
+function isConflictReason(error: unknown, reason: string): boolean {
+  if (!(error instanceof ConvexError)) return false;
+  const data = error.data as ApiErrorData;
+  return data.code === "conflict" && data.reason === reason;
+}
+
 /**
- * Cancels any pending invitation. Operator-only.
+ * Cancels any invitation. Operator-only. Closes the row directly when WorkOS no
+ * longer has the invitation pending, as `revokeMine` does.
  *
  * @throws `not_found` if the invitation does not exist.
+ * @throws `upstream_failure` if WorkOS refuses a pending invitation or fails.
  */
 export const revoke = operatorAction({
   args: { inviteId: v.id("invites") },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const workosId: string = await ctx.runQuery(internal.invites.revocableWorkosId, {
+    const invite: Doc<"invites"> = await ctx.runQuery(internal.invites.manageableInvite, {
       inviteId: args.inviteId,
       companyId: null,
     });
-    await revokeInvite(workosId);
+    if ((await revokeInvite(invite.workosId)) === "gone") {
+      await ctx.runMutation(internal.invites.applyClose, { workosId: invite.workosId });
+    }
     return null;
   },
 });
@@ -334,13 +412,12 @@ export const companyOrgId = internalQuery({
   },
 });
 
-/** The WorkOS invitation to revoke, once the caller is allowed to revoke it. */
-export const revocableWorkosId = internalQuery({
+/** The invite row, once the caller is allowed to revoke or resend it. */
+export const manageableInvite = internalQuery({
   args: { inviteId: v.id("invites"), companyId: v.union(v.id("companies"), v.null()) },
-  returns: v.string(),
+  returns: schema.doc("invites"),
   handler: async (ctx, args) => {
-    const invite = await requireRevocableInvite(ctx, args.inviteId, args.companyId);
-    return invite.workosId;
+    return await requireRevocableInvite(ctx, args.inviteId, args.companyId);
   },
 });
 
@@ -350,6 +427,38 @@ export const applyResend = internalMutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     await refreshInvite(ctx, args);
+    return null;
+  },
+});
+
+/** Drops a row whose invitation WorkOS no longer holds, so no webhook will clear it. */
+export const applyClose = internalMutation({
+  args: { workosId: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await closeInvite(ctx, args.workosId);
+    return null;
+  },
+});
+
+/** Swaps an expired invitation's row for the one that replaced it. */
+export const applyReissue = internalMutation({
+  args: {
+    oldWorkosId: v.string(),
+    workosId: v.string(),
+    email: v.string(),
+    organizationId: v.optional(v.string()),
+    roleSlug: v.optional(v.string()),
+    expiresAt: v.number(),
+  },
+  returns: v.null(),
+  handler: async (ctx, { oldWorkosId, ...event }) => {
+    await replaceInvite(
+      ctx,
+      oldWorkosId,
+      event,
+      event.organizationId !== undefined && isOperatorOrg(event.organizationId),
+    );
     return null;
   },
 });

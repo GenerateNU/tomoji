@@ -17,6 +17,9 @@ function href(type: Notification["type"], target: Notification["target"]) {
 }
 
 describe("notificationHref", () => {
+  // The creator and the company member both get applicationOfferExpired. The
+  // same link suits both: /applications shows each role its own list, and only
+  // the creator's view opens the linked offer.
   test.each(["applicationOffered", "applicationOfferExpired"] as const)(
     "%s opens the offer",
     (type) => {
@@ -33,9 +36,9 @@ describe("notificationHref", () => {
   });
 
   test.each(["applicationReceived", "applicationDeclined"] as const)(
-    "%s, sent to a company member, opens their campaigns",
+    "%s, sent to a company member, opens their applications",
     (type) => {
-      expect(href(type, applicationTarget)).toBe("/campaigns");
+      expect(href(type, applicationTarget)).toBe("/applications");
     },
   );
 

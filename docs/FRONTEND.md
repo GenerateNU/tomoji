@@ -67,8 +67,10 @@ links land on the item rather than the list: `/opportunities?opportunity=<id>` a
 `/applications?application=<id>` (the offer, switched to the tab that lists it). The page reads the
 parameter from `searchParams` and passes it down; `useLinkedItem` (`hooks/use-linked-item.ts`)
 opens it and drops the parameter when the modal closes. The modal loads the item by ID, so it works
-when the item isn't on the loaded page, and an ID that's gone or not the viewer's shows the modal's
-"unavailable" state. `notificationHref` (`features/notifications/lib/notification-display.ts`) maps
+when the item isn't on the loaded page, and an ID that's gone, malformed or not the viewer's shows
+the modal's "unavailable" state: the queries behind these modals take the ID as a string and
+report a bad one as `not_found`. Company members get the company's own list at `/applications`,
+which doesn't open a linked application yet. `notificationHref` (`features/notifications/lib/notification-display.ts`) maps
 each notification to its link.
 
 ### Creator profile and settings

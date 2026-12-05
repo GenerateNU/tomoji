@@ -2,6 +2,7 @@ import { paginationOptsValidator, paginationResultValidator } from "convex/serve
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
+import { apiError } from "./lib/errors";
 import {
   authedQuery,
   requireCallerViewer,
@@ -81,14 +82,14 @@ export const searchMine = creatorQuery({
  * or its opportunity was deleted.
  */
 export const getMineDetail = creatorQuery({
-  args: { applicationId: v.id("applications") },
+  // A string, not v.id: the ID can come from a link, and a malformed one is not_found.
+  args: { applicationId: v.string() },
   returns: applicationDetail,
   handler: async (ctx, args) => {
-    return await requireApplicationDetail(
-      ctx,
-      await requireCallerCreatorId(ctx, ctx.user),
-      args.applicationId,
-    );
+    const creatorId = await requireCallerCreatorId(ctx, ctx.user);
+    const applicationId = ctx.db.normalizeId("applications", args.applicationId);
+    if (applicationId === null) throw apiError("not_found", { resource: "application" });
+    return await requireApplicationDetail(ctx, creatorId, applicationId);
   },
 });
 

@@ -44,7 +44,11 @@ export const NOTIFICATION_ICONS = {
   payoutRefunded: RiRefundLine,
 } satisfies Record<Doc<"notifications">["type"], IconComponent>;
 
-/** Application notifications that open the offer itself. */
+/**
+ * Application notifications that open the offer itself. The company member
+ * also gets applicationOfferExpired; /applications shows them the company's
+ * list instead, which doesn't open a linked application yet.
+ */
 const OFFER_TYPES = new Set<Doc<"notifications">["type"]>([
   "applicationOffered",
   "applicationOfferExpired",
@@ -70,9 +74,8 @@ export function notificationHref({
       if (OFFER_TYPES.has(type)) {
         return `/applications?application=${encodeURIComponent(target.applicationId)}`;
       }
-      // Company applicants live in an opportunity's modal under its campaign, and
-      // the target has no campaignId to reach it, so this opens the campaign list.
-      if (COMPANY_APPLICATION_TYPES.has(type)) return "/campaigns";
+      // /applications shows a company member the applications their company received.
+      if (COMPANY_APPLICATION_TYPES.has(type)) return "/applications";
       // There is no single-application view yet; the opportunity shows its status.
       return `/opportunities?opportunity=${encodeURIComponent(target.opportunityId)}`;
     case "assignment":
@@ -80,7 +83,7 @@ export function notificationHref({
       return `/assignments/${target.assignmentId}`;
     case "opportunity":
       // Only company members get opportunity notifications (opportunityClosed);
-      // like applicants above, their opportunities sit under a campaign.
+      // their opportunities sit under a campaign, which the target doesn't name.
       return "/campaigns";
     case "campaign":
       return `/campaigns/${encodeURIComponent(target.campaignId)}`;

@@ -180,6 +180,13 @@ export const operatorMutation = customMutation(mutation, customCtx(operatorConte
  * builders run the check through an internal query first, then hand the
  * handler the same caller the query resolved.
  */
+export const authedAction = customAction(
+  action,
+  customCtx(async (ctx): Promise<{ user: Doc<"users"> }> => {
+    return { user: await ctx.runQuery(internal.authorize.user, {}) };
+  }),
+);
+
 export const operatorAction = customAction(
   action,
   // Annotated because this file and the generated api reference each other.
@@ -193,6 +200,17 @@ export const creatorAction = customAction(
   customCtx(async (ctx): Promise<{ user: Doc<"users">; creatorId: Id<"creators"> }> => {
     return await ctx.runQuery(internal.authorize.creator, {});
   }),
+);
+
+export const companyAction = customAction(
+  action,
+  customCtx(
+    async (
+      ctx,
+    ): Promise<{ user: Doc<"users">; membership: Doc<"companyUsers">; orgId: string }> => {
+      return await ctx.runQuery(internal.authorize.company, {});
+    },
+  ),
 );
 
 export const companyAdminAction = customAction(

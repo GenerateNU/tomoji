@@ -1,5 +1,4 @@
 /// <reference types="vite/client" />
-import { WorkOS } from "@workos-inc/node";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
@@ -7,36 +6,16 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { getCompanyByWorkosId } from "../models/companies";
 import { recordInvite } from "../models/invites";
 import schema from "../schema";
-import { expectApiError, seedOperator, seedUser, type TestConvex } from "./helpers";
+import {
+  expectApiError,
+  seedOperator,
+  seedUser,
+  stubWorkos,
+  workosError,
+  type TestConvex,
+} from "./helpers";
 
 const modules = import.meta.glob("../**/*.ts");
-
-// The SDK exports neither sub-client class, so the prototypes come from a
-// throwaway instance. Spying there intercepts every client the routes build.
-const client = new WorkOS("sk_test_tomoji");
-const userManagement = Object.getPrototypeOf(client.userManagement);
-const organizations = Object.getPrototypeOf(client.organizations);
-
-function stubWorkos() {
-  return {
-    sendInvitation: vi
-      .spyOn(userManagement, "sendInvitation")
-      .mockResolvedValue({ id: "invitation_sent" } as never),
-    revokeInvitation: vi
-      .spyOn(userManagement, "revokeInvitation")
-      .mockResolvedValue({ id: "invitation_revoked" } as never),
-    createOrganization: vi
-      .spyOn(organizations, "createOrganization")
-      .mockResolvedValue({ id: "org_created" } as never),
-  };
-}
-
-/** The errors WorkOS actually throws for a duplicate: a 400 carrying a code. */
-function workosDuplicateError(code: "email_already_invited" | "user_already_exists") {
-  const message =
-    code === "email_already_invited" ? "Email already invited." : "User already exists.";
-  return Object.assign(new Error(message), { status: 400, code, rawData: { message, code } });
-}
 
 let workos: ReturnType<typeof stubWorkos>;
 
@@ -151,7 +130,7 @@ describe("inviteCreator", () => {
   test("reports an email that already has an account as a conflict", async () => {
     const t = convexTest(schema, modules);
     const asOperator = await seedOperator(t, "op18");
-    workos.sendInvitation.mockRejectedValueOnce(workosDuplicateError("user_already_exists"));
+    workos.sendInvitation.mockRejectedValueOnce(workosError(400, "user_already_exists"));
 
     await expectApiError(
       () => asOperator.action(api.invites.inviteCreator, { email: "taken@example.com" }),
@@ -163,7 +142,7 @@ describe("inviteCreator", () => {
   test("reports an already pending invitation as a conflict", async () => {
     const t = convexTest(schema, modules);
     const asOperator = await seedOperator(t, "op4");
-    workos.sendInvitation.mockRejectedValueOnce(workosDuplicateError("email_already_invited"));
+    workos.sendInvitation.mockRejectedValueOnce(workosError(400, "email_already_invited"));
 
     await expectApiError(
       () => asOperator.action(api.invites.inviteCreator, { email: "dupe@example.com" }),
@@ -244,7 +223,7 @@ describe("inviteCompany", () => {
   test("reports the company it created when the invitation fails", async () => {
     const t = convexTest(schema, modules);
     const asOperator = await seedOperator(t, "op17");
-    workos.sendInvitation.mockRejectedValueOnce(workosDuplicateError("email_already_invited"));
+    workos.sendInvitation.mockRejectedValueOnce(workosError(400, "email_already_invited"));
 
     await expect(
       asOperator.action(api.invites.inviteCompany, {
@@ -525,5 +504,77 @@ describe("revoke", () => {
       "upstream_failure",
       "workos_revoke_failed",
     );
+  });
+});
+
+describe("resendMine", () => {
+  test("resends the caller's company's invite and applies the new expiry from WorkOS", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "resend_admin",
+      org: { id: "org_acme", role: "admin" },
+    });
+    const invite = await seedInvite(t, "i_acme", "org_acme");
+    const resentExpiresAt = "2026-11-08T00:00:00.000Z";
+    workos.resendInvitation.mockResolvedValueOnce({
+      id: "i_acme",
+      email: "i_acme@example.com",
+      state: "pending",
+      expiresAt: resentExpiresAt,
+      organizationId: "org_acme",
+    } as never);
+
+    await asAdmin.action(api.invites.resendMine, { inviteId: invite._id });
+
+    expect(workos.resendInvitation).toHaveBeenCalledOnce();
+    expect(workos.resendInvitation.mock.calls[0][0]).toBe("i_acme");
+    const stored = await t.run(async (ctx) => await ctx.db.get("invites", invite._id));
+    expect(stored?.expiresAt).toBe(Date.parse(resentExpiresAt));
+  });
+});
+
+describe("inviteTeammates", () => {
+  test("reports a result per address and invites only the valid new ones", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "bulk_admin",
+      org: { id: "org_acme", role: "admin" },
+    });
+    await seedUser(t, { subject: "bulk_creator", email: "creator@example.com" });
+    await seedUser(t, {
+      subject: "bulk_teammate",
+      email: "teammate@acme.com",
+      org: { id: "org_acme", role: "member" },
+    });
+    workos.sendInvitation.mockImplementation((async ({ email }: { email: string }) => {
+      if (email === "pending@acme.com") throw workosError(400, "email_already_invited");
+      return { id: "invitation_sent" };
+    }) as never);
+
+    const results = await asAdmin.action(api.invites.inviteTeammates, {
+      emails: [
+        "  New@Acme.com ",
+        "pending@acme.com",
+        "creator@example.com",
+        "teammate@acme.com",
+        "not-an-email",
+      ],
+      role: "admin",
+    });
+
+    expect(results).toEqual([
+      { email: "new@acme.com", result: "sent" },
+      { email: "pending@acme.com", result: "invite_already_pending" },
+      { email: "creator@example.com", result: "already_registered" },
+      { email: "teammate@acme.com", result: "already_in_company" },
+      { email: "not-an-email", result: "invalid_email" },
+    ]);
+    expect(workos.sendInvitation).toHaveBeenCalledWith({
+      email: "new@acme.com",
+      organizationId: "org_acme",
+      roleSlug: "admin",
+      expiresInDays: 7,
+    });
+    expect(workos.sendInvitation).toHaveBeenCalledTimes(2);
   });
 });

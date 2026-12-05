@@ -73,7 +73,9 @@ Default to internal for anything that is not intentionally part of the public AP
 | `companyAdminQuery` / `companyAdminMutation`   | a company **admin**                                 | same as `companyQuery`                                                 |
 | `companyScopedQuery` / `companyScopedMutation` | a company user, or an operator naming a `companyId` | `ctx.user`, `ctx.companyId`, `ctx.membership` (`null` for an operator) |
 | `operatorQuery` / `operatorMutation`           | a Tomoji operator                                   | `ctx.user`                                                             |
+| `authedAction`                                 | any signed-in user                                  | `ctx.user`                                                             |
 | `operatorAction`                               | a Tomoji operator                                   | `ctx.user`                                                             |
+| `companyAction`                                | a company user                                      | `ctx.user`, `ctx.membership`, `ctx.orgId`                              |
 | `creatorAction`                                | a creator                                           | `ctx.user`, `ctx.creatorId`                                            |
 | `companyAdminAction`                           | a company **admin**                                 | `ctx.user`, `ctx.membership`, `ctx.orgId`                              |
 
@@ -111,15 +113,100 @@ second call makes a second organization. When the invite is what failed, the err
 the `companyId` it already created so the caller can finish with `invites.inviteCompanyUser`
 instead of starting over.
 
-The routes in `convex/invites.ts` only call WorkOS. Every write happens in the
-`invitation.*` webhook handlers in `convex/auth.ts`, so the `invites` table reflects
-what WorkOS actually did rather than what we asked it to do. Revoking, for the same
-reason, leaves the row alone and waits for `invitation.revoked`.
+Sending and revoking invitations only call WorkOS. The `invites` rows are created and
+cleared by the `invitation.*` webhook handlers in `convex/auth.ts`, so the table reflects
+what WorkOS actually did rather than what we asked it to do. Revoking leaves the row alone
+and waits for `invitation.revoked`. The one exception is `invites.resendMine`, which
+writes the new expiry WorkOS returns (see below).
 
 `WORKOS_OPERATOR_ORG_ID` is a deployment setting, not a hardcoded id, because staging
 and production are separate WorkOS environments with different organizations. When it
 is unset, no org is the staff org and `isOperatorOrg` is always false, so a staff
 invite quietly creates an ordinary company instead.
+
+### Managing a company's team
+
+Company admins manage their own team through actions that change WorkOS first and then
+write what WorkOS returned.
+
+| Route                                         | Caller        | Does                                                                        |
+| --------------------------------------------- | ------------- | --------------------------------------------------------------------------- |
+| `users.updateMe({ name })`                    | any signed in | Renames the caller. First word is the first name, the rest the last name.   |
+| `users.removeMe()`                            | company user  | Deletes the caller's WorkOS user, then deactivates the account (`deleted`). |
+| `companyUsers.update({ membershipId, role })` | company admin | Changes a teammate's role. The same role is a no-op with no WorkOS call.    |
+| `companyUsers.remove({ membershipId })`       | company admin | Ends a teammate's WorkOS membership and deactivates their account.          |
+| `invites.resendMine({ inviteId })`            | company admin | Re-sends a pending invite and stores the new expiry.                        |
+| `invites.inviteTeammates({ emails, role })`   | company admin | Invites up to 20 addresses; returns one result per address, in input order. |
+
+**Write-through.** After WorkOS succeeds, the action applies WorkOS's _response_ with the
+same model function the webhook uses (`upsertUser`, `syncMembership`, `removeMembership`,
+`refreshInvite`, `deactivateUser`), so the UI updates without waiting for the webhook. Invite
+_sending_ stays webhook-only.
+
+**Membership ordering.** Each `companyUsers` row records the WorkOS membership it mirrors:
+`workosMembershipId`, `workosUpdatedAt` (WorkOS's `updatedAt`, in ms), and
+`workosMembershipDeleted` once that id has been deleted. A membership write, whether from a
+webhook or an action's response, is skipped when its `updatedAt` is older than the stored one,
+or when it would keep or reopen a deleted membership id (WorkOS never revives one). A delete
+of a different membership than the row holds is skipped when it is older than the stored version,
+or when it carries no timestamp (as a write-through delete does) and the row has one; otherwise
+it is applied and that id is marked deleted. A removal that finds no active WorkOS
+membership ends the row without marking the id deleted. An equal `updatedAt` is the same
+version and is re-applied. A rejoin is a new membership id with a newer `updatedAt`, so it
+reopens the row and undoes `left_company`. A membership WorkOS reactivates from `inactive` or
+`pending` keeps its id and is accepted when newer.
+
+What this guarantees: for one user in one company, the row only moves forward in WorkOS's
+`updatedAt` order, and a removal is never undone by a response or webhook from before it. What
+it does not: rows written before these fields existed, and seed data, accept whatever event
+comes first. Ordering trusts WorkOS's clock, so two writes in the same millisecond are not
+ordered. Staff-org membership has no row and is not ordered.
+
+**Membership lookup.** The stored `workosMembershipId` is for ordering only. Role changes and
+removals still look up the current id with `listOrganizationMemberships({ organizationId,
+userId, statuses: ["active"] })`. A role change for someone WorkOS has no active membership for
+is `not_found`; removal treats that, and a WorkOS 404, as already done.
+
+**Self and last-admin rules.** Admins cannot change their own role or remove themselves
+(`invalid_state`: `cannot_change_own_role`, `cannot_remove_self`). Demoting an admin, removing
+an admin, and an admin's `users.removeMe` each drop an admin. Each one first runs a mutation
+that checks the company keeps another active admin and reserves the target
+(`adminDropClaimedAt`, `adminDropClaimedBy`), before WorkOS is called. A reserved admin does
+not count as remaining, so when two admins drop each other, or both delete themselves, Convex
+runs the two mutations one after the other and the second is refused with `last_admin`.
+Dropping an admin another admin has already reserved is `change_in_progress`; the same caller
+retrying reuses its reservation. Removing or promoting a member reserves nothing.
+`removeMeStatus` reports the same reasons.
+
+A reservation ends when the action applies WorkOS's result, when the call fails before WorkOS
+was asked to change anything, or when WorkOS refuses the change with a 4xx other than 408. After a 408, a 5xx, or a
+network error the reservation is held, because WorkOS may have made the change and the webhook
+will finish it. Every reservation expires after 10 minutes, the longest an action can run, so
+it never lapses under a live call and an interrupted call is recovered.
+
+**Limits.** Changes made in the WorkOS dashboard or API outside these routes skip reservations
+and can still leave a company without an admin; an operator recovers it with
+`invites.inviteCompanyUser`. A member promoted while their removal is in flight ends up
+removed, and a removal whose lookup finds no active WorkOS membership ends the row even if the
+person rejoins in that moment.
+
+**Deleting an account.** Deactivates rather than erases, so campaigns and payments stay
+with the company. Retrying after success fails with `account_deactivated`, which clients
+treat as done.
+
+**Batch invites.** `inviteTeammates` trims, lowercases, and de-duplicates addresses, then
+sends one at a time. Each result is `sent`, `invite_already_pending`, `already_in_company`,
+`already_registered`, `invalid_email` (no WorkOS call), or `failed`.
+
+**One email, one account.** `inviteTeammate` and `inviteTeammates` refuse an address that
+already belongs to any account (a creator, an operator, or a member of any company,
+including this one), before calling WorkOS: someone active in this company is
+`already_in_company`, anyone else (a creator, an operator, another company's user, a former
+teammate) is `already_registered`. WorkOS would otherwise
+invite an existing user into a second organization. The check is `getEmailOwner`, so a
+deleted account's email can be invited again, but a former teammate who left the company
+cannot. A missing WorkOS API key (`misconfigured`)
+aborts the whole call. Zero addresses is `no_invites`; more than 20 is `too_many_invites`.
 
 ### Counting for the operator dashboard
 

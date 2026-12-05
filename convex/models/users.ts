@@ -12,7 +12,7 @@ import schema from "../schema";
 import type { companyRole } from "../schemas/companyUsers.schema";
 import type { Infer } from "convex/values";
 import { companyNameKey, getCompanyByWorkosId } from "./companies";
-import { getCompanyUser, getCompanyUserByUserId } from "./companyUsers";
+import { getCompanyUser, getCompanyUserByUserId, isStaleMembershipEvent } from "./companyUsers";
 import { getCreatorByUserId, hasCreatorActivity } from "./creators";
 
 export async function getUserByWorkosId(
@@ -117,6 +117,17 @@ export type WorkosProfile = {
   firstName?: string | null;
   lastName?: string | null;
 };
+
+/**
+ * Splits a display name into WorkOS's two fields: the first word is the first
+ * name and everything after it the last name, which is empty for one word.
+ *
+ * @throws `invalid_state` with reason `name_blank` or `name_too_long`.
+ */
+export function splitFullName(name: string): { firstName: string; lastName: string } {
+  const [firstName, ...rest] = requireNonBlank(name, "name", 100).split(/\s+/);
+  return { firstName, lastName: rest.join(" ") };
+}
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -290,7 +301,21 @@ export type MembershipEvent = {
   organizationId: string;
   organizationName?: string;
   role: Infer<typeof companyRole>;
+  /** Which WorkOS membership this is, and its `updatedAt` in ms, for ordering. */
+  workosMembershipId?: string;
+  workosUpdatedAt?: number;
 };
+
+/** The ordering fields an event carries, as a row patch. Absent ones leave the row's alone. */
+function membershipVersionFields(event: { workosMembershipId?: string; workosUpdatedAt?: number }) {
+  return {
+    ...(event.workosMembershipId !== undefined && {
+      workosMembershipId: event.workosMembershipId,
+      workosMembershipDeleted: undefined,
+    }),
+    ...(event.workosUpdatedAt !== undefined && { workosUpdatedAt: event.workosUpdatedAt }),
+  };
+}
 
 /**
  * Routes a membership event by status. WorkOS deactivates a membership by
@@ -305,6 +330,9 @@ export async function syncMembership(
     await removeMembership(ctx, {
       workosUserId: event.workosUserId,
       organizationId: event.organizationId,
+      workosMembershipId: event.workosMembershipId,
+      workosUpdatedAt: event.workosUpdatedAt,
+      deleted: false,
     });
     return;
   }
@@ -354,6 +382,13 @@ export async function applyMembership(ctx: MutationCtx, event: MembershipEvent):
     return;
   }
 
+  // An event older than what the row records must change nothing, so this runs
+  // before any check that could throw or reactivate the account.
+  if (existingCompany !== null) {
+    const recorded = await getCompanyUser(ctx, user._id, existingCompany._id);
+    if (recorded !== null && isStaleMembershipEvent(recorded, event, "upsert")) return;
+  }
+
   const membership = await getCompanyUserByUserId(ctx, user._id);
   if (membership !== null && membership.companyId !== existingCompany?._id) {
     throw apiError("conflict", { reason: "already_in_company" });
@@ -392,11 +427,13 @@ export async function applyMembership(ctx: MutationCtx, event: MembershipEvent):
       companyId,
       role: event.role,
       isActive: true,
+      ...membershipVersionFields(event),
     });
   } else {
     await ctx.db.patch("companyUsers", prior._id, {
       role: event.role,
       isActive: true,
+      ...membershipVersionFields(event),
     });
   }
 
@@ -430,7 +467,10 @@ async function makeOperator(ctx: MutationCtx, user: Doc<"users">): Promise<void>
 }
 
 /**
- * Deactivates a user WorkOS removed from their company. The membership row
+ * Deactivates a user WorkOS removed from their company. `deleted` says WorkOS
+ * deleted the membership, as opposed to marking it inactive; a deleted one can
+ * never be reopened, so the row records it. An event older than the row's
+ * record is skipped (see `isStaleMembershipEvent`). The membership row
  * stays: `campaigns.createdBy`, `opportunities.createdBy`,
  * `submissions.reviewedBy`, and `assignments.productAccessDeliveredBy` all
  * point at it, so deleting it would orphan that history.
@@ -440,7 +480,13 @@ async function makeOperator(ctx: MutationCtx, user: Doc<"users">): Promise<void>
  */
 export async function removeMembership(
   ctx: MutationCtx,
-  event: { workosUserId: string; organizationId: string },
+  event: {
+    workosUserId: string;
+    organizationId: string;
+    workosMembershipId?: string;
+    workosUpdatedAt?: number;
+    deleted?: boolean;
+  },
 ): Promise<void> {
   const user = await getUserByWorkosId(ctx, event.workosUserId);
   // Leaving the staff org revokes operator access the same way leaving a
@@ -459,9 +505,33 @@ export async function removeMembership(
   if (user === null || company === null) return;
 
   const membership = await getCompanyUser(ctx, user._id, company._id);
-  if (membership === null || !membership.isActive) return;
+  if (membership === null) return;
+  const deleted = event.deleted === true;
+  if (isStaleMembershipEvent(membership, event, deleted ? "delete" : "end")) return;
 
-  await ctx.db.patch("companyUsers", membership._id, { isActive: false });
+  // Records the event's membership id and version. The id is the latest applied
+  // event's, while the timestamp is the newest seen, so the two can come from
+  // different events. A deleted id is marked so a late upsert for it is
+  // rejected; a different, non-deleted id clears the mark.
+  const idChanged =
+    event.workosMembershipId !== undefined &&
+    event.workosMembershipId !== membership.workosMembershipId;
+  const updatedAt = Math.max(membership.workosUpdatedAt ?? 0, event.workosUpdatedAt ?? 0);
+  const version: Partial<
+    Pick<Doc<"companyUsers">, "workosMembershipId" | "workosUpdatedAt" | "workosMembershipDeleted">
+  > = {};
+  if (event.workosMembershipId !== undefined) version.workosMembershipId = event.workosMembershipId;
+  if (updatedAt > 0) version.workosUpdatedAt = updatedAt;
+  if (deleted) version.workosMembershipDeleted = true;
+  else if (idChanged) version.workosMembershipDeleted = undefined;
+
+  if (!membership.isActive) {
+    // Already ended as inactive; only the version and deleted mark can be new.
+    await ctx.db.patch("companyUsers", membership._id, version);
+    return;
+  }
+
+  await ctx.db.patch("companyUsers", membership._id, { isActive: false, ...version });
   if (user.isActive) {
     await ctx.db.patch("users", user._id, {
       isActive: false,

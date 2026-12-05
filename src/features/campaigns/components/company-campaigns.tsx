@@ -5,6 +5,7 @@ import type { Doc } from "@convex/_generated/dataModel";
 import { RiAddLine, RiLayoutGridLine, RiListUnordered } from "@remixicon/react";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { Spinner } from "@/components/spinner";
@@ -31,6 +32,7 @@ import {
 import { useCampaignMetrics } from "../hooks/use-campaign-metrics";
 import { mockAnalytics } from "../lib/mock-analytics";
 import { CampaignCard } from "./campaign-card";
+import { CreateCampaignModal } from "./create-campaign-modal";
 
 const PAGE_SIZE = 12;
 const number = new Intl.NumberFormat("en-US");
@@ -80,13 +82,14 @@ export function CompanyCampaigns() {
   );
   const counts = useQuery(api.campaigns.counts, {});
   const isAdmin = me?.synced === true && me.role === "company" && me.companyRole === "admin";
+  const [creating, setCreating] = useState(useSearchParams().get("create") === "campaign");
 
   return (
     <div className="flex w-full flex-col gap-8 px-4 py-12 sm:px-10 lg:px-16 lg:py-16">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-heading-lg font-medium text-gray-950">Campaigns</h1>
         {isAdmin && (
-          <Button render={<Link href="/campaigns/new" />} nativeButton={false}>
+          <Button onClick={() => setCreating(true)}>
             <RiAddLine aria-hidden />
             Create campaign
           </Button>
@@ -165,6 +168,7 @@ export function CompanyCampaigns() {
           )}
         </TabsContent>
       </Tabs>
+      {isAdmin && <CreateCampaignModal open={creating} onOpenChange={setCreating} />}
     </div>
   );
 }

@@ -91,20 +91,20 @@ describe("parseOpportunityForm", () => {
 });
 
 describe("validateOpportunityStep", () => {
-  it("names the details that are missing", () => {
-    const errors = validateOpportunityStep(EMPTY_OPPORTUNITY_FORM, "details", { now });
-    expect(Object.keys(errors).sort()).toEqual(["deadlineDate", "description", "title"]);
+  it("names the basics that are missing", () => {
+    const errors = validateOpportunityStep(EMPTY_OPPORTUNITY_FORM, "basics", { now });
+    expect(Object.keys(errors).sort()).toEqual(["contentRequirements", "description", "title"]);
   });
 
   it("rejects a deadline that has passed", () => {
-    const errors = validateOpportunityStep({ ...filled, deadlineDate: "2026-11-13" }, "details", {
+    const errors = validateOpportunityStep({ ...filled, deadlineDate: "2026-11-13" }, "application", {
       now,
     });
     expect(errors.deadlineDate).toBeDefined();
   });
 
   it("rejects a deadline after the campaign ends", () => {
-    const errors = validateOpportunityStep(filled, "details", {
+    const errors = validateOpportunityStep(filled, "application", {
       now,
       campaignEndsAt: new Date(2026, 10, 30).getTime(),
     });
@@ -114,7 +114,7 @@ describe("validateOpportunityStep", () => {
   it("requires a deliverable with a title and description", () => {
     const errors = validateOpportunityStep(
       { ...filled, deliverables: [{ title: "", description: "", criteria: "" }] },
-      "requirements",
+      "assignments",
       { now },
     );
     expect(errors["deliverables.0.title"]).toBeDefined();
@@ -124,7 +124,7 @@ describe("validateOpportunityStep", () => {
   it("rejects pay that isn't dollars and cents", () => {
     const errors = validateOpportunityStep(
       { ...filled, fixedFee: "abc", cpmRate: "1.234" },
-      "compensation",
+      "payment",
       { now },
     );
     expect(Object.keys(errors).sort()).toEqual(["cpmRate", "fixedFee"]);
@@ -133,15 +133,17 @@ describe("validateOpportunityStep", () => {
   it("rejects a product link that isn't a web address", () => {
     const errors = validateOpportunityStep(
       { ...filled, productAccessLink: "not a link" },
-      "requirements",
+      "application",
       { now },
     );
     expect(errors.productAccessLink).toBeDefined();
   });
 
   it("asks for criteria on every deliverable before AI review is on", () => {
-    const errors = validateOpportunityStep({ ...filled, usesAiReview: true }, "policy", { now });
-    expect(errors.usesAiReview).toBeDefined();
+    const errors = validateOpportunityStep({ ...filled, usesAiReview: true }, "assignments", {
+      now,
+    });
+    expect(errors["deliverables.0.criteria"]).toBeDefined();
   });
 });
 

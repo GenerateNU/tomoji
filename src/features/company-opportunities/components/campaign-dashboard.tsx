@@ -89,8 +89,7 @@ function Dashboard({ campaignId }: { campaignId: Id<"campaigns"> }) {
       <CampaignNav title={campaign?.title} />
       <CampaignOpportunities
         campaignId={campaignId}
-        // Opportunities can only be added while the campaign takes them.
-        canCreate={campaign !== undefined && campaign.status !== "closed"}
+        campaign={campaign}
       />
     </div>
   );

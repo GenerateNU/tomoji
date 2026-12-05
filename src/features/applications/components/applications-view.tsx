@@ -10,7 +10,7 @@ import { CreatorApplications } from "./creator-applications";
  * Picks the applications view for the signed-in user's role. A creator sees
  * the applications they sent; a company sees the ones it received.
  */
-export function ApplicationsView() {
+export function ApplicationsView({ linkedApplicationId }: { linkedApplicationId?: string }) {
   const me = useMe();
   const isCompany = me?.synced === true && me.role === "company";
 
@@ -36,7 +36,7 @@ export function ApplicationsView() {
       loading="Loading applications…"
       wrongRole="This page lists a creator's own applications."
     >
-      <CreatorApplications />
+      <CreatorApplications linkedApplicationId={linkedApplicationId} />
     </RequireAccount>
   );
 }

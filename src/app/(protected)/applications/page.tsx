@@ -3,10 +3,18 @@ import { ApplicationsView } from "@/features/applications/components/application
 
 export const metadata: Metadata = { title: "Applications · Tomoji" };
 
-export default function ApplicationsPage() {
+/** `?application=<id>` opens that offer on its tab, e.g. from a notification. */
+export default async function ApplicationsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ application?: string | string[] }>;
+}) {
+  const { application } = await searchParams;
   return (
     <div className="w-full px-4 py-6 sm:px-8 lg:px-16 lg:pt-16 lg:pb-12">
-      <ApplicationsView />
+      <ApplicationsView
+        linkedApplicationId={typeof application === "string" ? application : undefined}
+      />
     </div>
   );
 }

@@ -16,6 +16,30 @@ const eslintConfig = defineConfig([
     "convex/_generated/**",
   ]),
   {
+    files: ["src/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "convex/react",
+              importNames: ["useQuery", "usePaginatedQuery", "useQueries", "usePreloadedQuery"],
+              message:
+                "Use convex-helpers/react/cache/hooks so data survives navigation (docs/FRONTEND.md).",
+            },
+            {
+              name: "convex-helpers/react",
+              importNames: ["usePaginatedQuery"],
+              message:
+                "Use the cache usePaginatedQuery from convex-helpers/react/cache/hooks with customPagination: true.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     rules: {
       // A leading underscore is how this codebase says a binding is deliberately
       // unused, which `const { omitted: _omitted, ...rest }` needs to drop a key.

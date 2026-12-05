@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { notFound } from "next/navigation";
-import { usePaginatedQuery } from "convex/react";
+import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
 import { api } from "@convex/_generated/api";
 import { Button } from "@/components/ui/button";
 import { memberName } from "@/features/team/lib/member-name";

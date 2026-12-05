@@ -2,7 +2,7 @@
 
 import { api } from "@convex/_generated/api";
 import { FOLLOWER_RANGES } from "@convex/models/followerRanges";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { formatDeadline, formatMoney, formatPay } from "../lib/format";

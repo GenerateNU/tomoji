@@ -1,7 +1,8 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { useConvexAuth, useQuery } from "convex/react";
+import { useConvexAuth } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { FunctionReturnType } from "convex/server";
 
 export type Me = FunctionReturnType<typeof api.users.me>;
@@ -14,8 +15,9 @@ export type Me = FunctionReturnType<typeof api.users.me>;
  * Skipping the query leaves its result `undefined` forever for a signed-out
  * visitor, which reads as "still loading" unless the caller knows to check
  * authentication separately. Returning `null` makes that case impossible to
- * miss. Convex shares one subscription per query and arguments, so calling
- * this from several components costs nothing extra.
+ * miss. It reads through the query cache, so calling it from several
+ * components costs nothing extra, and a page navigated to after the first load
+ * has the account at once instead of waiting on it again.
  */
 export function useMe(): Me | null | undefined {
   const { isAuthenticated, isLoading } = useConvexAuth();

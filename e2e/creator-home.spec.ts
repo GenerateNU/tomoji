@@ -130,9 +130,12 @@ test("the opportunity row scrolls with its arrows", async ({ page }) => {
   );
 });
 
-test("an empty feed explains there is nothing open yet", async ({ page }) => {
+// The row hides opportunities the creator applied to or claimed, so an empty
+// row can mean they've acted on everything, not that nothing is open.
+test("an empty feed says the creator is all caught up", async ({ page }) => {
   await openHome(page, "?feed=empty");
-  await expect(page.getByText("There are no open opportunities right now.")).toBeVisible();
+  await expect(page.getByText("You're all caught up.")).toBeVisible();
+  await expect(page.getByText("There are no open opportunities right now.")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Next opportunities" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Browse new opportunities" })).toBeVisible();
 });
@@ -199,7 +202,7 @@ test("a short first page loads more instead of claiming nothing is open", async 
   await openHome(page, "?feed=sparse");
   const row = page.getByRole("list", { name: "Recommended opportunities", exact: true });
   await expect(row.getByRole("listitem")).toHaveCount(4);
-  await expect(page.getByText("There are no open opportunities right now.")).toHaveCount(0);
+  await expect(page.getByText("You're all caught up.")).toHaveCount(0);
   expect(
     await page.evaluate(() =>
       window.shellFixture.calls.some((call) => call.name === "opportunities:discover.loadMore"),

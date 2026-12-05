@@ -114,7 +114,7 @@ export function RecommendedOpportunities() {
           ))}
         </div>
       ) : opportunities.length === 0 ? (
-        <NoOpportunities />
+        <NoOpportunities caughtUp />
       ) : (
         <ul
           ref={row}

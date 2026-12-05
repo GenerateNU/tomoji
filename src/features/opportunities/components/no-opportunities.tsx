@@ -8,10 +8,16 @@ import { Button } from "@/components/ui/button";
  */
 export function NoOpportunities({
   starredOnly = false,
+  caughtUp = false,
   filtered = false,
   onClear,
 }: {
   starredOnly?: boolean;
+  /**
+   * For a list that hides opportunities the creator applied to or claimed, where
+   * empty can mean they've acted on everything rather than that nothing is open.
+   */
+  caughtUp?: boolean;
   filtered?: boolean;
   /** Shown as "Clear search and filters" when `filtered`. */
   onClear?: () => void;
@@ -36,7 +42,9 @@ export function NoOpportunities({
     <EmptyState>
       {starredOnly
         ? "You haven't starred any open opportunities yet. Tap the star on one to save it here."
-        : "There are no open opportunities right now. Check back soon."}
+        : caughtUp
+          ? "You're all caught up. New opportunities will show up here."
+          : "There are no open opportunities right now. Check back soon."}
     </EmptyState>
   );
 }

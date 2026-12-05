@@ -22,16 +22,10 @@ import { ApplicationsEmptyState } from "@/features/applications/components/appli
 import { RequireAccount } from "@/features/users/components/require-account";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
+import { queues, type Queue } from "../lib/assignment-queues";
 import { AssignmentCompany } from "./assignment-company";
 
 const PAGE_SIZE = 12;
-const queues = [
-  { value: "notStarted", label: "Not started" },
-  { value: "review", label: "In review" },
-  { value: "changesNeeded", label: "Changes needed" },
-  { value: "approved", label: "Approved" },
-] as const;
-type Queue = (typeof queues)[number]["value"];
 
 /** Resolves the selected tab from the workspace URL. */
 export function assignmentQueue(status?: string): Queue {

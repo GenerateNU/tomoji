@@ -116,8 +116,12 @@ instead of starting over.
 Sending and revoking invitations only call WorkOS. The `invites` rows are created and
 cleared by the `invitation.*` webhook handlers in `convex/auth.ts`, so the table reflects
 what WorkOS actually did rather than what we asked it to do. Revoking leaves the row alone
-and waits for `invitation.revoked`. The one exception is `invites.resendMine`, which
-writes the new expiry WorkOS returns (see below).
+and waits for `invitation.revoked`. The exceptions write through: `invites.resendMine`
+stores the new expiry WorkOS returns, or replaces an expired invite with a fresh one (see
+below), and a revoke WorkOS refuses because the invite is no longer pending (expired,
+accepted, already revoked), or answers with a 404, closes the row directly, since no
+webhook will come. Expired invites never fire one. A refused revoke of a still-pending
+invite is an `upstream_failure`.
 
 `WORKOS_OPERATOR_ORG_ID` is a deployment setting, not a hardcoded id, because staging
 and production are separate WorkOS environments with different organizations. When it
@@ -129,19 +133,23 @@ invite quietly creates an ordinary company instead.
 Company admins manage their own team through actions that change WorkOS first and then
 write what WorkOS returned.
 
-| Route                                         | Caller        | Does                                                                        |
-| --------------------------------------------- | ------------- | --------------------------------------------------------------------------- |
-| `users.updateMe({ name })`                    | any signed in | Renames the caller. First word is the first name, the rest the last name.   |
-| `users.removeMe()`                            | company user  | Deletes the caller's WorkOS user, then deactivates the account (`deleted`). |
-| `companyUsers.update({ membershipId, role })` | company admin | Changes a teammate's role. The same role is a no-op with no WorkOS call.    |
-| `companyUsers.remove({ membershipId })`       | company admin | Ends a teammate's WorkOS membership and deactivates their account.          |
-| `invites.resendMine({ inviteId })`            | company admin | Re-sends a pending invite and stores the new expiry.                        |
-| `invites.inviteTeammates({ emails, role })`   | company admin | Invites up to 20 addresses; returns one result per address, in input order. |
+| Route                                         | Caller        | Does                                                                         |
+| --------------------------------------------- | ------------- | ---------------------------------------------------------------------------- |
+| `users.updateMe({ name })`                    | any signed in | Renames the caller. First word is the first name, the rest the last name.    |
+| `users.removeMe()`                            | company user  | Deletes the caller's WorkOS user, then deactivates the account (`deleted`).  |
+| `companyUsers.update({ membershipId, role })` | company admin | Changes a teammate's role. The same role is a no-op with no WorkOS call.     |
+| `companyUsers.remove({ membershipId })`       | company admin | Ends a teammate's WorkOS membership and deactivates their account.           |
+| `invites.resendMine({ inviteId })`            | company admin | Re-sends an invite; an expired one is replaced. Returns `resent`/`reissued`. |
+| `invites.inviteTeammates({ emails, role })`   | company admin | Invites up to 20 addresses; returns one result per address, in input order.  |
 
 **Write-through.** After WorkOS succeeds, the action applies WorkOS's _response_ with the
 same model function the webhook uses (`upsertUser`, `syncMembership`, `removeMembership`,
 `refreshInvite`, `deactivateUser`), so the UI updates without waiting for the webhook. Invite
-_sending_ stays webhook-only.
+_sending_ stays webhook-only, except that `resendMine` reissues an expired invite (same email,
+organization, and role; WorkOS cannot resend it) and swaps the row with `replaceInvite`
+without waiting for `invitation.created`, which then finds the id already recorded. The
+one-email-one-account check from `inviteTeammate` applies to a reissue, and it returns
+`"resent"` or `"reissued"`.
 
 **Membership ordering.** Each `companyUsers` row records the WorkOS membership it mirrors:
 `workosMembershipId`, `workosUpdatedAt` (WorkOS's `updatedAt`, in ms), and
@@ -338,9 +346,11 @@ A deliverable is one piece of content an opportunity asks every assigned creator
 to make (title and description). They are rows in `deliverables`, listed in the
 order they were added, at most 20 per opportunity.
 
-- An opportunity can't be open without one: `opportunities.create` with
-  `status: "open"` needs inline `deliverables`, `publish` refuses a draft with none,
-  and `deliverables.remove` keeps the last one of a published opportunity.
+- An opportunity can go live with none; the company adds them afterward with
+  `deliverables.create`. Until then its assignments have nothing to submit (queue
+  `notStarted`, `next: null`).
+- A deliverable's description is its guidelines: AI review snapshots it as the
+  attempt's `contentRequirements`, falling back to the opportunity's when blank.
 - Once the opportunity has an assignment, in any status, its deliverables can't be
   edited or removed, so the work a creator agreed to never changes under them and
   their drafts keep pointing at real rows. New deliverables can still be added.

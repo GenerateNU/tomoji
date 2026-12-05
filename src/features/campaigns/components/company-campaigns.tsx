@@ -1,6 +1,7 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
+import type { Doc } from "@convex/_generated/dataModel";
 import { RiAddLine, RiLayoutGridLine, RiListUnordered } from "@remixicon/react";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import Link from "next/link";
@@ -21,18 +22,49 @@ import {
 } from "@/components/ui/table";
 import { useMe } from "@/features/users/hooks/use-me";
 import { formatMoney } from "@/lib/money";
-import { focusRing } from "@/lib/styles";
-import { cn } from "@/lib/utils";
 import {
   CAMPAIGN_TABS,
   campaignCountLabel,
   campaignTiming,
   type CampaignTab,
 } from "../lib/campaign-status";
+import { useCampaignMetrics } from "../hooks/use-campaign-metrics";
+import { mockAnalytics } from "../lib/mock-analytics";
 import { CampaignCard } from "./campaign-card";
 
 const PAGE_SIZE = 12;
-const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
+const number = new Intl.NumberFormat("en-US");
+const CELL = "py-4 text-body";
+const NUMBER_CELL = `${CELL} text-right`;
+const HEAD = "text-body font-normal";
+
+function CampaignRow({ campaign, now }: { campaign: Doc<"campaigns">; now: number }) {
+  const isDraft = campaign.status === "draft";
+  const metrics = useCampaignMetrics(campaign._id, isDraft);
+  // NOT HOOKED UP YET: creators and posts are mock numbers.
+  const { creators, posts } = isDraft ? { creators: 0, posts: 0 } : mockAnalytics(campaign._id);
+  return (
+    <TableRow className="relative cursor-pointer hover:bg-gray-50">
+      <TableCell
+        className={CELL}
+        secondary={<span className="text-body-sm">{campaignTiming(campaign, now)}</span>}
+        avatar={null}
+      >
+        <Link
+          href={`/campaigns/${campaign._id}`}
+          // Stretched over the row so the whole row is clickable.
+          className="outline-none after:absolute after:inset-0 after:rounded-sm focus-visible:after:ring-2 focus-visible:after:ring-blue-primary/40 focus-visible:after:ring-inset"
+        >
+          {campaign.title}
+        </Link>
+      </TableCell>
+      <TableCell className={NUMBER_CELL}>{formatMoney(metrics?.spendCents ?? 0)}</TableCell>
+      <TableCell className={NUMBER_CELL}>{number.format(metrics?.views ?? 0)}</TableCell>
+      <TableCell className={NUMBER_CELL}>{creators}</TableCell>
+      <TableCell className={NUMBER_CELL}>{posts}</TableCell>
+    </TableRow>
+  );
+}
 
 /** The company's campaigns by status, as cards or a table. `RequireAccount` has proven the role. */
 export function CompanyCampaigns() {
@@ -87,7 +119,7 @@ export function CompanyCampaigns() {
             <div
               aria-busy="true"
               aria-label="Loading campaigns"
-              className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3"
+              className="grid gap-4 md:grid-cols-2 lg:grid-cols-3"
             >
               {[0, 1, 2].map((key) => (
                 <Skeleton key={key} className="h-60 rounded-lg" />
@@ -96,32 +128,23 @@ export function CompanyCampaigns() {
           ) : results.length === 0 ? (
             <EmptyState className="py-24">No campaigns to show</EmptyState>
           ) : view === "grid" ? (
-            <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {results.map((campaign) => (
                 <CampaignCard key={campaign._id} campaign={campaign} now={now} />
               ))}
             </div>
           ) : (
-            <Table className="min-w-[640px]">
+            <Table bare className="min-w-[640px]">
               <TableHeader>
-                <TableHead className="w-[40%]">Campaign</TableHead>
-                <TableHead className="w-40">Starts</TableHead>
-                <TableHead className="w-32">Budget</TableHead>
+                <TableHead className={`w-[40%] ${HEAD}`}>Name</TableHead>
+                <TableHead className={`${HEAD} text-right`}>Spend</TableHead>
+                <TableHead className={`${HEAD} text-right`}>Views</TableHead>
+                <TableHead className={`${HEAD} text-right`}>Creators</TableHead>
+                <TableHead className={`${HEAD} text-right`}>Posts</TableHead>
               </TableHeader>
               <TableBody>
                 {results.map((campaign) => (
-                  <TableRow key={campaign._id}>
-                    <TableCell secondary={campaignTiming(campaign, now)} avatar={null}>
-                      <Link
-                        href={`/campaigns/${campaign._id}`}
-                        className={cn("rounded-xs hover:underline", focusRing)}
-                      >
-                        {campaign.title}
-                      </Link>
-                    </TableCell>
-                    <TableCell>{date.format(campaign.startsAt)}</TableCell>
-                    <TableCell>{formatMoney(campaign.budgetCents)}</TableCell>
-                  </TableRow>
+                  <CampaignRow key={campaign._id} campaign={campaign} now={now} />
                 ))}
               </TableBody>
             </Table>

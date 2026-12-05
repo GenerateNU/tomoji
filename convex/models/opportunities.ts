@@ -15,7 +15,6 @@ import { requireNonBlank, isHalfHourTimestamp } from "../lib/validation";
 import { requireMembership } from "./companyUsers";
 import {
   deliverableCreate,
-  hasDeliverables,
   requireAiReviewCriteria,
   insertDeliverables,
   listOpportunityDeliverables,
@@ -43,7 +42,7 @@ export const opportunityCreate = schema
   .omit("_id", "_creationTime", "companyId", "createdBy", "numFilledSlots", "status")
   .extend({
     status: v.union(v.literal("draft"), v.literal("open")),
-    // Required to create it open; a draft can get them later through `deliverables.create`.
+    // Optional even when open; more can be added later through `deliverables.create`.
     deliverables: v.optional(v.array(deliverableCreate)),
     // Selections are association rows, not columns, so they are inputs of their own.
     niches: v.optional(v.array(v.string())),
@@ -416,9 +415,6 @@ export async function publishOpportunity(
   }
   if (campaign.status !== "open") {
     throw apiError("invalid_state", { reason: "campaign_not_open" });
-  }
-  if (!(await hasDeliverables(ctx, opportunityId))) {
-    throw apiError("invalid_state", { reason: "deliverables_required" });
   }
   // Validate the target state so a deadline allowed on a draft must still be future at publication.
   const normalized = validateOpportunityFields({
@@ -977,9 +973,6 @@ export async function createOpportunity(
   const { title, description } = validateOpportunityFields(fields);
   const { deliverables = [], ...brief } = fields;
   requireAiReviewCriteria(fields.usesAiReviewDefault, deliverables);
-  if (fields.status === "open" && deliverables.length === 0) {
-    throw apiError("invalid_state", { reason: "deliverables_required" });
-  }
   if (campaign.endsAt !== undefined && fields.deadline > campaign.endsAt) {
     throw apiError("invalid_state", { reason: "deadline_after_campaign_end" });
   }

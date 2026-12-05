@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { errorMessage, errorReason } from "@/lib/errors";
 import { formatMoney } from "@/lib/money";
+import { onMoneyInput } from "@/lib/money-input";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { labelOf, useCatalogOptions, type CatalogOptions } from "../hooks/use-catalog-options";
@@ -249,7 +250,7 @@ function PaymentStep({ values, errors, onChange }: FieldsProps) {
       leading={dollar}
       trailing={usd}
       value={values[name]}
-      onChange={(event) => onChange({ [name]: event.target.value })}
+      onChange={(event) => onMoneyInput(event, (value) => onChange({ [name]: value }))}
       error={errors[name]}
       helper={helper}
     />

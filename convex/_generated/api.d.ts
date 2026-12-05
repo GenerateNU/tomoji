@@ -47,6 +47,7 @@ import type * as lib_earningsCalculator from "../lib/earningsCalculator.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_functions from "../lib/functions.js";
 import type * as lib_identity from "../lib/identity.js";
+import type * as lib_links from "../lib/links.js";
 import type * as lib_mediaUploadPolicy from "../lib/mediaUploadPolicy.js";
 import type * as lib_metricCollection from "../lib/metricCollection.js";
 import type * as lib_pagination from "../lib/pagination.js";
@@ -190,6 +191,7 @@ declare const fullApi: ApiFromModules<{
   "lib/errors": typeof lib_errors;
   "lib/functions": typeof lib_functions;
   "lib/identity": typeof lib_identity;
+  "lib/links": typeof lib_links;
   "lib/mediaUploadPolicy": typeof lib_mediaUploadPolicy;
   "lib/metricCollection": typeof lib_metricCollection;
   "lib/pagination": typeof lib_pagination;

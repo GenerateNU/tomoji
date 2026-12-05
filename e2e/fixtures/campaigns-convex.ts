@@ -5,7 +5,7 @@ import type { FunctionReturnType } from "convex/server";
 import type { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 
-export const campaigns: Doc<"campaigns">[] = ["draft", "open", "paused", "closed", "open"].map(
+export const campaigns: Doc<"campaigns">[] = ["draft", "open", "closed", "closed", "open"].map(
   (status, i) => ({
     _id: `campaign-${i}` as Id<"campaigns">,
     _creationTime: 1790000000000 - i,
@@ -73,11 +73,27 @@ export function useConvexAuth() {
   return { isAuthenticated: fixture.mode !== "auth", isLoading: fixture.mode === "auth" };
 }
 
+/** Tab counts from the fixture rows. */
+function counts(): FunctionReturnType<typeof api.campaigns.counts> {
+  const count = (status: Doc<"campaigns">["status"]) => ({
+    value: fixture.mode === "empty" ? 0 : campaigns.filter((item) => item.status === status).length,
+    capped: false,
+  });
+  return {
+    draft: count("draft"),
+    open: count("open"),
+    closed: count("closed"),
+  };
+}
+
 /** Uses the real public identity shape, including the unsynced window. */
 export function useQuery(
   reference: FunctionReference<"query">,
   args: unknown,
-): FunctionReturnType<typeof api.users.me> | typeof fixture.closeEligibility {
+):
+  | FunctionReturnType<typeof api.users.me>
+  | FunctionReturnType<typeof api.campaigns.counts>
+  | typeof fixture.closeEligibility {
   useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
@@ -89,6 +105,7 @@ export function useQuery(
   );
   if (args === "skip" || fixture.mode === "loading") return undefined;
   const name = getFunctionName(reference);
+  if (name === "campaigns:counts") return counts();
   if (name === "campaigns:closeEligibility") return fixture.closeEligibility;
   if (name !== "users:me") throw new Error("Unexpected query");
   if (fixture.mode === "unsynced") return { synced: false };
@@ -138,8 +155,8 @@ export function usePaginatedQuery(
   args: "skip" | { status?: string },
 ) {
   const key = JSON.stringify(args);
-  const [page, setPage] = useState({ key, limit: 1 });
-  if (page.key !== key) setPage({ key, limit: 1 });
+  const [page, setPage] = useState({ key, limit: 2 });
+  if (page.key !== key) setPage({ key, limit: 2 });
   const name = getFunctionName(reference);
   if (name !== "campaigns:list") throw new Error("Unexpected paginated query");
   if (args !== "skip" && !fixture.queries.some((query) => JSON.stringify(query.args) === key))
@@ -149,7 +166,7 @@ export function usePaginatedQuery(
     args === "skip" || fixture.mode === "empty"
       ? []
       : campaigns.filter((item) => !args.status || item.status === args.status);
-  const limit = page.key === key ? page.limit : 1;
+  const limit = page.key === key ? page.limit : 2;
   return {
     results: all.slice(0, limit),
     status: args === "skip" ? "LoadingFirstPage" : all.length > limit ? "CanLoadMore" : "Exhausted",

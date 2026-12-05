@@ -323,7 +323,8 @@ bunx convex run seedCampaignClosure:run '{"companyAdminEmail":"admin@example.com
 ```
 
 Sign in as that company admin, open `http://localhost:3000/campaigns`, and find
-**[Demo] 32-day closing rule** under **Live**. Choose its **⋯ → End Campaign** action.
+**[Demo] 32-day closing rule** under **Live**. Open that campaign, then choose
+**⋯ → End Campaign** beside its name in the campaign sidebar.
 The dialog shows the earliest closing date and disables **Yes** until 32 elapsed
 days after the demo post's first verification.
 

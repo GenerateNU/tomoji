@@ -6,12 +6,12 @@ import {
   RiCloseCircleLine,
   RiDeleteBinLine,
   RiMoreFill,
-  RiPauseCircleLine,
   RiPencilLine,
   RiPlayCircleLine,
 } from "@remixicon/react";
 import { useMutation, useQuery } from "convex/react";
 import { ConvexError } from "convex/values";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Modal } from "@/components/modal";
 import { Button } from "@/components/ui/button";
@@ -31,21 +31,10 @@ import {
 } from "../lib/campaign-form";
 import { CampaignFields } from "./campaign-fields";
 
-type Action = "edit" | "pause" | "resume" | "publish" | "end" | "cancel";
+type Action = "edit" | "publish" | "end" | "cancel";
 
 /** What each confirmation says and which backend change it makes. */
 const CONFIRMATIONS = {
-  pause: {
-    question: "pause",
-    detail:
-      "This will pause all of its open opportunities. Applications and assignments stay as they are.",
-    destructive: false,
-  },
-  resume: {
-    question: "resume",
-    detail: "Creators can see it again. Opportunities you paused one by one stay paused.",
-    destructive: false,
-  },
   publish: {
     question: "launch",
     detail: "Creators can see its open opportunities once it's live.",
@@ -252,7 +241,7 @@ function EditCampaignModal({
 }
 
 /**
- * The "…" menu on a campaign card: edit, and the status changes the campaign's
+ * The campaign's "…" menu: edit, and the status changes the campaign's
  * status allows. Each status change asks for confirmation first. Editing and
  * deleting a draft are admin-only, like their backend routes.
  */
@@ -263,10 +252,9 @@ export function CampaignActions({
   campaign: Doc<"campaigns">;
   isAdmin: boolean;
 }) {
-  const pause = useMutation(api.campaigns.pause);
-  const resume = useMutation(api.campaigns.resume);
   const publish = useMutation(api.campaigns.publish);
   const remove = useMutation(api.campaigns.remove);
+  const router = useRouter();
   const [action, setAction] = useState<Action | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -281,10 +269,13 @@ export function CampaignActions({
     setError(null);
     const campaignId = campaign._id;
     try {
-      if (action === "pause") await pause({ campaignId });
-      if (action === "resume") await resume({ campaignId });
       if (action === "publish") await publish({ campaignId });
-      if (action === "cancel") await remove({ campaignId });
+      if (action === "cancel") {
+        await remove({ campaignId });
+        // The campaign's page has nothing left to show.
+        router.push("/campaigns");
+        return;
+      }
       setAction(null);
     } catch (caught) {
       setError(
@@ -292,7 +283,7 @@ export function CampaignActions({
           invalid_state:
             action === "cancel"
               ? "Only drafts without opportunities can be deleted."
-              : "This campaign can't change right now. Check its dates and try again.",
+              : "This campaign can't change right now. Refresh and try again.",
         }),
       );
     } finally {
@@ -318,16 +309,6 @@ export function CampaignActions({
           {isAdmin && (
             <DropdownMenuItem icon={RiPencilLine} onClick={() => setAction("edit")}>
               Edit Campaign
-            </DropdownMenuItem>
-          )}
-          {campaign.status === "open" && (
-            <DropdownMenuItem icon={RiPauseCircleLine} onClick={() => setAction("pause")}>
-              Pause Campaign
-            </DropdownMenuItem>
-          )}
-          {campaign.status === "paused" && (
-            <DropdownMenuItem icon={RiPlayCircleLine} onClick={() => setAction("resume")}>
-              Resume Campaign
             </DropdownMenuItem>
           )}
           {campaign.status === "draft" && (

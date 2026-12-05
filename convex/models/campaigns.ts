@@ -1,5 +1,5 @@
 import type { PaginationOptions, PaginationResult, WithoutSystemFields } from "convex/server";
-import type { Infer } from "convex/values";
+import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { apiError } from "../lib/errors";
@@ -45,6 +45,88 @@ export async function listCampaigns(
           );
 
   return await campaigns.order("desc").paginate(options.paginationOpts);
+}
+
+/** Convex has no count API, so each status count stops here. */
+export const CAMPAIGN_COUNT_CAP = 100;
+
+const campaignCount = v.object({
+  value: v.number(),
+  capped: v.boolean(),
+});
+
+export const campaignCounts = v.object({
+  draft: campaignCount,
+  open: campaignCount,
+  closed: campaignCount,
+});
+
+/** A company's campaign count per status. */
+export async function countCampaigns(
+  ctx: QueryCtx,
+  companyId: Id<"companies">,
+): Promise<Infer<typeof campaignCounts>> {
+  const count = async (status: Doc<"campaigns">["status"]) => {
+    const rows = await ctx.db
+      .query("campaigns")
+      .withIndex("by_companyId_and_status", (q) =>
+        q.eq("companyId", companyId).eq("status", status),
+      )
+      .take(CAMPAIGN_COUNT_CAP + 1);
+    return {
+      value: Math.min(rows.length, CAMPAIGN_COUNT_CAP),
+      capped: rows.length > CAMPAIGN_COUNT_CAP,
+    };
+  };
+  const [draft, open, closed] = await Promise.all([count("draft"), count("open"), count("closed")]);
+  return { draft, open, closed };
+}
+
+const METRICS_POST_LIMIT = 500;
+const METRICS_PAYOUT_LIMIT = 1_000;
+
+export const campaignMetrics = v.object({
+  /** Latest X views across verified, active posts that have synced. */
+  views: v.number(),
+  /** Verified posts the daily X sync hasn't measured yet. */
+  postsWithoutMetrics: v.number(),
+  /** USD cents transferred to creators. */
+  spendCents: v.number(),
+  isPartial: v.boolean(),
+});
+
+/** A campaign's views from the X sync and spend from transferred payouts. */
+export async function getCampaignMetrics(
+  ctx: QueryCtx,
+  campaignId: Id<"campaigns">,
+  companyId: Id<"companies">,
+): Promise<Infer<typeof campaignMetrics>> {
+  await requireCampaign(ctx, campaignId, companyId);
+  const [posts, payouts] = await Promise.all([
+    ctx.db
+      .query("posts")
+      .withIndex("by_campaignId_and_isActive", (q) =>
+        q.eq("campaignId", campaignId).eq("isActive", true),
+      )
+      .take(METRICS_POST_LIMIT + 1),
+    ctx.db
+      .query("payouts")
+      .withIndex("by_campaignId_and_paymentStatus", (q) =>
+        q.eq("campaignId", campaignId).eq("paymentStatus", "transferred"),
+      )
+      .take(METRICS_PAYOUT_LIMIT + 1),
+  ]);
+  const verified = posts.slice(0, METRICS_POST_LIMIT).filter((post) => post.isVerified);
+  return {
+    views: verified.reduce((sum, post) => sum + (post.views ?? 0), 0),
+    postsWithoutMetrics: verified.filter((post) => post.views === undefined).length,
+    // Charging only accepts USD payouts.
+    spendCents: payouts
+      .slice(0, METRICS_PAYOUT_LIMIT)
+      .filter((payout) => payout.currency === "usd")
+      .reduce((sum, payout) => sum + payout.amount, 0),
+    isPartial: posts.length > METRICS_POST_LIMIT || payouts.length > METRICS_PAYOUT_LIMIT,
+  };
 }
 
 /** Updates an editable campaign's brief and budget, preserving child terms. */

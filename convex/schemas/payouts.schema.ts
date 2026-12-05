@@ -78,6 +78,8 @@ export const payoutsTable = defineTable({
     "approvalStatus",
     "reviewRequestedAt",
   ])
+  // Campaign spend totals read only transferred payouts.
+  .index("by_campaignId_and_paymentStatus", ["campaignId", "paymentStatus"])
   .index("by_reviewRequestedAt", ["reviewRequestedAt"])
   .index("by_approvalStatus_and_reviewRequestedAt", ["approvalStatus", "reviewRequestedAt"])
   .index("by_assignmentId_and_sourceKey", ["assignmentId", "sourceKey"])

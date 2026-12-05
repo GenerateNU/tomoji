@@ -22,6 +22,7 @@ const buttonVariants = cva(
         secondary: cn("bg-secondary text-secondary-foreground", overlayOnDark),
         "secondary-subtle": cn("bg-gray-50 text-foreground", overlayOnLight),
         "secondary-ghost": cn("text-foreground", ghostFade),
+        destructive: cn("bg-red-600 text-white", overlayOnDark),
         "destructive-subtle": cn("bg-red-100 text-red-700", overlayOnLight),
         "destructive-ghost": cn("text-red-700", ghostFade),
         link: "text-primary underline-offset-4 hover:underline",

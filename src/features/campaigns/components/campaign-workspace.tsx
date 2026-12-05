@@ -8,22 +8,18 @@ import {
   RiGroupLine,
   RiLineChartFill,
   RiLineChartLine,
-  RiMoreFill,
 } from "@remixicon/react";
 import { useQuery } from "convex/react";
 import Link from "next/link";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-} from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RequireAccount } from "@/features/users/components/require-account";
+import { useMe } from "@/features/users/hooks/use-me";
+import { CampaignActions } from "./campaign-actions";
+import { CampaignLiveModal } from "./campaign-live-modal";
 import { errorCode } from "@/lib/errors";
 import { iconProps, type IconComponent } from "@/lib/icons";
 import { focusRing } from "@/lib/styles";
@@ -53,14 +49,17 @@ const SECTIONS: Section[] = [
 ];
 
 function CampaignNav({
-  title,
+  campaign,
   campaignId,
   section,
 }: {
-  title: string | undefined;
+  campaign: Doc<"campaigns"> | undefined;
   campaignId: string;
   section: ActiveSection;
 }) {
+  const title = campaign?.title;
+  const me = useMe();
+  const isAdmin = me?.synced === true && me.role === "company" && me.companyRole === "admin";
   return (
     <nav
       aria-label="Campaign"
@@ -77,24 +76,7 @@ function CampaignNav({
             {title}
           </p>
         )}
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            aria-label={`Actions for ${title ?? "campaign"}`}
-            className={cn(
-              "-my-2 flex size-8 shrink-0 items-center justify-center rounded-sm text-gray-500 hover:bg-gray-50 hover:text-gray-950",
-              focusRing,
-            )}
-          >
-            <RiMoreFill {...iconProps} />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem disabled>Edit campaign details</DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem disabled variant="destructive">
-              End campaign
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {campaign !== undefined && <CampaignActions campaign={campaign} isAdmin={isAdmin} />}
       </div>
       <ul className="flex gap-1 overflow-x-auto max-md:-mx-4 max-md:px-4 max-md:pb-2 md:flex-col">
         {SECTIONS.map(({ label, icon, activeIcon, path }) => {
@@ -146,6 +128,12 @@ type WorkspaceProps = {
 };
 
 function WorkspaceContent({ campaignId, section, children }: WorkspaceProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [intro, setIntro] = useState(
+    section === "opportunities" && searchParams.get("created") === "1",
+  );
   const campaign = useQuery(api.campaigns.get, {
     campaignId: campaignId as Id<"campaigns">,
   });
@@ -155,7 +143,16 @@ function WorkspaceContent({ campaignId, section, children }: WorkspaceProps) {
       data-campaign-section={section}
       className="flex w-full min-w-0 flex-col md:min-h-svh md:flex-row"
     >
-      <CampaignNav title={campaign?.title} campaignId={campaignId} section={section} />
+      <CampaignLiveModal
+        title={campaign?.title}
+        createHref={`/campaigns/${campaignId}/opportunities/new`}
+        open={intro}
+        onOpenChange={(open) => {
+          setIntro(open);
+          if (!open) router.replace(pathname);
+        }}
+      />
+      <CampaignNav campaign={campaign} campaignId={campaignId} section={section} />
       <div className="relative flex min-w-0 flex-1 flex-col bg-gray-0 md:shadow-page">
         {campaign === undefined ? (
           <div

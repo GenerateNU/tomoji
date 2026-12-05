@@ -137,7 +137,21 @@ export async function listInvitesByKind(
     .paginate(paginationOpts);
 }
 
-/** The WorkOS invitation id to revoke, once the caller is allowed to revoke it. */
+/**
+ * Closes an invitation WorkOS no longer holds and records its replacement in
+ * one transaction. A later `invitation.created` for the new id is a no-op.
+ */
+export async function replaceInvite(
+  ctx: MutationCtx,
+  oldWorkosId: string,
+  event: InviteEvent,
+  isOperatorOrg: boolean,
+): Promise<void> {
+  await closeInvite(ctx, oldWorkosId);
+  await recordInvite(ctx, event, isOperatorOrg);
+}
+
+/** The invite row, once the caller is allowed to revoke or resend it. */
 export async function requireRevocableInvite(
   ctx: QueryCtx,
   inviteId: Id<"invites">,

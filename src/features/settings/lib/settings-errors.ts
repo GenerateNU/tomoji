@@ -13,6 +13,9 @@ const REASONS: Record<string, string> = {
   cannot_change_own_role: "You can't change your own role.",
   cannot_remove_self: "You can't remove yourself. Delete your account instead.",
   invite_not_resendable: "This invitation can no longer be resent. Revoke it and invite again.",
+  already_registered: "That email already has an account, so it can't be invited.",
+  already_in_company: "That person is already on the team.",
+  invite_already_pending: "A newer invitation is already pending for this email.",
   too_many_invites: "Invite up to 20 people at a time.",
   no_invites: "Enter at least one email address.",
 };

@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/features/company-opportunities/components/confirm-dialog";
 import { memberName } from "@/features/team/lib/member-name";
 import type { Me } from "@/features/users/hooks/use-me";
+import { useNow } from "@/hooks/use-now";
 import { settingsError, revokeError } from "../lib/settings-errors";
 import { ChangeRoleDialog } from "./change-role-dialog";
 import { InvitationsSentDialog } from "./invitations-sent-dialog";
@@ -42,6 +43,7 @@ export function TeamPanel({
   companyName: string;
 }) {
   const isAdmin = me.companyRole === "admin";
+  const now = useNow();
   const members = usePaginatedQuery(api.companyUsers.list, {}, { initialNumItems: PAGE_SIZE });
   const invites = usePaginatedQuery(api.invites.listMine, isAdmin ? {} : "skip", {
     initialNumItems: PAGE_SIZE,
@@ -96,7 +98,7 @@ export function TeamPanel({
     return [
       {
         id: "resend",
-        label: "Resend invitation",
+        label: row.invite.expiresAt < now ? "Send new invitation" : "Resend invitation",
         icon: RiMailSendLine,
         onSelect: () => void resendInvite(row.invite),
       },
@@ -115,8 +117,12 @@ export function TeamPanel({
     setResending(invite._id);
     setError(null);
     try {
-      await resend({ inviteId: invite._id });
-      toast.success(`Invitation resent to ${invite.email}.`);
+      const outcome = await resend({ inviteId: invite._id });
+      toast.success(
+        outcome === "reissued"
+          ? `New invitation sent to ${invite.email}.`
+          : `Invitation resent to ${invite.email}.`,
+      );
     } catch (failure) {
       setError(settingsError(failure, "We couldn't resend that invitation. Try again."));
     } finally {

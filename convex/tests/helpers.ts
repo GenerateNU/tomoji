@@ -779,7 +779,7 @@ export async function seedPost(t: TestConvex, assignmentId: Id<"assignments">) {
   });
 }
 
-/** Inserts a payout with a post, copying historical ownership from its assignment. */
+/** Inserts a payout with a post, copying historical ownership from its assignment. Inserts an active post unless `postId` is given. */
 export async function seedPayout(
   t: TestConvex,
   assignmentId: Id<"assignments">,

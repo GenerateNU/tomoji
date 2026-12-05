@@ -1,19 +1,23 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
+import type { Id } from "@convex/_generated/dataModel";
 import { useQuery } from "convex/react";
 import { useState } from "react";
+import { toast } from "sonner";
 import { Banner } from "@/components/banner";
 import { AnimatedNumber } from "@/components/animated-number";
 import { StatTile } from "@/components/stat-tile";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { DisputeDetailModal } from "@/features/disputes/components/dispute-detail-modal";
 import { usePaymentCard } from "../hooks/use-payment-card";
 import { formatAmounts, formatCurrency, type CompanyPayout } from "../lib/payout-format";
 import { PaymentCardBanner } from "./payment-card-banner";
 import { PaymentReceiptModal } from "./payment-receipt-modal";
 import { HeldPayouts, isHeld, PayoutsTable, usePayoutRows, type PayoutTab } from "./payouts-table";
+import { OpenDisputeDialog } from "./open-dispute-dialog";
 import { ReleasePaymentModal } from "./release-payment-modal";
 import { WeeklyEarningsModal } from "./weekly-earnings-modal";
 import { DelayedLoading } from "./delayed-loading";
@@ -34,6 +38,8 @@ export function CompanyPayouts({ isAdmin }: { isAdmin: boolean }) {
   const [reviewing, setReviewing] = useState<CompanyPayout | null>(null);
   const [receipt, setReceipt] = useState<CompanyPayout | null>(null);
   const [releasing, setReleasing] = useState<CompanyPayout[] | null>(null);
+  const [disputing, setDisputing] = useState<CompanyPayout | null>(null);
+  const [viewingDispute, setViewingDispute] = useState<Id<"disputes"> | null>(null);
 
   const canPay = payment.status === "ready";
   const payable = pending.results.filter((payout) => payout.review.canApprove);
@@ -122,6 +128,7 @@ export function CompanyPayouts({ isAdmin }: { isAdmin: boolean }) {
             canPay={canPay}
             onOpen={setReviewing}
             onPay={(payout) => setReleasing([payout])}
+            onDispute={setDisputing}
           />
         </TabsContent>
         <TabsContent value="held">
@@ -130,6 +137,7 @@ export function CompanyPayouts({ isAdmin }: { isAdmin: boolean }) {
             approved={approved}
             onReview={setReviewing}
             onReceipt={setReceipt}
+            onViewDispute={setViewingDispute}
           />
         </TabsContent>
         <TabsContent value="approved">
@@ -138,6 +146,28 @@ export function CompanyPayouts({ isAdmin }: { isAdmin: boolean }) {
       </Tabs>
 
       <WeeklyEarningsModal payout={reviewing} onClose={() => setReviewing(null)} />
+      <OpenDisputeDialog
+        payout={disputing}
+        onCancel={() => setDisputing(null)}
+        onOpened={({ disputeId, creatorName }) => {
+          // The disputed earnings are held now; show them there.
+          setDisputing(null);
+          setTab("held");
+          // As on the Disputes page: confirm, with a way to open it.
+          toast.success(
+            <>
+              Dispute for <span className="font-medium">{creatorName}</span> was successfully
+              submitted
+            </>,
+            { action: { label: "View", onClick: () => setViewingDispute(disputeId) } },
+          );
+        }}
+      />
+      <DisputeDetailModal
+        disputeId={viewingDispute}
+        viewer="company"
+        onClose={() => setViewingDispute(null)}
+      />
       <PaymentReceiptModal payout={receipt} isAdmin={isAdmin} onClose={() => setReceipt(null)} />
       <ReleasePaymentModal
         open={releasing !== null}

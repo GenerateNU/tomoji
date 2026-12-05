@@ -11,6 +11,8 @@ type Payout = FunctionReturnType<typeof api.payouts.listForCompany>["page"][numb
 // payout whose charge was declined).
 const scenario = new URLSearchParams(location.search).get("scenario") ?? "ready";
 const DAY = 86_400_000;
+const TINY_PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const NOW = Date.parse("2026-11-02T15:00:00Z");
 
 const creators: Record<string, { firstName: string; lastName: string }> = {
@@ -129,7 +131,7 @@ export const fixture = {
   calls: [] as { name: string; args: Record<string, unknown> }[],
   /** The reason the next mutation rejects with, to exercise error copy. */
   failWith: null as string | null,
-  /** Hold payout calls until `release()` is called, to see in-progress states. */
+  /** Hold payout and dispute calls until `release()` is called, to see in-progress states. */
   holding: false,
   /** Marks an approved payout paid, as Stripe's confirmation would. */
   confirmPaid: (payoutId: string) => {
@@ -140,6 +142,8 @@ export const fixture = {
     );
     update();
   },
+  /** The dispute the dispute modal last asked for. */
+  openedDispute: null as string | null,
   release: () => {},
 };
 
@@ -159,10 +163,36 @@ function useFixtureVersion() {
 const sum = (rows: Payout[]) =>
   rows.length === 0 ? [] : [{ currency: "usd", amount: rows.reduce((t, p) => t + p.amount, 0) }];
 
+/** Recorded outside render so the fake query stays pure in React's eyes. */
+function noteOpenedDispute(disputeId: string) {
+  fixture.openedDispute = disputeId;
+}
+
 export function useQuery(reference: FunctionReference<"query">, args: unknown) {
   useFixtureVersion();
   const name = getFunctionName(reference);
   if (args === "skip" || scenario === "loading") return undefined;
+  // The dispute modal: remember which dispute it asked for, and answer with one.
+  if (name === "disputes:get") {
+    const { disputeId } = args as { disputeId: string };
+    noteOpenedDispute(disputeId);
+    return {
+      _id: disputeId,
+      _creationTime: Date.parse("2026-11-29T15:00:00Z"),
+      companyName: "Anthropic",
+      assignmentId: "k17assignment4",
+      companyId: "company",
+      creatorId: "creator-zahra",
+      campaignId: "campaign",
+      openedByRole: "company",
+      reason: "other",
+      customReason: "Views look inflated",
+      evidenceMediaIds: ["media-evidence", "media-evidence-2", "media-evidence-pdf"],
+      description:
+        "Views on this post jumped by about 30,000 between Nov 26 and 27 while likes and replies stayed flat.",
+      status: "open",
+    };
+  }
   if (name === "stripeCustomers:me") {
     if (scenario === "missing") return { status: "missing", card: null };
     if (scenario === "expired") return { status: "expired", card: { ...card, expYear: 2025 } };
@@ -215,7 +245,8 @@ function approve(ids: Id<"payouts">[]) {
 function record(name: string) {
   return async (args: Record<string, unknown>) => {
     fixture.calls.push({ name, args });
-    if (fixture.holding) {
+    // Uploads go straight through; holding pauses the payout or dispute call itself.
+    if (fixture.holding && !name.startsWith("media:")) {
       await new Promise<void>((resolve) => (fixture.release = resolve));
     }
     if (fixture.failWith !== null) {
@@ -240,7 +271,41 @@ function record(name: string) {
         p._id === args.payoutId ? { ...p, paymentStatus: "queued", paymentIssue: null } : p,
       );
     }
+    if (name === "disputes:create") {
+      pending = pending.map((p) =>
+        p.assignmentId === args.assignmentId
+          ? {
+              ...p,
+              review: { hasOpenDispute: true, canApprove: false },
+              openDisputeId: "dispute-1" as Id<"disputes">,
+            }
+          : p,
+      );
+      result = "dispute-1";
+    }
     if (name === "stripeCustomers:setupPaymentMethod") result = { url: "#stripe-checkout" };
+    // Evidence uploads: a grant to the fixture host (which answers any POST), then a media id.
+    if (name === "media:requestUpload") {
+      result = {
+        url: "http://payouts.test/upload",
+        fields: {},
+        uploadId: "upload-1",
+        expiresAt: Date.now() + 3_600_000,
+      };
+    }
+    if (name === "media:completeUpload") result = { mediaId: "media-1" };
+    // A dispute's evidence: a 1×1 PNG.
+    if (name === "media:getDisputeEvidence" && args.mediaId === "media-evidence-pdf") {
+      result = {
+        bytes: new TextEncoder().encode("%PDF-1.4\n%%EOF").buffer,
+        contentType: "application/pdf",
+      };
+    } else if (name === "media:getDisputeEvidence") {
+      result = {
+        bytes: Uint8Array.from(atob(TINY_PNG_BASE64), (c) => c.charCodeAt(0)).buffer,
+        contentType: "image/png",
+      };
+    }
     update();
     return result;
   };

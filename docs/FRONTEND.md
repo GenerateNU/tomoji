@@ -180,6 +180,20 @@ far (`lib/payout-sort.ts`), as Applications does. The totals count to new values
 450ms ease-in-out, none with reduced motion). Loading states show only past 400ms
 (`DelayedLoading`), so quick loads don't flash.
 
+Admins can dispute a week's earnings from the row menu: after a divider and in red, Open
+dispute opens Open a dispute?, which asks what's wrong (the backend requires a
+description) and for at least one evidence file (`EvidenceField` with
+`appearance="button"`, which previews each file as a removable tile; uploaded as
+`dispute-evidence` and attached). It shows the processing state, opens a dispute on the
+assignment (reason `other`), which holds its payments, confirms "Dispute opened for …"
+for a moment, switches to Held payments, and shows the Disputes page's "was
+successfully submitted" toast, whose View opens the dispute. On Held payments the row
+menu's View dispute opens that dispute's modal (`DisputeDetailModal` with
+`viewer="company"`, which shows the creator; creators see the company). Evidence opens
+in a full-screen viewer (`EvidenceGallery`): images fit the height, PDFs show in a frame,
+arrows and arrow keys step through every file with a counter, and the modal behind
+hides while it's open; uploaded previews in Open a dispute? open the same viewer.
+
 Companies don't connect a Stripe account. An admin saves a card on Stripe's Checkout
 page (`stripeCustomers.setupPaymentMethod`, returning to `/payouts`); a webhook stores
 it, so the page shows "Saving your card" until `stripeCustomers.me` reports it. The

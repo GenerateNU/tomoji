@@ -67,11 +67,21 @@ export const creatorPostDetail = creatorPost.extend({
 });
 export type CreatorPostDetail = Infer<typeof creatorPostDetail>;
 
+export const historyMetric = v.union(
+  v.literal("views"),
+  v.literal("likes"),
+  v.literal("comments"),
+  v.literal("reposts"),
+  v.literal("quotes"),
+);
+
 export const viewHistoryArgs = v.object({
   // Start time in the caller's timezone; null is all time.
   from: v.union(v.number(), v.null()),
   // One post instead of all of the caller's.
   postId: v.optional(v.id("posts")),
+  // Which count to chart; defaults to views.
+  metric: v.optional(historyMetric),
 });
 
 export const viewHistory = v.object({
@@ -169,7 +179,7 @@ export async function getCreatorPost(
 export async function getViewHistory(
   ctx: QueryCtx,
   creatorId: Id<"creators">,
-  { from, postId }: Infer<typeof viewHistoryArgs>,
+  { from, postId, metric = "views" }: Infer<typeof viewHistoryArgs>,
 ): Promise<ViewHistory> {
   const { postIds, isPartial: postsPartial } =
     postId === undefined
@@ -186,8 +196,10 @@ export async function getViewHistory(
   let isPartial = postsPartial;
   let total = 0;
   const views: { at: number; amount: number }[] = [];
+  // Snapshots from before engagement was recorded have no value for it.
+  const valueOf = (row: Doc<"postViewSnapshots">) => row[metric];
   for (const id of postIds) {
-    const baseline =
+    const before =
       from === null
         ? null
         : await ctx.db
@@ -196,24 +208,31 @@ export async function getViewHistory(
             .order("desc")
             .first();
     // Newest first, so a capped read drops the oldest history, not the latest.
-    const newest = await ctx.db
-      .query("postViewSnapshots")
-      .withIndex("by_postId_and_observedAt", (q) =>
-        from === null ? q.eq("postId", id) : q.eq("postId", id).gte("observedAt", from),
-      )
-      .order("desc")
-      .take(Math.max(budget, 0) + 1);
+    const newest = (
+      await ctx.db
+        .query("postViewSnapshots")
+        .withIndex("by_postId_and_observedAt", (q) =>
+          from === null ? q.eq("postId", id) : q.eq("postId", id).gte("observedAt", from),
+        )
+        .order("desc")
+        .take(Math.max(budget, 0) + 1)
+    ).filter((row) => valueOf(row) !== undefined);
     const kept = newest.slice(0, Math.max(budget, 0)).reverse();
-    const start = baseline?.views ?? 0;
+    // Growth starts from the last count before `from`, or zero. A row from before
+    // this metric was recorded has no value, so the first recorded count is used.
+    const oldest = newest[newest.length - 1];
+    const start =
+      before === null ? 0 : (valueOf(before) ?? (oldest === undefined ? 0 : valueOf(oldest)!));
     // The row past the cap, if any, is where the kept history starts.
-    let previous = newest.length > kept.length ? newest[kept.length].views : start;
+    let previous = newest.length > kept.length ? valueOf(newest[kept.length])! : start;
     if (newest.length > kept.length) isPartial = true;
     for (const snapshot of kept) {
-      views.push({ at: snapshot.observedAt, amount: snapshot.views - previous });
-      previous = snapshot.views;
+      const value = valueOf(snapshot)!;
+      views.push({ at: snapshot.observedAt, amount: value - previous });
+      previous = value;
     }
     // Latest count minus the start, so the total stays exact when history is capped.
-    total += (newest[0]?.views ?? start) - start;
+    total += (newest[0] ? valueOf(newest[0])! : start) - start;
     budget -= kept.length;
   }
 

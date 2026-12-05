@@ -1,8 +1,9 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { api } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
+import { saveSyncedCounts } from "../../models/posts";
 import schema from "../../schema";
 import {
   expectApiError,
@@ -243,6 +244,38 @@ describe("posts.viewHistory", () => {
       { at: NOW - 15 * DAY, amount: 1_000 },
       { at: NOW - 5 * DAY, amount: 600 },
     ]);
+  });
+
+  test("charts engagement saved with each X refresh", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const t = convexTest(schema, modules);
+      const fixture = await seedAssignmentFixture(t);
+      const postId = await seedMyPost(t, fixture, { postedAt: NOW - 2 * DAY });
+      for (const [at, likes] of [
+        [NOW - DAY, 40],
+        [NOW, 25],
+      ] as const) {
+        vi.setSystemTime(at);
+        await t.run((ctx) =>
+          saveSyncedCounts(ctx, [{ postId, views: 100, engagement: { likes } }]),
+        );
+      }
+
+      const history = await fixture.asCreator.query(api.posts.viewHistory, {
+        from: null,
+        metric: "likes",
+      });
+
+      // Likes can fall, e.g. when X removes bot activity.
+      expect(history.total).toBe(25);
+      expect(history.views).toEqual([
+        { at: NOW - DAY, amount: 40 },
+        { at: NOW, amount: -15 },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("hides another creator's post", async () => {

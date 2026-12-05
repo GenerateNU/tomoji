@@ -452,6 +452,8 @@ export async function updatePostViews(
   ctx: MutationCtx,
   postId: Id<"posts">,
   views: number,
+  // Engagement from the same read, kept on the snapshot for history.
+  engagement: PostEngagement = {},
 ): Promise<Doc<"posts">> {
   const post = await ctx.db.get("posts", postId);
   if (post === null) throw apiError("not_found", { resource: "post" });
@@ -462,6 +464,7 @@ export async function updatePostViews(
     postId,
     observedAt: patch.viewsUpdatedAt,
     views,
+    ...engagement,
     sourceKey: `metrics:${patch.viewsUpdatedAt}`,
   });
   await ctx.db.patch("posts", postId, patch);
@@ -816,7 +819,7 @@ export async function saveSyncedCounts(
         const count = engagement[field];
         if (count !== undefined) requireCount(count, "invalid_engagement", field);
       }
-      await updatePostViews(ctx, postId, views);
+      await updatePostViews(ctx, postId, views, engagement);
       await updatePostEngagement(ctx, postId, engagement);
       saved++;
     } catch (error) {

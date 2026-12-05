@@ -565,10 +565,13 @@ get `forbidden`). The logic is in `models/creatorPosts.ts`.
   replaced post earned. A legacy payout without one counts for its own `postId`.
 - `posts.getMine({ postId })` adds the assignment's agreed terms and each payout, oldest
   first. A replaced post, a missing one, and another creator's are all `not_found`.
-- `posts.viewHistory({ from, postId? })` returns each observed increase in views since
-  `from` (null for all time), from `postViewSnapshots`, measured from the post's last
-  count before `from`. It reads at most 4,000 snapshots. Likes, comments, reposts and
-  quotes are only stored as current totals, so they have no history read.
+- `posts.viewHistory({ from, postId?, metric? })` returns each observed change in one
+  count (`views` by default, or `likes`, `comments`, `reposts`, `quotes`) since `from`
+  (null for all time), from `postViewSnapshots`, measured from the post's last count
+  before `from`. Changes can be negative. It reads at most 4,000 snapshots, newest first,
+  and the total stays exact when history is capped. Each X refresh saves the post's
+  engagement on the same snapshot as its views, so engagement history starts when that
+  shipped; older snapshots have views only.
 
 ### Recording finalized earnings
 

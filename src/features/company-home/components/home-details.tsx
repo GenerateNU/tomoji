@@ -7,7 +7,6 @@ import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { Modal } from "@/components/modal";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { CompanyOpportunityModal } from "@/features/company-opportunities/modal/opportunity-modal";
 import { SubmissionReviewModal } from "@/features/submissions/components/submission-review-modal";
 import { useNow } from "@/hooks/use-now";
@@ -61,7 +60,8 @@ function DraftDetails({
 }) {
   const queue = useQuery(api.submissions.listCompanyQueue, {});
   const row = queue?.rows.find((r) => r.submissionId === submissionId);
-  if (row) return <SubmissionReviewModal row={row} onClose={onClose} />;
+  // One modal from the first frame: it loads in place instead of swapping in after a placeholder.
+  if (row || queue === undefined) return <SubmissionReviewModal row={row} onClose={onClose} />;
   return (
     <Modal
       open
@@ -70,16 +70,12 @@ function DraftDetails({
         if (!open) onClose();
       }}
     >
-      {queue === undefined ? (
-        <Skeleton role="status" aria-label="Loading submission" className="h-48 w-full" />
-      ) : (
-        <div className="space-y-4">
-          <p>This draft is no longer in the preview queue.</p>
-          <Button render={<Link href="/submissions" />} nativeButton={false}>
-            View submissions
-          </Button>
-        </div>
-      )}
+      <div className="space-y-4">
+        <p>This submission is no longer in the review queue.</p>
+        <Button render={<Link href="/submissions" />} nativeButton={false}>
+          View submissions
+        </Button>
+      </div>
     </Modal>
   );
 }

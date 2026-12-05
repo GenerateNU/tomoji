@@ -24,7 +24,7 @@ export function OfferRow({
         focusRing,
       )}
     >
-      <Avatar size={24} initials={getInitials(row.creatorName)} src={picture.url} />
+      <Avatar size={24} tone="neutral" initials={getInitials(row.creatorName)} src={picture.url} />
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-body font-medium">{row.creatorName}</span>
         <span className="truncate text-body-sm text-gray-500">{row.opportunityTitle}</span>

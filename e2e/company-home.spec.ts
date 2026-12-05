@@ -60,7 +60,7 @@ test("renders the Figma summary and To-Do cards with live-shaped data", async ({
   );
 });
 
-test("opens the existing review flow from a draft thumbnail", async ({ page }) => {
+test("opens the existing review flow from a submission row", async ({ page }) => {
   await openHome(page);
   await page.getByRole("button", { name: "Review Draft 1 by Jake Shane" }).click();
   await expect(page.getByRole("dialog", { name: "Draft 1" })).toBeVisible();
@@ -76,7 +76,7 @@ test("shows Figma empty states and working destinations", async ({ page }) => {
   await expect(page.getByText("No offers out", { exact: true })).toBeVisible();
   await expect(page.getByText("Nothing to review", { exact: true })).toBeVisible();
   await expect(page.getByText("Nothing to approve", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Review All Drafts" })).toHaveAttribute(
+  await expect(page.getByRole("button", { name: "Review All Submissions" })).toHaveAttribute(
     "href",
     "/submissions",
   );

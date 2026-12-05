@@ -21,7 +21,7 @@ function WelcomeTask({ title, children }: { title: string; children: ReactNode }
         <h3 className="text-body-lg leading-6 font-medium text-gray-950">{title}</h3>
         <p className="text-body-sm leading-[18px]! text-gray-500">
           Campaigns are how creators find you. Set one up with a goal and a budget, and offers,
-          drafts and earnings will start showing up here.
+          submissions and earnings will start showing up here.
         </p>
       </div>
       {children}

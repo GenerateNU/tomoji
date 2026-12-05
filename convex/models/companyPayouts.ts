@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { apiError } from "../lib/errors";
 import { amounts, sumAmounts } from "./companyHome";
 import { hasOpenDispute } from "./disputes";
+import { creatorName } from "./notifications";
 import { requirePaymentMethod } from "./stripeCustomers";
 import { payoutView, toPayoutView, type PayoutViewer } from "./payouts";
 
@@ -25,11 +26,20 @@ export type CompanyPayoutArgs = Infer<typeof companyPayoutArgs>;
 export const companyPayoutRow = payoutView.extend({
   // Null when the parent was deleted; the payout itself stays visible.
   campaignTitle: v.union(v.string(), v.null()),
+  // The creator's full name, for sorting; empty when they have none on file.
+  creatorName: v.string(),
   cpmRateCents: v.union(v.number(), v.null()),
   fixedFeeCents: v.union(v.number(), v.null()),
   // What this payout is made of. Null when no calculation records it, such as
   // a payout created before settlement evidence was kept.
   earnings: v.union(v.object({ variableCents: v.number(), fixedCents: v.number() }), v.null()),
+  // Why the payment didn't go through, from its latest attempt, while it needs
+  // attention: a charge block such as `payout_disputed` or `company_card_missing`,
+  // or Stripe's decline code. Null otherwise.
+  paymentIssue: v.union(v.string(), v.null()),
+  // The open dispute on the assignment holding this payout, so the page can open
+  // it. Null when there is none.
+  openDisputeId: v.union(v.id("disputes"), v.null()),
 });
 export type CompanyPayoutRow = Infer<typeof companyPayoutRow>;
 
@@ -60,22 +70,44 @@ export async function listCompanyPayouts(
   const viewer: PayoutViewer = { role: "company", companyId, companyRole: membership.role };
   const page = await Promise.all(
     result.page.map(async (payout) => {
-      const [assignment, campaign, isDisputed, earnings] = await Promise.all([
+      const [assignment, campaign, openDispute, earnings, name, paymentIssue] = await Promise.all([
         ctx.db.get("assignments", payout.assignmentId),
         ctx.db.get("campaigns", payout.campaignId),
-        hasOpenDispute(ctx, payout.assignmentId),
+        ctx.db
+          .query("disputes")
+          .withIndex("by_assignmentId_and_status", (q) =>
+            q.eq("assignmentId", payout.assignmentId).eq("status", "open"),
+          )
+          .first(),
         earningsOf(ctx, payout),
+        creatorName(ctx, payout.creatorId),
+        paymentIssueOf(ctx, payout),
       ]);
       return {
-        ...toPayoutView(payout, viewer, isDisputed),
+        ...toPayoutView(payout, viewer, openDispute !== null),
         campaignTitle: campaign?.title ?? null,
+        creatorName: name,
         cpmRateCents: assignment?.cpmRateCents ?? null,
         fixedFeeCents: assignment?.fixedFeeCents ?? null,
         earnings,
+        paymentIssue,
+        openDisputeId: openDispute?._id ?? null,
       };
     }),
   );
   return { ...result, page };
+}
+
+/** The latest attempt's failure reason, while the payout needs attention. */
+async function paymentIssueOf(ctx: QueryCtx, payout: Doc<"payouts">): Promise<string | null> {
+  if (payout.paymentStatus !== "needsAttention") return null;
+  const latest = await ctx.db
+    .query("payments")
+    .withIndex("by_payoutId_and_attempt", (q) => q.eq("payoutId", payout._id))
+    .order("desc")
+    .first();
+  // A payout flagged without an attempt, such as a creator with no Stripe account.
+  return latest?.failureCode ?? "unknown";
 }
 
 /** Sums the recorded calculations that settled into this payout. */

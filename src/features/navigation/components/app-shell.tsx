@@ -111,6 +111,10 @@ function SignOutButton() {
 function SyncedChrome({ me }: { me: SyncedMe }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useSidebarCollapsed();
+  // The campaign panel supplies secondary navigation without changing the saved global preference.
+  const campaignWorkspace =
+    me.role === "company" &&
+    /^\/campaigns\/(?!new(?:\/|$))[^/]+(?:\/analytics)?\/?$/.test(pathname);
   const isDesktop = useMediaQuery("(min-width: 768px)");
   // The drawer remembers the page it was opened on, so navigating closes it.
   const [drawerPath, setDrawerPath] = useState<string | null>(null);
@@ -179,7 +183,8 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
           items={items}
           activeId={activeId}
           account={account}
-          collapsed={collapsed}
+          collapsed={campaignWorkspace || collapsed}
+          showToggle={!campaignWorkspace}
           onCollapsedChange={setCollapsed}
           logoHref="/"
         />

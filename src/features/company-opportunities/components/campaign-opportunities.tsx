@@ -1,10 +1,10 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import type { Id } from "@convex/_generated/dataModel";
-import { RiAddLine, RiArrowRightSLine, RiLayoutGridLine, RiListUnordered } from "@remixicon/react";
-import { usePaginatedQuery, useQuery } from "convex/react";
-import Link from "next/link";
+import type { Doc, Id } from "@convex/_generated/dataModel";
+import { RiAddLine, RiLayoutGridLine, RiListUnordered } from "@remixicon/react";
+import { usePaginatedQuery } from "convex/react";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +31,7 @@ import {
   type OpportunityTab,
 } from "../lib/opportunity-status";
 import { CompanyOpportunityModal } from "../modal/opportunity-modal";
+import { CreateOpportunityModal } from "./create-opportunity-modal";
 import { EditOpportunityModal } from "./edit-opportunity-modal";
 import { OpportunityCard } from "./opportunity-card";
 
@@ -93,12 +94,15 @@ function OpportunityRow({
  */
 export function CampaignOpportunities({
   campaignId,
-  canCreate,
+  campaign,
 }: {
   campaignId: Id<"campaigns">;
-  /** False while the campaign loads, and once it has ended. */
-  canCreate: boolean;
+  /** Undefined while it loads. */
+  campaign: Doc<"campaigns"> | undefined;
 }) {
+  // Opportunities can only be added while the campaign takes them.
+  const canCreate = campaign !== undefined && campaign.status !== "closed";
+  const [creating, setCreating] = useState(useSearchParams().get("create") === "opportunity");
   const [tab, setTab] = useState<OpportunityTab>("open");
   const [view, setView] = useState<"grid" | "list">("grid");
   // Read once so every card's "began N days ago" agrees.
@@ -108,12 +112,6 @@ export function CampaignOpportunities({
     { campaignId, status: tab },
     { initialNumItems: PAGE_SIZE },
   );
-  const counts = useQuery(api.opportunities.counts, { campaignId });
-  // Paused only shows when it has opportunities.
-  const tabs = OPPORTUNITY_TABS.filter(
-    ({ value }) => value !== "paused" || tab === "paused" || (counts?.paused.value ?? 0) > 0,
-  );
-  const newHref = `/campaigns/${campaignId}/opportunities/new`;
   const [editing, setEditing] = useState<Id<"opportunities"> | null>(null);
   const edit = (opportunityId: Id<"opportunities">) => setEditing(opportunityId);
   const editingTitle = results.find((opportunity) => opportunity._id === editing)?.title ?? "";
@@ -130,7 +128,7 @@ export function CampaignOpportunities({
       <header className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-heading-lg font-medium text-gray-950">Opportunities</h1>
         {canCreate && (
-          <Button render={<Link href={newHref} />} nativeButton={false}>
+          <Button className="sm:ml-auto" onClick={() => setCreating(true)}>
             <RiAddLine aria-hidden />
             Create New Opportunity
           </Button>
@@ -157,66 +155,12 @@ export function CampaignOpportunities({
             <Segment value="list" label="List view" icon={RiListUnordered} />
           </SegmentedControl>
         </div>
-
-        <TabsContent value={tab} className="flex flex-col gap-6">
-          {status === "LoadingFirstPage" ? (
-            <div
-              aria-busy="true"
-              aria-label="Loading opportunities"
-              className="grid gap-4 md:grid-cols-2 lg:grid-cols-3"
-            >
-              {[0, 1, 2].map((key) => (
-                <Skeleton key={key} className="h-80 rounded-lg" />
-              ))}
-            </div>
-          ) : results.length === 0 ? (
-            <EmptyState className="py-24">No opportunities to show</EmptyState>
-          ) : view === "grid" ? (
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {results.map((opportunity) => (
-                <OpportunityCard
-                  key={opportunity._id}
-                  opportunity={opportunity}
-                  now={now}
-                  onOpen={onOpen}
-                  onEdit={edit}
-                />
-              ))}
-            </div>
-          ) : (
-            <Table bare className="min-w-[640px]">
-              <TableHeader>
-                <TableHead className="w-[40%] text-body font-normal">Name</TableHead>
-                <TableHead className="w-24 text-body font-normal">Creators</TableHead>
-                <TableHead className="w-24 text-body font-normal">Posts</TableHead>
-                <TableHead className="w-24 text-body font-normal">Views</TableHead>
-                <TableHead className="w-28 text-body font-normal">Status</TableHead>
-                <TableHead className="w-12 text-body font-normal">
-                  <span className="sr-only">Open</span>
-                </TableHead>
-              </TableHeader>
-              <TableBody>
-                {results.map((opportunity) => (
-                  <OpportunityRow
-                    key={opportunity._id}
-                    opportunity={opportunity}
-                    now={now}
-                    onOpen={onOpen}
-                    onEdit={edit}
-                  />
-                ))}
-              </TableBody>
-            </Table>
-          )}
-
-          {(status === "CanLoadMore" || status === "LoadingMore") && (
-            <Button
-              variant="secondary-subtle"
-              className="self-center"
-              disabled={status === "LoadingMore"}
-              onClick={() => loadMore(PAGE_SIZE)}
-            >
-              {status === "LoadingMore" ? "Loading…" : "Load more"}
+      ) : results.length === 0 ? (
+        <EmptyState className="flex flex-col items-center gap-4 py-24">
+          <span>{EMPTY_COPY[tab]}</span>
+          {canCreate && tab === "open" && (
+            <Button variant="secondary-subtle" onClick={() => setCreating(true)}>
+              Create your first opportunity
             </Button>
           )}
         </TabsContent>
@@ -232,6 +176,14 @@ export function CampaignOpportunities({
           setEditing(viewing);
         }}
       />
+      {campaign && canCreate && (
+        <CreateOpportunityModal
+          campaign={campaign}
+          open={creating}
+          onOpenChange={setCreating}
+          onView={onOpen}
+        />
+      )}
       <EditOpportunityModal
         opportunityId={editing}
         title={editingTitle}

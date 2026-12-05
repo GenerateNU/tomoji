@@ -82,6 +82,23 @@ export function toPaymentMethodStatus(
 }
 
 /**
+ * Opening an opportunity or approving a payout commits the company to paying
+ * creators, so both need a card that can be charged.
+ *
+ * @throws `invalid_state` with `payment_method_required` when the company has
+ * no saved card or the saved card has expired.
+ */
+export async function requirePaymentMethod(
+  ctx: QueryCtx,
+  companyId: Id<"companies">,
+): Promise<void> {
+  const customer = await getStripeCustomerByCompanyId(ctx, companyId);
+  if (toPaymentMethodStatus(customer, Date.now()).status !== "ready") {
+    throw apiError("invalid_state", { reason: "payment_method_required" });
+  }
+}
+
+/**
  * Records the customer Stripe just created for a company. The index cannot
  * enforce one row per company, so the read and insert share this transaction.
  * Saving the same customer again returns the existing row: concurrent setup

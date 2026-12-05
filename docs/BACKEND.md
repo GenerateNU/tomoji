@@ -348,6 +348,12 @@ order they were added, at most 20 per opportunity.
   `notStarted`, `next: null`).
 - A deliverable's description is its guidelines: AI review snapshots it as the
   attempt's `contentRequirements`, falling back to the opportunity's when blank.
+- Opening an opportunity also needs a valid saved company card, since creators can
+  then apply for paid work: `opportunities.create` with `status: "open"`, `publish`,
+  and `resume` return `invalid_state` with reason `payment_method_required` without
+  one, or when the card has expired. Drafts need no card. Only company admins can
+  add a card (`stripeCustomers.setupPaymentMethod`), so a member sees the same error
+  until an admin adds one. Resuming a paused campaign doesn't recheck the card.
 - Once the opportunity has an assignment, in any status, its deliverables can't be
   edited or removed, so the work a creator agreed to never changes under them and
   their drafts keep pointing at real rows. New deliverables can still be added.
@@ -629,6 +635,40 @@ missing parent records do not independently block review of an existing obligati
 - Already-approved payouts are unchanged on repeated calls, preserving the first
   approval's source, time, and actor even if another dispute is opened later.
   Manual approval and the automatic sweep can safely race; the first approval wins.
+- Manual approval needs a card the company can be charged to. Companies need one to
+  open an opportunity at all, so this guards a card that expired since. Without a saved card,
+  or with an expired one, `payouts.approve` and `payouts.approveMany` return
+  `invalid_state` with reason `payment_method_required` and nothing is approved.
+  This is checked after disputes, so a disputed payout still reports
+  `payout_disputed`. Automatic approval does not check the card; collection marks
+  those payouts `needsAttention` (`company_card_missing`) and retries them once a
+  card is saved.
+- `payouts.approveMany({ payoutIds })` is Pay All: up to 50 ids in one transaction
+  (`too_many_payouts` past that), company admins only. It approves each pending,
+  undisputed payout of the caller's company like `approve` does, and returns
+  `{ approved, skipped }`. Skipped payouts carry a reason: `payout_disputed`,
+  `not_pending`, or `not_found` (missing or another company's). Duplicate ids are
+  handled once.
+
+### Company Pay out page
+
+Company members and admins read the Pay out page through two `companyQuery` routes;
+the logic is in `models/companyPayouts.ts`.
+
+- `payouts.listForCompany({ tab, paginationOpts })` pages the company's payouts.
+  `tab: "pending"` (the All tab) is newest `reviewRequestedAt` first; `tab: "approved"`
+  (Past Payments) is newest `approvedAt` first. Each row is the public payout view
+  plus `campaignTitle`, `creatorName` (for sorting; empty without a name on file), the
+  assignment's `cpmRateCents` and `fixedFeeCents` (null
+  once the parent is deleted), and `earnings: { variableCents, fixedCents }`, summed
+  from the recorded calculations linked to the payout. `earnings` is null when no
+  calculation records the payout. `paymentIssue` is the latest attempt's `failureCode` while
+  the payout needs attention (a charge block such as `payout_disputed`, or a Stripe
+  decline code), else null. `openDisputeId` is the open dispute on the
+  assignment holding the payout, or null.
+- `payouts.companyTotals({})` returns `paidOut` (transferred) and `owed` (everything
+  not yet transferred, pending or approved) per currency. It reads at most 2,000
+  payouts per payment status; `isPartial` says more exist.
 
 Dispute holds are derived from current dispute rows, not copied to each payout.
 Approval preserves the amount, deadline, and payment status; it does not send money.

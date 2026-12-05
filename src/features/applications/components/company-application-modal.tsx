@@ -177,6 +177,7 @@ export function CompanyApplicationModal({
           </div>
 
           <ProfileSocialLinks
+            xId={creator.xId}
             githubLink={creator.githubLink}
             linkedinLink={creator.linkedinLink}
             additionalLinks={creator.additionalLinks}

@@ -139,9 +139,9 @@ async function fillDemoProfile(ctx: MutationCtx, creatorId: Id<"creators">, now:
     countryOfResidence: "US",
     followerRange: "10k-50k",
     dateOfBirth: Date.UTC(1998, 4, 16),
-    githubLink: "https://github.com/tomoji-demo",
-    linkedinLink: "https://www.linkedin.com/in/tomoji-demo",
-    additionalLinks: ["https://tomoji-demo.example.com"],
+    githubLink: "https://example.com/github/tomoji-demo",
+    linkedinLink: "https://example.com/linkedin/tomoji-demo",
+    additionalLinks: ["https://example.com/tomoji-demo"],
     onboardingCompletedAt: now,
   });
   return { niches, skills, followerRange: "10k-50k" as const };
@@ -223,11 +223,7 @@ async function seedDemoProfile(ctx: MutationCtx, now: number) {
   return { creatorId: creator._id, signals };
 }
 
-const compensation = {
-  fixedFeeCents: 25_000,
-  cpmRateCents: 400,
-  paymentCapCents: 100_000,
-};
+const compensation = { fixedFeeCents: 25_000, cpmRateCents: 400, paymentCapCents: 100_000 };
 const brief = {
   contentRequirements:
     "Show one Northstar Studio workflow from start to finish with the finished result.",
@@ -240,11 +236,7 @@ const scenarios = [
     title: "First look: build a dashboard",
     task: "Build a dashboard from a starter",
   },
-  {
-    stage: "pending",
-    title: "Components in practice",
-    task: "Create and reuse a component",
-  },
+  { stage: "pending", title: "Components in practice", task: "Create and reuse a component" },
   {
     stage: "changesRequested",
     title: "A brief to prototype walkthrough",
@@ -255,11 +247,7 @@ const scenarios = [
     title: "A faster way to hand off designs",
     task: "Demonstrate the handoff workflow",
   },
-  {
-    stage: "posted",
-    title: "Launch recap",
-    task: "Share the finished prototype",
-  },
+  { stage: "posted", title: "Launch recap", task: "Share the finished prototype" },
   {
     stage: "applying",
     title: "Inside a design systems team",
@@ -267,9 +255,7 @@ const scenarios = [
   },
 ] as const;
 
-type SeedCampaign = Pick<Doc<"campaigns">, "companyId" | "createdBy"> & {
-  _id: Id<"campaigns">;
-};
+type SeedCampaign = Pick<Doc<"campaigns">, "companyId" | "createdBy"> & { _id: Id<"campaigns"> };
 type Brief = Pick<
   Doc<"opportunities">,
   "title" | "description" | "deadline" | "isGated" | "usesAiReviewDefault"
@@ -363,18 +349,11 @@ async function seedScenario(
   });
 
   if (scenario.stage === "applying") {
-    await ctx.db.insert("opportunityStars", {
-      creatorId: creator._id,
-      opportunityId,
-    });
+    await ctx.db.insert("opportunityStars", { creatorId: creator._id, opportunityId });
     return { title: scenario.title, opportunityId, applicationId };
   }
 
-  const scope = {
-    creatorId: creator._id,
-    companyId: campaign.companyId,
-    campaignId: campaign._id,
-  };
+  const scope = { creatorId: creator._id, companyId: campaign.companyId, campaignId: campaign._id };
   const assignmentId = await ctx.db.insert("assignments", {
     ...scope,
     ...compensation,
@@ -395,12 +374,7 @@ async function seedScenario(
       grantExpiresAt: now - dayMs,
       status: "pending",
     });
-    return {
-      title: scenario.title,
-      opportunityId,
-      applicationId,
-      assignmentId,
-    };
+    return { title: scenario.title, opportunityId, applicationId, assignmentId };
   }
 
   const draft = {
@@ -541,13 +515,7 @@ async function seedScenario(
     });
   }
 
-  return {
-    title: scenario.title,
-    opportunityId,
-    applicationId,
-    assignmentId,
-    submissionId,
-  };
+  return { title: scenario.title, opportunityId, applicationId, assignmentId, submissionId };
 }
 
 type Stage = (typeof scenarios)[number]["stage"];
@@ -575,10 +543,7 @@ async function seedNotifications(
   const submission = (stage: "pending" | "changesRequested" | "approved") => {
     const { assignmentId, submissionId, title } = scenario(stage);
     if (assignmentId === undefined || submissionId === undefined) throw missing();
-    return {
-      title,
-      target: { kind: "submission" as const, submissionId, assignmentId },
-    };
+    return { title, target: { kind: "submission" as const, submissionId, assignmentId } };
   };
 
   const name = (await creatorName(ctx, creator._id)) || "A creator";
@@ -590,10 +555,7 @@ async function seedNotifications(
   };
   const started = scenario("notStarted");
   if (started.assignmentId === undefined) throw missing();
-  const assignment = {
-    kind: "assignment" as const,
-    assignmentId: started.assignmentId,
-  };
+  const assignment = { kind: "assignment" as const, assignmentId: started.assignmentId };
   const pending = submission("pending");
   const revision = submission("changesRequested");
   const approved = submission("approved");
@@ -759,15 +721,9 @@ async function seedNotifications(
     },
   ];
   for (const notification of toCreator)
-    await ctx.db.insert("notifications", {
-      ...notification,
-      userId: creator.userId,
-    });
+    await ctx.db.insert("notifications", { ...notification, userId: creator.userId });
   for (const notification of toAdmin)
-    await ctx.db.insert("notifications", {
-      ...notification,
-      userId: admin.userId,
-    });
+    await ctx.db.insert("notifications", { ...notification, userId: admin.userId });
 }
 
 const offerScenarios = [
@@ -847,12 +803,7 @@ async function seedScore(
   opportunityId: Id<"opportunities">,
 ) {
   const score = scoreOpportunityMatch(signals, matchTags);
-  if (score > 0)
-    await ctx.db.insert("opportunityScores", {
-      creatorId,
-      opportunityId,
-      score,
-    });
+  if (score > 0) await ctx.db.insert("opportunityScores", { creatorId, opportunityId, score });
 }
 
 /**
@@ -958,11 +909,7 @@ const MORE_TOPICS = [
     niches: ["databases", "frontend-development"],
     skills: ["react", "sql"],
   },
-  {
-    topic: "Fine-tuning small models",
-    niches: ["machine-learning", "llms"],
-    skills: ["python"],
-  },
+  { topic: "Fine-tuning small models", niches: ["machine-learning", "llms"], skills: ["python"] },
   {
     topic: "Terminal power tools",
     niches: ["developer-tools", "operating-systems-linux"],
@@ -973,16 +920,8 @@ const MORE_TOPICS = [
     niches: ["ai-agents", "software-testing-qa"],
     skills: ["python", "typescript"],
   },
-  {
-    topic: "Mobile offline mode",
-    niches: ["mobile-development"],
-    skills: ["swift", "kotlin"],
-  },
-  {
-    topic: "Kubernetes in ten minutes",
-    niches: ["devops", "cloud-computing"],
-    skills: ["go"],
-  },
+  { topic: "Mobile offline mode", niches: ["mobile-development"], skills: ["swift", "kotlin"] },
+  { topic: "Kubernetes in ten minutes", niches: ["devops", "cloud-computing"], skills: ["go"] },
   {
     topic: "Accessible forms",
     niches: ["frontend-development", "design"],
@@ -1034,9 +973,7 @@ export const more = internalMutation({
       .withIndex("by_campaignId_and_status", (q) => q.eq("campaignId", campaign._id))
       .take(catalogReadLimit);
     if (catalog.length === catalogReadLimit)
-      throw apiError("invalid_state", {
-        reason: "too_many_opportunities_to_seed",
-      });
+      throw apiError("invalid_state", { reason: "too_many_opportunities_to_seed" });
     const titles = new Set(catalog.map((row) => row.title));
     const deadline = Math.ceil((Date.now() + 21 * dayMs) / HALF_HOUR_MS) * HALF_HOUR_MS;
     let added = 0;
@@ -1527,14 +1464,8 @@ const reviewCampaigns: {
     title: `${reviewQueuePrefix} Launch recap`,
     description: "Short recaps of what shipped, for the launch-week roundup.",
     deliverables: [
-      {
-        title: "Launch recap",
-        description: "Sixty seconds on what shipped and why it matters.",
-      },
-      {
-        title: "What shipped this week",
-        description: "A written-through recap with b-roll.",
-      },
+      { title: "Launch recap", description: "Sixty seconds on what shipped and why it matters." },
+      { title: "What shipped this week", description: "A written-through recap with b-roll." },
     ],
     entries: [
       {
@@ -1619,9 +1550,7 @@ export const seedReviewQueue = internalMutation({
     const membership = await getCompanyUserByUserId(ctx, admin._id);
     const company = membership && (await ctx.db.get("companies", membership.companyId));
     if (membership?.role !== "admin" || !company?.isActive)
-      throw apiError("invalid_state", {
-        reason: "seed_company_admin_required",
-      });
+      throw apiError("invalid_state", { reason: "seed_company_admin_required" });
 
     const existing = await ctx.db
       .query("campaigns")
@@ -1689,14 +1618,8 @@ export const seedReviewQueue = internalMutation({
             title: deliverable.title,
             description: deliverable.description,
             reviewCriteria: [
-              {
-                id: "sponsorship",
-                description: "Disclose the sponsorship with #ad.",
-              },
-              {
-                id: "product",
-                description: "Name Northstar Studio in the caption.",
-              },
+              { id: "sponsorship", description: "Disclose the sponsorship with #ad." },
+              { id: "product", description: "Name Northstar Studio in the caption." },
             ],
           }),
         ),
@@ -1778,12 +1701,7 @@ export const seedReviewQueue = internalMutation({
       }
     }
 
-    return {
-      companyId: company._id,
-      campaigns: reviewCampaigns.length,
-      submissions,
-      rows,
-    };
+    return { companyId: company._id, campaigns: reviewCampaigns.length, submissions, rows };
   },
 });
 
@@ -1796,9 +1714,7 @@ export const clearReviewQueue = internalMutation({
     const admin = await seedUser(ctx, args.companyAdminEmail, demoAdmin, "company");
     const membership = await getCompanyUserByUserId(ctx, admin._id);
     if (membership === null)
-      throw apiError("invalid_state", {
-        reason: "seed_company_admin_required",
-      });
+      throw apiError("invalid_state", { reason: "seed_company_admin_required" });
 
     const all = await ctx.db
       .query("campaigns")

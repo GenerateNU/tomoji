@@ -222,8 +222,19 @@ function GuardedWorkspace({ campaignId, children }: { campaignId: string; childr
       key={attempt}
       fallback={(error) =>
         removing ? (
-          <div className="px-4 py-24 sm:px-10 lg:px-16">
-            <Skeleton className="h-6 w-48" aria-label="Loading" />
+          <div
+            role="status"
+            className="flex flex-col items-start gap-4 px-4 py-24 sm:px-10 lg:px-16"
+          >
+            <Skeleton className="h-6 w-48" />
+            <span className="sr-only">Removing campaign…</span>
+            <Button
+              variant="secondary-subtle"
+              render={<Link href="/campaigns" />}
+              nativeButton={false}
+            >
+              Back to campaigns
+            </Button>
           </div>
         ) : (
           <CampaignUnavailable

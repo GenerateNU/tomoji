@@ -38,16 +38,28 @@ export function CreatorRowActions({
   }
 
   function prefetch(open: boolean) {
-    if (!open || profile.current !== null) return;
+    if (!open) {
+      // The next open refetches, so a stale email or failed read isn't replayed.
+      profile.current = null;
+      return;
+    }
+    if (profile.current !== null) return;
     const pending = readProfile();
-    // Handled when the copy is clicked; this only stops an unhandled rejection.
-    pending.catch(() => {});
     profile.current = pending;
+    // The copy click reports the failure; this only stops an unhandled rejection
+    // and drops the failed read so the click refetches.
+    pending.catch(() => {
+      if (profile.current === pending) profile.current = null;
+    });
   }
 
   async function copyEmail() {
+    let readError: unknown;
     try {
-      const read = profile.current ?? readProfile();
+      const read = (profile.current ?? readProfile()).catch((caught: unknown) => {
+        readError = caught;
+        throw caught;
+      });
       if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
         // Safari only allows the write inside the click, so hand it the pending email.
         await navigator.clipboard.write([
@@ -60,13 +72,13 @@ export function CreatorRowActions({
         await navigator.clipboard.writeText(creator.email);
       }
       toast.success("Email copied");
-    } catch (caught) {
+    } catch {
       // A failed read should be retried on the next open, not replayed from the ref.
       profile.current = null;
       toast.error(
-        caught instanceof DOMException
+        readError === undefined
           ? "Couldn't copy the email"
-          : errorMessage(caught, {
+          : errorMessage(readError, {
               not_found: "This creator is no longer available",
             }),
       );

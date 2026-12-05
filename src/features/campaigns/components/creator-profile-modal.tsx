@@ -67,7 +67,7 @@ function ProfileBody({
   if (creator === undefined || countries === undefined || !labels.loaded)
     return <ProfileSkeleton />;
 
-  const country = countries?.find((entry) => entry.code === creator.countryOfResidence);
+  const country = countries.find((entry) => entry.code === creator.countryOfResidence);
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -120,19 +120,22 @@ export function CreatorProfileModal({
   finalFocus?: RefObject<HTMLElement | null>;
 }) {
   const [attempt, setAttempt] = useState(0);
+  // Kept after close so the content stays put while the dialog animates out.
+  const [shown, setShown] = useState(creator);
+  if (creator !== null && creator !== shown) setShown(creator);
   // The join date comes with the profile query, which the body owns.
   const [loaded, setLoaded] = useState<{
     creatorId: Id<"creators">;
     joinedAt: number;
   } | null>(null);
   const joined =
-    creator !== null && loaded?.creatorId === creator.creatorId
+    shown !== null && loaded?.creatorId === shown.creatorId
       ? new Date(loaded.joinedAt).toLocaleDateString("en-US", {
           month: "long",
           year: "numeric",
         })
       : undefined;
-  const creatorId = creator?.creatorId;
+  const creatorId = shown?.creatorId;
   const onJoined = useCallback(
     (joinedAt: number) => {
       if (creatorId !== undefined) setLoaded({ creatorId, joinedAt });
@@ -144,27 +147,21 @@ export function CreatorProfileModal({
     <Modal
       open={creator !== null}
       onOpenChange={onOpenChange}
-      title={
-        creator && (
-          <span className="flex items-center gap-3">
-            <span aria-hidden className="flex">
-              <Avatar size={64} tone="neutral" initials={getInitials(creator.creatorName)} />
-            </span>
-            <span className="flex min-w-0 flex-col gap-1">
-              <span className="break-words">{creator.creatorName}</span>
-              {joined && (
-                <span className="text-body-sm font-normal text-gray-500">Joined {joined}</span>
-              )}
-            </span>
+      leading={
+        shown && (
+          <span aria-hidden className="flex">
+            <Avatar size={64} tone="neutral" initials={getInitials(shown.creatorName)} />
           </span>
         )
       }
+      title={shown && <span className="break-words">{shown.creatorName}</span>}
+      subtitle={joined && <p className="text-body-sm text-gray-500">Joined {joined}</p>}
       className="max-w-3xl"
       finalFocus={finalFocus}
     >
-      {creator !== null && (
+      {shown !== null && (
         <ErrorBoundary
-          key={`${creator.creatorId}-${attempt}`}
+          key={`${shown.creatorId}-${attempt}`}
           fallback={(error) => (
             <div className="flex flex-col items-start gap-4">
               <p role="alert" className="text-body text-gray-700">
@@ -180,7 +177,7 @@ export function CreatorProfileModal({
             </div>
           )}
         >
-          <ProfileBody target={creator} onJoined={onJoined} />
+          <ProfileBody target={shown} onJoined={onJoined} />
         </ErrorBoundary>
       )}
     </Modal>

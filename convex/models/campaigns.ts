@@ -83,6 +83,53 @@ export async function countCampaigns(
   return { draft, open, closed };
 }
 
+const METRICS_POST_LIMIT = 500;
+const METRICS_PAYOUT_LIMIT = 1_000;
+
+export const campaignMetrics = v.object({
+  /** Latest X views across verified, active posts that have synced. */
+  views: v.number(),
+  /** Verified posts the daily X sync hasn't measured yet. */
+  postsWithoutMetrics: v.number(),
+  /** USD cents transferred to creators. */
+  spendCents: v.number(),
+  isPartial: v.boolean(),
+});
+
+/** A campaign's views from the X sync and spend from transferred payouts. */
+export async function getCampaignMetrics(
+  ctx: QueryCtx,
+  campaignId: Id<"campaigns">,
+  companyId: Id<"companies">,
+): Promise<Infer<typeof campaignMetrics>> {
+  await requireCampaign(ctx, campaignId, companyId);
+  const [posts, payouts] = await Promise.all([
+    ctx.db
+      .query("posts")
+      .withIndex("by_campaignId_and_isActive", (q) =>
+        q.eq("campaignId", campaignId).eq("isActive", true),
+      )
+      .take(METRICS_POST_LIMIT + 1),
+    ctx.db
+      .query("payouts")
+      .withIndex("by_campaignId_and_paymentStatus", (q) =>
+        q.eq("campaignId", campaignId).eq("paymentStatus", "transferred"),
+      )
+      .take(METRICS_PAYOUT_LIMIT + 1),
+  ]);
+  const verified = posts.slice(0, METRICS_POST_LIMIT).filter((post) => post.isVerified);
+  return {
+    views: verified.reduce((sum, post) => sum + (post.views ?? 0), 0),
+    postsWithoutMetrics: verified.filter((post) => post.views === undefined).length,
+    // Charging only accepts USD payouts.
+    spendCents: payouts
+      .slice(0, METRICS_PAYOUT_LIMIT)
+      .filter((payout) => payout.currency === "usd")
+      .reduce((sum, payout) => sum + payout.amount, 0),
+    isPartial: posts.length > METRICS_POST_LIMIT || payouts.length > METRICS_PAYOUT_LIMIT,
+  };
+}
+
 /** Updates and returns an editable campaign, preserving child deadlines and agreed terms. */
 export async function updateCampaign(
   ctx: MutationCtx,

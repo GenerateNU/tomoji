@@ -4,12 +4,14 @@ import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
 import {
   campaignCounts,
+  campaignMetrics,
   campaignUpdate,
   closeCampaign,
   closeExpiredCampaigns,
   continuePausingCampaignOpportunities,
   countCampaigns,
   createCampaign,
+  getCampaignMetrics,
   listCampaigns,
   pauseCampaign,
   publishCampaign,
@@ -53,6 +55,19 @@ export const counts = companyQuery({
   returns: campaignCounts,
   handler: async (ctx) => {
     return await countCampaigns(ctx, ctx.membership.companyId);
+  },
+});
+
+/**
+ * A campaign's X views and transferred spend. Views refresh with the daily X sync.
+ *
+ * @throws `not_found` if the campaign is missing or belongs to another company.
+ */
+export const metrics = companyQuery({
+  args: { campaignId: v.id("campaigns") },
+  returns: campaignMetrics,
+  handler: async (ctx, args) => {
+    return await getCampaignMetrics(ctx, args.campaignId, ctx.membership.companyId);
   },
 });
 

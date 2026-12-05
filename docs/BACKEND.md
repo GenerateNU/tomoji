@@ -217,6 +217,10 @@ and keep each one behind an index.
 
 `campaigns.counts` does the same per campaign status, capped at 100.
 
+`campaigns.metrics` totals one campaign's views from the daily X sync (`posts.views` on
+verified, active posts) and its spend (USD payouts with `paymentStatus: "transferred"`).
+Posts not synced yet are reported as `postsWithoutMetrics`, not counted as 0 views.
+
 ### Searching a directory
 
 `users.list` and `companies.list` take an optional `search`. Without it they paginate

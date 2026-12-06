@@ -29,6 +29,7 @@ let profile: Profile = {
   email: "zahra@example.test",
   githubLink: "https://github.com/zahra",
   countryOfResidence: "ID",
+  followerRange: "100k-500k",
   additionalLinks: [],
   niches: [],
   skills: [],
@@ -48,6 +49,8 @@ let session = {
   synced: parameters.get("account") !== "unsynced",
   userLoading: parameters.get("account") === "loading",
   profileLoading: parameters.get("profile") === "loading",
+  statsLoading: parameters.get("stats") === "loading",
+  stats: parameters.get("stats") ?? "",
   failedQuery: parameters.get("failedQuery") ?? "",
   // The creator's Stripe account status, `notStarted` unless the URL names one.
   stripe: parameters.get("stripeStatus") ?? "notStarted",
@@ -283,6 +286,13 @@ function queryResult(reference: FunctionReference<"query">, args: unknown) {
       throw new Error("Only a synced creator must request creators.me");
     }
     return session.profileLoading ? undefined : profile;
+  }
+  if (name === "creators:myStats") {
+    if (session.statsLoading) return undefined;
+    // `?stats=none` is a creator who has published nothing the sync has measured.
+    return session.stats === "none"
+      ? { posts: 0, averageLikes: null }
+      : { posts: 128, averageLikes: 1_422 };
   }
   if (name === "creators:completion") {
     return session.profileLoading

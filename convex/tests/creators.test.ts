@@ -3,12 +3,14 @@ import { convexTest } from "convex-test";
 import { describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import { getCreatorByUserId, updateCreatorProfile } from "../models/creators";
-import { getUserByWorkosId } from "../models/users";
+import { deactivateUser, getUserByWorkosId } from "../models/users";
 import schema from "../schema";
 import {
   expectApiError,
   seedCreatorId,
   seedOperator,
+  seedAssignmentFixture,
+  seedPost,
   seedProfilePictureUpload,
   seedUser,
   seedXAccount,
@@ -300,6 +302,86 @@ describe("creators.get", () => {
     const creatorId = await seedCreatorId(t, "creator_get_operator_target");
 
     await expectApiError(() => asOperator.query(api.creators.get, { creatorId }), "forbidden");
+  });
+});
+
+describe("creators.myStats", () => {
+  test("serves the signed-in creator their own figures", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const postId = await seedPost(t, fixture.assignmentId);
+    await t.run(async (ctx) => await ctx.db.patch("posts", postId, { likes: 1_200 }));
+
+    expect(await fixture.asCreator.query(api.creators.myStats, {})).toEqual({
+      posts: 1,
+      averageLikes: 1_200,
+    });
+  });
+
+  test("rejects a signed-out caller", async () => {
+    const t = convexTest(schema, modules);
+
+    await expectApiError(() => t.query(api.creators.myStats, {}), "not_authenticated");
+  });
+
+  test("rejects a company caller, who has no creator profile of their own", async () => {
+    const t = convexTest(schema, modules);
+    const asCompany = await seedUser(t, {
+      subject: "my_stats_company",
+      org: { id: "org_my_stats" },
+    });
+
+    await expectApiError(() => asCompany.query(api.creators.myStats, {}), "forbidden");
+  });
+});
+
+describe("creators.stats", () => {
+  test("serves a company the creator's published figures", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const postId = await seedPost(t, fixture.assignmentId);
+    await t.run(async (ctx) => await ctx.db.patch("posts", postId, { likes: 1_200 }));
+
+    expect(
+      await fixture.asCompany.query(api.creators.stats, { creatorId: fixture.creatorId }),
+    ).toEqual({ posts: 1, averageLikes: 1_200 });
+  });
+
+  test("rejects a signed-out caller", async () => {
+    const t = convexTest(schema, modules);
+    const creatorId = await seedCreatorId(t, "creator_stats_signed_out_target");
+
+    await expectApiError(() => t.query(api.creators.stats, { creatorId }), "not_authenticated");
+  });
+
+  test("rejects a creator caller", async () => {
+    const t = convexTest(schema, modules);
+    const asCreator = await seedUser(t, { subject: "creator_stats_creator" });
+    const creatorId = await seedCreatorId(t, "creator_stats_creator_target");
+
+    await expectApiError(() => asCreator.query(api.creators.stats, { creatorId }), "forbidden");
+  });
+
+  test("rejects an operator caller", async () => {
+    const t = convexTest(schema, modules);
+    const asOperator = await seedOperator(t, "creator_stats_operator");
+    const creatorId = await seedCreatorId(t, "creator_stats_operator_target");
+
+    await expectApiError(() => asOperator.query(api.creators.stats, { creatorId }), "forbidden");
+  });
+
+  // A deactivated creator is hidden from `get`; their post count must not be a
+  // way around that.
+  test("hides a creator whose user is inactive", async () => {
+    const t = convexTest(schema, modules);
+    const asCompany = await seedUser(t, {
+      subject: "creator_stats_company",
+      org: { id: "org_creator_stats" },
+    });
+    const creatorId = await seedCreatorId(t, "creator_stats_inactive_target");
+    await t.run(async (ctx) => await deactivateUser(ctx, "creator_stats_inactive_target"));
+
+    await expectApiError(() => asCompany.query(api.creators.stats, { creatorId }), "not_found");
   });
 });
 

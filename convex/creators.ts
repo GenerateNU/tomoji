@@ -5,6 +5,9 @@ import { companyQuery, creatorMutation, creatorQuery } from "./lib/functions";
 import {
   completeCreatorOnboarding,
   creatorProfile,
+  creatorStats,
+  getCreatorStats,
+  getVisibleCreatorStats,
   creatorProfileUpdate,
   listCreators,
   ownCreatorProfile,
@@ -36,6 +39,16 @@ export const completion = creatorQuery({
   },
 });
 
+/** What the authenticated creator's published work adds up to, for their profile. */
+export const myStats = creatorQuery({
+  args: {},
+  returns: creatorStats,
+  handler: async (ctx) => {
+    const { creatorId } = await requireCreatorProfile(ctx, ctx.user);
+    return await getCreatorStats(ctx, creatorId);
+  },
+});
+
 /** Lists active creator profiles for companies with cursor pagination. */
 export const list = companyQuery({
   args: { paginationOpts: paginationOptsValidator },
@@ -57,6 +70,20 @@ export const get = companyQuery({
   returns: creatorProfile,
   handler: async (ctx, args) => {
     return await requireCreatorProfileById(ctx, args.creatorId);
+  },
+});
+
+/**
+ * What a creator's published work adds up to, for a company deciding on them.
+ * Kept out of `get` so listing profiles does not read every creator's posts.
+ *
+ * @throws `not_found` if the creator does not exist or is not active.
+ */
+export const stats = companyQuery({
+  args: { creatorId: v.id("creators") },
+  returns: creatorStats,
+  handler: async (ctx, args) => {
+    return await getVisibleCreatorStats(ctx, args.creatorId);
   },
 });
 

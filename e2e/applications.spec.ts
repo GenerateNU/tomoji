@@ -57,10 +57,12 @@ test("a link to an accepted offer opens it on the Accepted tab", async ({ page }
   );
 });
 
-test("a link to a missing or someone else's offer says it's unavailable", async ({ page }) => {
+test("a link to a missing or someone else's application says it's unavailable", async ({
+  page,
+}) => {
   await serveApplications(page, "?application=gone");
-  const dialog = page.getByRole("dialog", { name: "Offer unavailable" });
-  await expect(dialog.getByText("This offer is no longer available.")).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Application unavailable" });
+  await expect(dialog.getByText("This application is no longer available.")).toBeVisible();
   await page.keyboard.press("Escape");
   // Nothing loaded to say which tab, so the page stays on its default.
   await expect(page.getByRole("tab", { name: /Applications/ })).toHaveAttribute(

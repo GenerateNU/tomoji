@@ -75,8 +75,8 @@ export const searchMine = creatorQuery({
 });
 
 /**
- * Gets one of the calling creator's applications with its opportunity brief and
- * what they can do with it, for the offer details.
+ * Gets one of the calling creator's applications with its note, opportunity
+ * brief and what they can do with it, for the application popup.
  *
  * @throws `not_found` if the application does not exist, is not the caller's,
  * or its opportunity was deleted.

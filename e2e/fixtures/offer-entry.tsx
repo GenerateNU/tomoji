@@ -16,7 +16,6 @@ function Preview() {
           applicationId={"application0" as Id<"applications">}
           open={open}
           onOpenChange={setOpen}
-          onAccepted={() => {}}
         />
       </section>
     </AppShell>

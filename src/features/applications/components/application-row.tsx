@@ -55,7 +55,7 @@ export function ApplicationCompensation({ row }: { row: ApplicationRowData }) {
 }
 
 /**
- * The title as a button that opens the offer. `data-offer-title` lets the modal
+ * The title as a button that opens the application. `data-offer-title` lets the modal
  * return focus here when it closes, even if the row was opened by a click elsewhere on it.
  */
 export function OfferTitleButton({
@@ -87,7 +87,7 @@ export function OfferTitleButton({
 
 /**
  * One application as a table row. Everything it shows comes with the row; it runs no queries.
- * On the Offers and Accepted tabs the title opens the offer, and so does a click anywhere else on the row.
+ * With `onOpen`, the title opens the application, and so does a click anywhere else on the row.
  */
 export function ApplicationRow({
   row,

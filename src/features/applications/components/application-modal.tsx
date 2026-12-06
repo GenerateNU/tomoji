@@ -19,7 +19,7 @@ import { OfferDetails } from "./offer-details";
 import { OfferFooter } from "./offer-footer";
 import { OfferTerms } from "./offer-terms";
 
-type OfferModalProps = {
+type ApplicationModalProps = {
   /**
    * The application to show; kept after closing so the dialog doesn't change as it leaves.
    * A plain string: it can come from a link, and `getMineDetail` reports a bad one as not found.
@@ -52,7 +52,7 @@ function OfferContent({
   finalFocus,
   onAccepted,
   onStatus,
-}: OfferModalProps & {
+}: ApplicationModalProps & {
   applicationId: string;
   /** Called with the new assignment details once the offer has been accepted. */
   onAccepted: (result: AcceptedOffer) => void;
@@ -173,13 +173,13 @@ function OfferContent({
  * confirmation, which leads to the assignments page. Opening it is up to the
  * caller.
  */
-export function OfferModal({
+export function ApplicationModal({
   applicationId,
   open,
   onOpenChange,
   finalFocus,
   onStatus,
-}: OfferModalProps) {
+}: ApplicationModalProps) {
   // The confirmation's count is kept apart from `acceptedOpen`, so its content
   // doesn't change as it closes.
   const [accepted, setAccepted] = useState<{ deliverableCount: number } | null>(null);

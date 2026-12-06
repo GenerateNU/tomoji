@@ -26,7 +26,7 @@ import { ApplicationCardList, ApplicationSortSelect } from "./application-card-l
 import { usePrefetchedTabs } from "../hooks/use-prefetched-tabs";
 import { ApplicationFilters } from "./application-filters";
 import { ApplicationsEmptyState } from "./applications-empty-state";
-import { OfferModal } from "./offer-modal";
+import { ApplicationModal } from "./application-modal";
 import { ApplicationRow } from "./application-row";
 import { ApplicationsPagination } from "./applications-pagination";
 import { ApplicationsResultsSkeleton } from "./applications-page-skeleton";
@@ -292,7 +292,7 @@ function ApplicationsContent({
           />
         )}
       </ApplicationTabs>
-      <OfferModal
+      <ApplicationModal
         applicationId={openApplicationId}
         open={modalOpen}
         onOpenChange={changeModalOpen}

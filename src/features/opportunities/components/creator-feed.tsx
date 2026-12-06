@@ -12,7 +12,7 @@ import {
 } from "@remixicon/react";
 import { useState } from "react";
 import { FilterChip } from "@/components/filter-chip";
-import { OfferModal } from "@/features/applications/components/offer-modal";
+import { ApplicationModal } from "@/features/applications/components/application-modal";
 import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
@@ -205,7 +205,7 @@ export function CreatorFeed({ linkedOpportunityId }: { linkedOpportunityId?: str
           onOpenChange={changeModalOpen}
         />
       )}
-      <OfferModal
+      <ApplicationModal
         applicationId={applicationId}
         open={applicationOpen}
         onOpenChange={setApplicationOpen}

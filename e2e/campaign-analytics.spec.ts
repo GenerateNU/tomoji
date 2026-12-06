@@ -719,17 +719,19 @@ test("loads a reactive detail lazily and opens authorized company assignment and
     .not.toBe(before);
   await expect(dialog.getByText("Tracking until campaign ends", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "View assignment details", exact: true }).click();
-  const assignment = page.getByRole("dialog", {
-    name: "Assignment details",
-    exact: true,
-  });
+  const assignment = page
+    .getByRole("dialog", {
+      name: "Debugging with Opus",
+      exact: true,
+    })
+    .last();
   await expect(
-    assignment.getByText("Show how Opus helps build a real project.", {
+    assignment.getByText("Saved approved caption, not the live post caption.", {
       exact: true,
     }),
   ).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(assignment).toBeHidden();
+  await expect(page.getByRole("tab", { name: "Round 2", exact: true })).toBeHidden();
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Post actions", exact: true }).click();
   await page.getByRole("menuitem", { name: "Open dispute", exact: true }).click();
@@ -771,6 +773,200 @@ test("loads a reactive detail lazily and opens authorized company assignment and
       },
     ]),
   );
+});
+
+test("assignment popup shows the post's saved submission round and feedback", async ({ page }) => {
+  await openAnalytics(page);
+  await page.getByRole("tab", { name: /^Posts/ }).click();
+  await page.getByRole("button", { name: "Debugging with Opus", exact: true }).click();
+  await page.getByRole("button", { name: "View assignment details", exact: true }).click();
+  const submission = page.getByRole("dialog", { name: "Debugging with Opus", exact: true }).last();
+  await expect(submission.getByRole("tab", { name: "Round 2", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(
+    submission.getByText("Saved approved caption, not the live post caption.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    submission.getByText("Real bug from my side project.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    submission.getByText("Perfect. Post whenever you’re ready.", { exact: true }),
+  ).toBeVisible();
+  await expect(submission.getByText("Approved", { exact: true })).toBeVisible();
+  await expect(submission.getByText("Base payment", { exact: true })).toHaveCount(0);
+  await expect(submission.getByRole("button", { name: "Approve", exact: true })).toHaveCount(0);
+});
+
+test("assignment popup switches saved rounds without exposing company review actions", async ({
+  page,
+}) => {
+  await openAnalytics(page);
+  await page.getByRole("tab", { name: /^Posts/ }).click();
+  await page.getByRole("button", { name: "Debugging with Opus", exact: true }).click();
+  expect(
+    await page.evaluate(() =>
+      window.campaignAnalyticsFixture.queries.filter((query) =>
+        query.name.startsWith("submissions:"),
+      ),
+    ),
+  ).toEqual([]);
+  await page.getByRole("button", { name: "View assignment details", exact: true }).click();
+  const submission = page.getByRole("dialog", { name: "Debugging with Opus", exact: true }).last();
+  await expect(submission.getByText("Company reviewer", { exact: true })).toBeVisible();
+  await submission.getByRole("tab", { name: "Round 1", exact: true }).click();
+  await expect(submission.getByText("Saved caption for round 1.", { exact: true })).toBeVisible();
+  await expect(
+    submission.getByText("Company feedback for round 1.", { exact: true }),
+  ).toBeVisible();
+  await expect(submission.getByText("Changes requested", { exact: true })).toBeVisible();
+  await expect(
+    submission.getByText("Perfect. Post whenever you’re ready.", { exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    submission.getByRole("button", { name: "Request changes", exact: true }),
+  ).toHaveCount(0);
+  await submission.getByRole("tab", { name: "Round 1", exact: true }).press("ArrowRight");
+  await expect(submission.getByRole("tab", { name: "Round 2", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(submission.getByRole("tab", { name: "Round 2", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  const historyQueries = await page.evaluate(() =>
+    window.campaignAnalyticsFixture.queries.filter((query) => query.name === "submissions:list"),
+  );
+  expect(historyQueries.length).toBeGreaterThan(0);
+  for (const query of historyQueries)
+    expect(query.args).toMatchObject({
+      assignmentId: "assignment-sample-priya-debugging",
+      deliverableId: "deliverable-sample-priya-debugging",
+    });
+  expect(await page.evaluate(() => window.campaignAnalyticsFixture.operations)).toEqual([]);
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "View assignment details", exact: true }),
+  ).toBeFocused();
+});
+
+test("assignment popup keeps the linked submission selected while loading earlier rounds", async ({
+  page,
+}) => {
+  await openAnalytics(page, "submission-pagination");
+  await page.getByRole("tab", { name: /^Posts/ }).click();
+  await page.getByRole("button", { name: "Debugging with Opus", exact: true }).click();
+  await page.getByRole("button", { name: "View assignment details", exact: true }).click();
+  const submission = page.getByRole("dialog", { name: "Debugging with Opus", exact: true }).last();
+  await expect(
+    submission.getByRole("tab", { name: "Post submission", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(
+    submission.getByText("Saved approved caption, not the live post caption.", { exact: true }),
+  ).toBeVisible();
+  await submission.getByRole("button", { name: "Load earlier rounds", exact: true }).click();
+  await expect(submission.getByRole("tab", { name: "Round 2", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(
+    submission.getByRole("button", { name: "Load earlier rounds", exact: true }),
+  ).toHaveCount(0);
+  await submission.getByRole("tab", { name: "Round 10", exact: true }).click();
+  await expect(submission.getByText("Saved caption for round 10.", { exact: true })).toBeVisible();
+});
+
+test("assignment popup preserves a linked submission when history is empty", async ({ page }) => {
+  await openAnalytics(page, "submission-no-history");
+  await page.getByRole("tab", { name: /^Posts/ }).click();
+  await page.getByRole("button", { name: "Debugging with Opus", exact: true }).click();
+  await page.getByRole("button", { name: "View assignment details", exact: true }).click();
+  const submission = page.getByRole("dialog", { name: "Debugging with Opus", exact: true }).last();
+  await expect(
+    submission.getByRole("tab", { name: "Post submission", exact: true }),
+  ).toHaveAttribute("aria-selected", "true");
+  await expect(
+    submission.getByText("Saved approved caption, not the live post caption.", { exact: true }),
+  ).toBeVisible();
+});
+
+test("assignment popup handles loading, missing data and retry without leaking a different deliverable", async ({
+  page,
+}) => {
+  await openAnalytics(page, "submission-loading");
+  await page.getByRole("tab", { name: /^Posts/ }).click();
+  await page.getByRole("button", { name: "Debugging with Opus", exact: true }).click();
+  await page.getByRole("button", { name: "View assignment details", exact: true }).click();
+  const submission = page.getByRole("dialog", { name: "Debugging with Opus", exact: true }).last();
+  await expect(submission.getByRole("status")).toBeVisible();
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("submission-error"));
+  await expect(
+    submission.getByText("We couldn’t load this submission. It may no longer be available.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await page.evaluate(() => window.campaignAnalyticsFixture.ready());
+  await submission.getByRole("button", { name: "Try again", exact: true }).click();
+  await expect(
+    submission.getByText("Saved approved caption, not the live post caption.", { exact: true }),
+  ).toBeVisible();
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("submission-mismatched"));
+  await expect(
+    submission.getByText("No submissions are available for this assignment.", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    submission.getByText("Saved approved caption, not the live post caption.", { exact: true }),
+  ).toHaveCount(0);
+});
+
+test("assignment popup requests the selected round's private media and changes content with the round", async ({
+  page,
+}) => {
+  await openAnalytics(page, "submission-media");
+  await page.getByRole("tab", { name: /^Posts/ }).click();
+  await page.getByRole("button", { name: "Debugging with Opus", exact: true }).click();
+  expect(await page.evaluate(() => window.campaignAnalyticsFixture.operations)).toEqual([]);
+  await page.getByRole("button", { name: "View assignment details", exact: true }).click();
+  const submission = page.getByRole("dialog", { name: "Debugging with Opus", exact: true }).last();
+  await expect
+    .poll(() => page.evaluate(() => window.campaignAnalyticsFixture.operations))
+    .toContainEqual({
+      name: "media:getVideoUrl",
+      args: { mediaId: "round2-video" },
+    });
+  await submission.getByRole("tab", { name: "Round 1", exact: true }).click();
+  await expect(submission.getByText("Saved caption for round 1.", { exact: true })).toBeVisible();
+  await expect(submission.locator("video")).toHaveCount(0);
+});
+
+test("assignment popup stays usable on desktop and mobile", async ({ page }) => {
+  await openAnalytics(page);
+  await page.getByRole("tab", { name: /^Posts/ }).click();
+  await page.getByRole("button", { name: "Debugging with Opus", exact: true }).click();
+  await page.getByRole("button", { name: "View assignment details", exact: true }).click();
+  const submission = page.getByRole("dialog", { name: "Debugging with Opus", exact: true }).last();
+  await expect(submission.getByRole("tab", { name: "Round 2", exact: true })).toBeVisible();
+  for (const viewport of [
+    { width: 1512, height: 982, name: "desktop" },
+    { width: 390, height: 844, name: "mobile" },
+  ]) {
+    await page.setViewportSize(viewport);
+    await expect(submission.getByRole("button", { name: "Close", exact: true })).toBeVisible();
+    const bounds = await submission.boundingBox();
+    expect(bounds!.x).toBeGreaterThanOrEqual(0);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width);
+    await submission
+      .getByText("Perfect. Post whenever you’re ready.", { exact: true })
+      .scrollIntoViewIfNeeded();
+    await expect(
+      submission.getByText("Perfect. Post whenever you’re ready.", { exact: true }),
+    ).toBeVisible();
+    // Fixture-based previews inspect production layout, not live media integration.
+    await page.screenshot({
+      path: test.info().outputPath(`assignment-submission-${viewport.name}.png`),
+      animations: "disabled",
+    });
+  }
 });
 
 test("tracks posts through a paused campaign and stops when the campaign closes", async ({

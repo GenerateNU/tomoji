@@ -193,8 +193,15 @@ Post details show **Tracking until campaign ends** for an ongoing campaign, or
 Posts have server-backed search, creator filtering, sorting, and pagination. Opening
 a row fetches its current detail separately. Saved submission media uses the existing
 private media reader. View post on X and copy actions use the real post URL/ID.
-Assignment details use the company-authorized assignment/brief reads; company admins
-can open the existing evidence/dispute flow with the assignment and post already
+**View assignment details** opens read-only submission history in the sandbox's
+two-column layout: saved caption/video and review status, beside the creator's note
+and recorded review feedback. It uses company-authorized `submissions.get` and
+`submissions.list` reads, initially selecting the exact submission linked to the post.
+Earlier rounds load on demand; absolute round numbers appear only once the complete
+history is known. Notes use their stored submission/review timestamps. Review author
+types are labeled accurately rather than assuming the current viewer wrote the feedback.
+Private videos and profile photos use the existing authorized media readers.
+Company admins can open the existing evidence/dispute flow with the assignment and post already
 selected. Other members can read details but cannot open a dispute. Every operation
 still enforces its own server permissions.
 

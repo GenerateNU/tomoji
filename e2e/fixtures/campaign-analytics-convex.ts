@@ -1,5 +1,6 @@
-import { useSyncExternalStore } from "react";
-import { getFunctionName, type FunctionReference } from "convex/server";
+import { useState, useSyncExternalStore } from "react";
+import { getFunctionName, type FunctionReference, type FunctionReturnType } from "convex/server";
+import type { api } from "@convex/_generated/api";
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import type {
@@ -84,6 +85,53 @@ function currentCampaign(): Doc<"campaigns"> {
     return { ...campaign, status: "closed", closedAt: closedAt ?? fixtureNow };
   }
   return { ...campaign, status: fixture.mode === "tracking-paused" ? "paused" : "open" };
+}
+
+type Submission = FunctionReturnType<typeof api.submissions.get>;
+
+/** Saved draft records deliberately differ from the live post's caption. */
+function submissionRounds(): Submission[] {
+  const postId = "sample-priya-debugging";
+  const count = fixture.mode === "submission-pagination" ? 10 : 2;
+  return Array.from({ length: count }, (_, index): Submission => {
+    const round = index + 1;
+    const isPost = round === 2;
+    const base = {
+      _id: (isPost ? `submission-${postId}` : `submission-round-${round}`) as Id<"submissions">,
+      _creationTime: fixtureNow - (count - index) * ANALYTICS_DAY,
+      assignmentId: `assignment-${postId}` as Id<"assignments">,
+      deliverableId: `deliverable-${postId}` as Id<"deliverables">,
+      draftDescription: isPost
+        ? "Real bug from my side project."
+        : `Creator note for round ${round}.`,
+      caption: isPost
+        ? "Saved approved caption, not the live post caption."
+        : `Saved caption for round ${round}.`,
+      mediaId:
+        fixture.mode === "submission-media" && isPost
+          ? ("round2-video" as Id<"mediaUploads">)
+          : undefined,
+      usesAiReview: false,
+      closedWithoutReview: false,
+    };
+    return isPost
+      ? {
+          ...base,
+          status: "approved",
+          reviewedAt: base._creationTime + 3600_000,
+          reviewerType: "companyUser",
+          reviewedBy: "reviewer1" as Id<"companyUsers">,
+          reviewNote: "Perfect. Post whenever you’re ready.",
+        }
+      : {
+          ...base,
+          status: "changesRequested",
+          reviewedAt: base._creationTime + 3600_000,
+          reviewerType: "companyUser",
+          reviewedBy: "reviewer1" as Id<"companyUsers">,
+          reviewNote: `Company feedback for round ${round}.`,
+        };
+  }).reverse();
 }
 
 function postRows(): PostRow[] {
@@ -230,6 +278,8 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
     paginationOpts: { cursor: string | null; numItems: number };
     assignmentId?: string;
     opportunityId?: string;
+    submissionId?: string;
+    deliverableId?: string;
   };
   if (name === "campaignAnalytics:spendHistory")
     return {
@@ -329,6 +379,15 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
       isPartial: false,
     } satisfies PostDetail;
   }
+  if (name === "submissions:get") {
+    if (fixture.mode === "submission-loading") return undefined;
+    if (fixture.mode === "submission-error") throw new ConvexError({ code: "not_found" });
+    const source = submissionRounds().find((round) => round._id === params.submissionId);
+    if (!source) throw new ConvexError({ code: "not_found" });
+    return fixture.mode === "submission-mismatched"
+      ? { ...source, deliverableId: "another-deliverable" }
+      : source;
+  }
   if (name === "assignments:get")
     return {
       _id: params.assignmentId,
@@ -355,6 +414,39 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
     ];
   throw new Error(`Unexpected analytics query: ${name}`);
 }
+/** Paginated history uses the same assignment/deliverable keys as the public query. */
+export function usePaginatedQuery(
+  reference: FunctionReference<"query">,
+  args: { assignmentId: Id<"assignments">; deliverableId: Id<"deliverables"> } | "skip",
+  options: { initialNumItems: number },
+) {
+  useFixture();
+  const [limit, setLimit] = useState(options.initialNumItems);
+  const name = getFunctionName(reference);
+  if (name !== "submissions:list") throw new Error(`Unexpected paginated query: ${name}`);
+  if (args === "skip") return { results: [], status: "LoadingFirstPage", loadMore: () => {} };
+  const queryArgs = { ...args, paginationOpts: { cursor: null, numItems: limit } };
+  if (
+    !fixture.queries.some(
+      (query) => query.name === name && JSON.stringify(query.args) === JSON.stringify(queryArgs),
+    )
+  ) {
+    fixture.queries.push({ name, args: queryArgs });
+  }
+  const rounds =
+    fixture.mode === "submission-no-history"
+      ? []
+      : submissionRounds().filter(
+          (round) =>
+            round.assignmentId === args.assignmentId && round.deliverableId === args.deliverableId,
+        );
+  return {
+    results: rounds.slice(0, limit),
+    status: rounds.length > limit ? "CanLoadMore" : "Exhausted",
+    loadMore: (count: number) => setLimit((previous) => previous + count),
+  };
+}
+
 export function useAction(reference: FunctionReference<"action">) {
   return async (args: unknown) => {
     const name = getFunctionName(reference);

@@ -368,10 +368,18 @@ export function AnalyticsPostDetail({
       {post.assignmentId && (
         <>
           <AnalyticsAssignmentDialog
+            campaignId={campaignId}
             assignmentId={post.assignmentId}
             deliverableId={post.deliverableId ?? undefined}
+            submissionId={post.submissionId}
+            title={post.title}
+            creator={post.creator}
             open={assignmentOpen}
             onOpenChange={setAssignmentOpen}
+            onCampaignClick={() => {
+              setAssignmentOpen(false);
+              onOpenChange(false);
+            }}
           />
           <AnalyticsDisputeDialog
             assignmentId={post.assignmentId}

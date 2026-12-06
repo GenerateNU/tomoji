@@ -20,6 +20,10 @@ export const postsTable = defineTable({
   // Denormalized from the assignment so companies can list a campaign's posts
   // by index. It can't change: an assignment never moves campaigns.
   campaignId: v.id("campaigns"),
+  // Denormalized the same way, so a creator's own posts can be read without
+  // walking every assignment they have. It can't change: a post belongs to the
+  // creator who submitted it.
+  creatorId: v.id("creators"),
   url: v.string(),
   // The numeric id from the link. Every post with a given id belongs to one
   // submission, so one X post can't count twice under different link formats.
@@ -64,6 +68,8 @@ export const postsTable = defineTable({
   .index("by_submissionId_and_isActive", ["submissionId", "isActive"])
   .index("by_campaignId_and_isActive", ["campaignId", "isActive"])
   .index("by_xPostId", ["xPostId"])
+  // A creator's own posts, newest first, for their profile stats and activity.
+  .index("by_creatorId_and_isActive_and_postedAt", ["creatorId", "isActive", "postedAt"])
   // The daily X sync reads verified, active posts by when they were first verified.
   .index("by_isVerified_and_isActive_and_firstVerifiedAt", [
     "isVerified",

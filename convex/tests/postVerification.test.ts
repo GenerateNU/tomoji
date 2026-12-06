@@ -123,6 +123,7 @@ async function seedVideoPost(t: TestConvex) {
     return await ctx.db.insert("posts", {
       submissionId,
       campaignId: assignment!.campaignId,
+      creatorId: assignment!.creatorId,
       url: POST_URL,
       xPostId: XPOST_ID,
       isActive: true,

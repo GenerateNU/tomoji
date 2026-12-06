@@ -36,6 +36,7 @@ export const postView = schema
     "firstVerifiedAt",
     "removedAt",
     "captionCheck",
+    "videoCheck",
     "views",
     "viewsUpdatedAt",
     "likes",
@@ -61,6 +62,7 @@ export function toPostView(post: Doc<"posts">): PostView {
     "firstVerifiedAt",
     "removedAt",
     "captionCheck",
+    "videoCheck",
     "views",
     "viewsUpdatedAt",
     "likes",
@@ -202,6 +204,7 @@ export async function createPost(
   return await ctx.db.insert("posts", {
     submissionId: submission._id,
     campaignId: assignment.campaignId,
+    creatorId,
     url,
     xPostId,
     isActive: true,
@@ -320,6 +323,7 @@ export async function replacePost(
   const newPostId = await ctx.db.insert("posts", {
     submissionId: post.submissionId,
     campaignId: post.campaignId,
+    creatorId,
     url,
     xPostId,
     isActive: true,

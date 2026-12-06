@@ -871,6 +871,7 @@ export async function seedPost(t: TestConvex, assignmentId: Id<"assignments">) {
     return await ctx.db.insert("posts", {
       submissionId,
       campaignId: assignment.campaignId,
+      creatorId: assignment.creatorId,
       url: `https://x.com/creator/status/${xPostId}`,
       xPostId,
       isActive: true,

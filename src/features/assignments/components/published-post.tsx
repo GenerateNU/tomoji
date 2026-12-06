@@ -1,8 +1,9 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import type { Doc, Id } from "@convex/_generated/dataModel";
+import type { Id } from "@convex/_generated/dataModel";
 import { useAction, useMutation } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { useId, useRef, useState, type FormEvent } from "react";
 import { ConvexError } from "convex/values";
 import { RiCloseLine, RiTimeLine } from "@remixicon/react";
@@ -24,11 +25,14 @@ import { SubmissionPreview } from "./submission-preview";
 import { SubmittedVideo } from "./submitted-video";
 import { VideoSkeleton } from "./video-preview";
 
+/** What `posts.list` serves, which omits the document's internal earnings bookkeeping. */
+type PostView = FunctionReturnType<typeof api.posts.list>["page"][number];
+
 type PublishedPostProps = {
   submissionId: Id<"submissions">;
   caption: string | undefined;
   startOpen: boolean;
-  post: Doc<"posts"> | undefined;
+  post: PostView | undefined;
   active: boolean;
   mediaId?: Id<"mediaUploads">;
 };

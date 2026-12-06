@@ -198,6 +198,14 @@ a deployment that never ran it, so each removal is recorded here.
   `creator_<userId>` value with `creator_` plus a random suffix. Removed with
   `creators.username` and its `by_username` index, which the creator profile
   rework deleted.
+- `posts:backfillCreators` was a one-off internal mutation, never registered in
+  `runAll`. It filled `posts.creatorId` on posts written before that field
+  existed, deriving it from the post's submission and assignment, and skipped a
+  post whose submission or assignment was missing. Removed in the change that
+  made `creatorId` required, so a deployment still holding posts without it will
+  have its schema push rejected. For a development deployment, reseed; see
+  [Recovering an unmigrated deployment](#recovering-an-unmigrated-deployment)
+  for the general shape of restoring a removed backfill instead.
 - `2026_10_25_backfill_opportunity_niches.ts` and
   `2026_10_25_backfill_creator_niches.ts` exported `backfillOpportunityNiches`
   and `backfillCreatorNiches`. Each moved a legacy `niches` array into

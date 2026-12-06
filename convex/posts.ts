@@ -9,9 +9,11 @@ import {
   creatorMutation,
   creatorContext,
   creatorQuery,
-  operatorMutation,
   operatorAction,
+  authedMutation,
+  authedContext,
   requireCallerViewer,
+  requireCallerReviewerViewer,
 } from "./lib/functions";
 import {
   createPost,
@@ -27,15 +29,16 @@ import {
   postListFilters,
   postEngagement,
   postReplacement,
-  postVerification,
   postView,
+  publishedVerification,
+  startPostVerificationRead,
+  verifyPostFromX,
   toPostView,
   replacePost,
   requirePost,
   unverifyPost,
   updatePostEngagement,
   updatePostViews,
-  verifyPost,
 } from "./models/posts";
 import { getPostSummary, postSummary, postSummaryRange } from "./models/postSummaries";
 import { requireCallerCreatorId } from "./models/users";
@@ -132,19 +135,58 @@ export const replace = creatorMutation({
   },
 });
 
-/**
- * Marks a post verified after an operator checks it against the approved
- * submission, with `postedAt` read off the post on X.
- *
- * @throws `not_found` if the post doesn't exist.
- * @throws `invalid_state` if the assignment isn't active, the post is already
- * verified, or `postedAt` isn't a past Unix time in whole milliseconds.
- */
-export const verify = operatorMutation({
-  args: { postId: v.id("posts"), ...postVerification.fields },
+/** Authorizes the reviewer and names the post to read, before any paid X lookup. */
+export const beginVerify = internalQuery({
+  args: { postId: v.id("posts") },
+  returns: v.object({ xPostId: v.string() }),
+  handler: async (ctx, { postId }) => {
+    const { user } = await authedContext(ctx);
+    const viewer = await requireCallerReviewerViewer(ctx, user);
+    return await startPostVerificationRead(ctx, viewer, postId);
+  },
+});
+
+/** Applies a reading of the live post to the same post the reviewer was authorized for. */
+export const applyVerify = internalMutation({
+  args: { postId: v.id("posts"), published: publishedVerification },
   returns: postView,
-  handler: async (ctx, { postId, ...verification }) => {
-    return toPostView(await verifyPost(ctx, postId, verification));
+  handler: async (ctx, { postId, published }) => {
+    const { user } = await authedContext(ctx);
+    const viewer = await requireCallerReviewerViewer(ctx, user);
+    return toPostView(await verifyPostFromX(ctx, postId, published, viewer));
+  },
+});
+
+/**
+ * Marks a post verified after a reviewer checks it against the approved
+ * submission. Operators and company users may both verify; a company user only
+ * reaches their own company's posts. `postedAt` and the day-zero counts come
+ * from X, so nobody types them.
+ *
+ * @throws `forbidden` if the caller is a creator, who would be confirming
+ * their own payout.
+ * @throws `not_found` if the post doesn't exist or the caller may not see it.
+ * @throws `invalid_state` if the assignment isn't active or the post is
+ * already verified.
+ * @throws `misconfigured` if the X bearer token isn't set.
+ */
+export const verify = action({
+  args: { postId: v.id("posts") },
+  returns: postView,
+  handler: async (ctx, { postId }): Promise<Infer<typeof postView>> => {
+    await requireIdentity(ctx);
+    const { xPostId } = await ctx.runQuery(internal.posts.beginVerify, { postId });
+    const token = env.X_BEARER_TOKEN?.trim();
+    if (!token) throw apiError("misconfigured", { reason: "x_bearer_token_missing" });
+    const published = await getXPostForCaptionCheck(token, xPostId);
+    return await ctx.runMutation(internal.posts.applyVerify, {
+      postId,
+      published: {
+        postedAt: published.postedAt,
+        views: published.views,
+        engagement: published.engagement,
+      },
+    });
   },
 });
 
@@ -152,14 +194,16 @@ export const verify = operatorMutation({
  * Marks a verified post unverified, for example when it doesn't match the
  * approved submission. The creator can then fix the link.
  *
- * @throws `not_found` if the post doesn't exist.
+ * @throws `forbidden` if the caller is a creator.
+ * @throws `not_found` if the post doesn't exist or the caller may not see it.
  * @throws `invalid_state` if the assignment isn't active or the post isn't verified.
  */
-export const unverify = operatorMutation({
+export const unverify = authedMutation({
   args: { postId: v.id("posts") },
   returns: postView,
   handler: async (ctx, args) => {
-    return toPostView(await unverifyPost(ctx, args.postId));
+    const viewer = await requireCallerReviewerViewer(ctx, ctx.user);
+    return toPostView(await unverifyPost(ctx, args.postId, viewer));
   },
 });
 

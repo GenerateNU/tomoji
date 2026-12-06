@@ -93,6 +93,11 @@ For application, assignment, submission, and payout reads, `requireCallerViewer`
 own missing-row errors and resource-specific rules. Do not apply that ownership policy
 to opportunity discovery or private media reads, which have different visibility rules.
 
+Two variants narrow who the scope is resolved for. `requireCallerAdminViewer` makes a
+company caller an admin of their company. `requireCallerReviewerViewer` refuses
+creators outright, for routes where someone signs off on another party's work, such
+as `posts.verify`.
+
 ## Accounts, invites, and the operator org
 
 Nobody signs themselves up. An operator sends a WorkOS invitation, and the account

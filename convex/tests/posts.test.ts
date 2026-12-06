@@ -7,6 +7,7 @@ import { deactivateUser } from "../models/users";
 import schema from "../schema";
 import {
   expectApiError,
+  seedCampaign,
   seedOneSubmission,
   seedOperator,
   seedUser,
@@ -241,57 +242,153 @@ describe("posts.replace", () => {
 });
 
 describe("posts.verify", () => {
-  test("lets an operator verify a post", async () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  const PUBLISHED_AT = new Date("2026-03-04T10:00:00.000Z").getTime();
+
+  /** Answers the single-post lookup the verify action makes. */
+  function stubPublished(fields: Record<string, unknown> = {}) {
+    vi.stubEnv("X_BEARER_TOKEN", "fixture-token");
+    const lookup = vi.fn().mockResolvedValue(
+      Response.json({
+        data: {
+          id: POST_URL.split("/").at(-1),
+          text: "Shipped it",
+          author_id: "100",
+          created_at: new Date(PUBLISHED_AT).toISOString(),
+          ...fields,
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", lookup);
+    return lookup;
+  }
+
+  test("takes the publish time from X rather than from the caller", async () => {
     const t = convexTest(schema, modules);
     const { postId } = await seedPost(t);
     const asOperator = await seedOperator(t, "operator");
+    stubPublished();
 
-    const post = await asOperator.mutation(api.posts.verify, { postId, postedAt: Date.now() });
+    const post = await asOperator.action(api.posts.verify, { postId });
 
-    expect(post.isVerified).toBe(true);
+    expect(post).toMatchObject({ isVerified: true, postedAt: PUBLISHED_AT });
   });
 
-  test("rejects the creator and the owning company", async () => {
+  test("lets the owning company verify, and stores the reading as day-zero counts", async () => {
     const t = convexTest(schema, modules);
     const { fixture, postId } = await seedPost(t);
+    stubPublished({
+      public_metrics: { impression_count: 900, like_count: 12, reply_count: 3, quote_count: 1 },
+    });
 
-    for (const caller of [fixture.asCreator, fixture.asCompany]) {
-      await expectApiError(
-        () => caller.mutation(api.posts.verify, { postId, postedAt: Date.now() }),
-        "forbidden",
-      );
-    }
+    const post = await fixture.asCompany.action(api.posts.verify, { postId });
+
+    expect(post).toMatchObject({
+      isVerified: true,
+      views: 900,
+      likes: 12,
+      comments: 3,
+      quotes: 1,
+    });
+  });
+
+  test("hides the post from another company", async () => {
+    const t = convexTest(schema, modules);
+    const { postId } = await seedPost(t);
+    const { asCompany: rival } = await seedCampaign(t, { subject: "rival", orgId: "org_rival" });
+    const lookup = stubPublished();
+
+    await expectApiError(() => rival.action(api.posts.verify, { postId }), "not_found");
+    // Authorization comes before the billed lookup.
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  test("refuses the creator, who would be confirming their own payout", async () => {
+    const t = convexTest(schema, modules);
+    const { fixture, postId } = await seedPost(t);
+    const lookup = stubPublished();
+
+    await expectApiError(() => fixture.asCreator.action(api.posts.verify, { postId }), "forbidden");
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  test("refuses a second verification", async () => {
+    const t = convexTest(schema, modules);
+    const { postId } = await seedPost(t);
+    const asOperator = await seedOperator(t, "operator");
+    stubPublished();
+    await asOperator.action(api.posts.verify, { postId });
+
+    await expectApiError(
+      () => asOperator.action(api.posts.verify, { postId }),
+      "invalid_state",
+      "post_already_verified",
+    );
   });
 
   test("rejects a signed-out caller", async () => {
     const t = convexTest(schema, modules);
     const { postId } = await seedPost(t);
-    await expectApiError(
-      () => t.mutation(api.posts.verify, { postId, postedAt: Date.now() }),
-      "not_authenticated",
-    );
+    stubPublished();
+
+    await expectApiError(() => t.action(api.posts.verify, { postId }), "not_authenticated");
   });
 });
 
 describe("posts.unverify", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  /** Verifies the post without going through X, so unverify is tested on its own. */
+  async function seedVerifiedPost(t: TestConvex) {
+    const seeded = await seedPost(t);
+    await t.run(async (ctx) => {
+      await ctx.db.patch("posts", seeded.postId, { isVerified: true, postedAt: Date.now() });
+    });
+    return seeded;
+  }
+
   test("lets an operator unverify a verified post", async () => {
     const t = convexTest(schema, modules);
-    const { postId } = await seedPost(t);
+    const { postId } = await seedVerifiedPost(t);
     const asOperator = await seedOperator(t, "operator");
-    await asOperator.mutation(api.posts.verify, { postId, postedAt: Date.now() });
 
     const post = await asOperator.mutation(api.posts.unverify, { postId });
 
     expect(post.isVerified).toBe(false);
   });
 
-  test("rejects the creator and the owning company", async () => {
+  test("lets the owning company undo its own verification", async () => {
     const t = convexTest(schema, modules);
-    const { fixture, postId } = await seedPost(t);
+    const { fixture, postId } = await seedVerifiedPost(t);
 
-    for (const caller of [fixture.asCreator, fixture.asCompany]) {
-      await expectApiError(() => caller.mutation(api.posts.unverify, { postId }), "forbidden");
-    }
+    const post = await fixture.asCompany.mutation(api.posts.unverify, { postId });
+
+    expect(post.isVerified).toBe(false);
+  });
+
+  test("hides the post from another company", async () => {
+    const t = convexTest(schema, modules);
+    const { postId } = await seedVerifiedPost(t);
+    const { asCompany: rival } = await seedCampaign(t, { subject: "rival", orgId: "org_rival" });
+
+    await expectApiError(() => rival.mutation(api.posts.unverify, { postId }), "not_found");
+  });
+
+  test("refuses the creator", async () => {
+    const t = convexTest(schema, modules);
+    const { fixture, postId } = await seedVerifiedPost(t);
+
+    await expectApiError(
+      () => fixture.asCreator.mutation(api.posts.unverify, { postId }),
+      "forbidden",
+    );
   });
 });
 

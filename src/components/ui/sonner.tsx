@@ -4,6 +4,7 @@ import type { CSSProperties } from "react";
 import { RiAlertFill } from "@remixicon/react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 import { IconContainer } from "@/components/icon-container";
+import { cn } from "@/lib/utils";
 
 /**
  * Shares accessible toast feedback and the application's color tokens.
@@ -12,10 +13,13 @@ import { IconContainer } from "@/components/icon-container";
  * `font-medium` span), and a subtle action button. Centered at the bottom,
  * with no close button: toasts dismiss themselves after a few seconds.
  */
-export function Toaster({ style, toastOptions, ...props }: ToasterProps) {
+export function Toaster({ className, style, toastOptions, ...props }: ToasterProps) {
   return (
     <Sonner
       theme="light"
+      // On phones Sonner insets the strip 16px but keeps it 100% wide, so it
+      // overhangs the right edge; letting it fill between the insets centers it.
+      className={cn("max-[600px]:w-auto!", className)}
       position="bottom-center"
       icons={{
         success: <IconContainer tone="success" />,
@@ -29,6 +33,10 @@ export function Toaster({ style, toastOptions, ...props }: ToasterProps) {
           "--normal-text": "var(--color-gray-950)",
           "--normal-border": "transparent",
           "--border-radius": "var(--radius)",
+          // Sonner centers a strip this wide and pins toasts to its left edge.
+          // Toasts here are as wide as their message, so the strip is as wide
+          // as the widest toast and each toast centers itself inside it.
+          "--width": "min(calc(100vw - 2rem), 44rem)",
           ...style,
         } as CSSProperties
       }
@@ -39,7 +47,7 @@ export function Toaster({ style, toastOptions, ...props }: ToasterProps) {
         ...toastOptions,
         classNames: {
           toast:
-            "w-max! max-w-[min(calc(100vw-2rem),44rem)]! gap-3! p-3! text-body! shadow-overlay! transition-none!",
+            "inset-x-0! mx-auto! w-max! max-w-[min(calc(100vw-2rem),44rem)]! gap-3! p-3! text-body! shadow-overlay! transition-none!",
           icon: "m-0! size-auto!",
           content: "min-w-0!",
           title: "truncate font-normal! text-gray-700! [&_.font-medium]:text-foreground",

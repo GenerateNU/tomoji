@@ -15,7 +15,7 @@ import {
   type CompanyPayout,
 } from "../lib/payout-format";
 import { describePaymentIssue } from "../lib/payout-issues";
-import { CreatorHeading, DetailList, DetailRow, useCreatorName } from "./payout-details";
+import { CreatorHeading, DetailList, DetailRow } from "./payout-details";
 
 /**
  * Figma "Payment Receipt" for an approved payout. Date Paid is when the money
@@ -56,7 +56,6 @@ function ReceiptBody({
   isAdmin: boolean;
   onClose: () => void;
 }) {
-  const name = useCreatorName(payout.creatorId);
   const retry = useMutation(api.payments.retry);
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -84,7 +83,7 @@ function ReceiptBody({
   return (
     <div className="flex flex-col gap-6">
       <p className="text-body-sm text-gray-500">Review payment receipt</p>
-      <CreatorHeading name={name} />
+      <CreatorHeading creatorId={payout.creatorId} />
       <DetailList>
         <DetailRow label="Campaign">{payout.campaignTitle ?? "Deleted campaign"}</DetailRow>
         <DetailRow label="Amount Paid">

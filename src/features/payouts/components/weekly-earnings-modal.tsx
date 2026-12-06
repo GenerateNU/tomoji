@@ -2,7 +2,7 @@
 
 import { Modal } from "@/components/modal";
 import { formatCurrency, type CompanyPayout } from "../lib/payout-format";
-import { CreatorHeading, DetailList, DetailRow, useCreatorName } from "./payout-details";
+import { CreatorHeading, DetailList, DetailRow } from "./payout-details";
 
 /**
  * Figma "Weekly Earnings", opened from the row menu's View earnings: one
@@ -30,13 +30,12 @@ export function WeeklyEarningsModal({
 }
 
 function EarningsBody({ payout }: { payout: CompanyPayout }) {
-  const name = useCreatorName(payout.creatorId);
   const money = (cents: number) => formatCurrency(cents, payout.currency);
 
   return (
     <div className="flex flex-col gap-6">
       <p className="text-body-sm text-gray-500">Review weekly earnings per creator</p>
-      <CreatorHeading name={name} />
+      <CreatorHeading creatorId={payout.creatorId} />
       <DetailList>
         <DetailRow label="Campaign">{payout.campaignTitle ?? "Deleted campaign"}</DetailRow>
         <DetailRow label="Assignment ID" mono>

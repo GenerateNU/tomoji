@@ -144,6 +144,46 @@ Browser tests use isolated Convex and authentication fixtures. Their screenshots
 verify layout and interaction states, not live Stripe, WorkOS email, X authorization,
 or S3 behavior.
 
+### Campaign analytics
+
+`/campaigns/[campaignId]/analytics` opens the campaign's Spend, Performance, and
+Posts tabs. This frontend follows the [designer sandbox](https://tomoji-sandbox.abrams-ni.workers.dev/ohani/company/campaigns/opus-5-5/analytics),
+which supersedes the earlier Figma analytics frames. The shared campaign workspace
+reads `campaigns.get` and checks the company account before rendering opportunities
+or analytics. Campaign detail routes use a compact global navigation rail without
+changing the saved sidebar preference. The global company Analytics item remains
+disabled; this page covers one campaign.
+
+This first hi-fi implementation uses **sample data**, labeled on the page. The
+campaign name and access check are live; analytics amounts, budget, creators,
+opportunities, posts, and history are synthetic and never saved to Convex. The
+Preview data selector switches populated and empty states. There are no provider
+calls or analytics mutations, and refresh is not connected to X.
+
+`features/campaigns/analytics/types.ts` defines the presentation contract and
+`sample-data.ts` supplies a coherent dataset whose post, opportunity, daily metric,
+and weekly spending totals reconcile. Amounts are minor units. Campaign performance
+shows daily activity; individual post history shows cumulative metrics. Spend range
+selection covers the past 4, 6, or 12 weeks; summary cards cover the whole sample
+campaign. Opportunities with no posts remain in breakdown tables. Projections are
+intentionally absent from the current design.
+
+Posts support combined search and creator filtering, sortable Assignment/Creator/
+Opportunity/Date posted/Views/Spent columns, and a row-opened detail dialog. Details
+include a media placeholder, creator/caption, metric chart, tracking period, and
+spend/payment-cap breakdown. Sample posts have no real external links or media;
+assignment, X, link-copy, and dispute actions stay disabled. Copy post ID copies the
+explicitly synthetic ID. The shared workspace retains the campaign edit/end actions
+and the post-creation introduction from the campaign flow. Empty-post campaigns
+omit search and table controls; no-match
+search results preserve filters and offer a clear action.
+
+Desktop/mobile browser tests render the same components against isolated fixtures;
+they do not verify live X metrics or financial data. Campaign aggregation queries,
+historical engagement collection, and real post actions remain separate work. Do
+not calculate real totals by adding up a single paginated result or substitute
+these samples for API data.
+
 ### Company settings
 
 `features/settings/` holds the settings modal that company users open from the account

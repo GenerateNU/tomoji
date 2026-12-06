@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { Toaster } from "sonner";
 import { CampaignList } from "@/features/campaigns/components/campaign-list";
 import ProtectedError from "@/app/(protected)/error";
 import { fixture } from "./campaigns-convex";
@@ -33,5 +34,6 @@ createRoot(document.getElementById("root")!).render(
   // Creating a campaign is a modal on the list now (`?create=campaign`).
   <Boundary>
     <CampaignList />
+    <Toaster />
   </Boundary>,
 );

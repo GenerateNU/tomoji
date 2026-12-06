@@ -31,7 +31,9 @@ async function openCampaigns(page: Page, scenario = "company", path = "/") {
         body: '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body><main id="root"></main><script type="module" src="/app.js"></script></body></html>',
       });
   });
-  await page.goto(`http://campaigns.test${path}?scenario=${scenario}`);
+  const url = new URL(path, "http://campaigns.test");
+  url.searchParams.set("scenario", scenario);
+  await page.goto(url.toString());
 }
 
 test("shows live campaigns by default and resets pagination when the tab changes", async ({
@@ -132,77 +134,132 @@ test("captures the responsive campaign list", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-/** Fills the details step of the create flow. */
-async function fillDetails(page: Page) {
-  await page.getByLabel("Campaign Name").fill("  Developer launch  ");
-  await page
-    .getByLabel("Campaign Description")
-    .fill("Show a practical workflow using our platform.");
-  await page.getByLabel("Budget", { exact: true }).fill("1250.05");
-  await page.getByLabel("Start Date").fill("2026-10-15");
+/** Opens the creation modal from the list and fills its current fields. */
+async function openCreate(page: Page) {
+  await page.getByRole("button", { name: "Create campaign", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Create campaign", exact: true })).toBeVisible();
 }
 
-test("reviews and saves an exact draft payload once, then returns to the list", async ({
+async function fillDetails(page: Page) {
+  const dialog = page.getByRole("dialog", { name: "Create campaign", exact: true });
+  await dialog
+    .getByRole("textbox", { name: "Campaign name", exact: true })
+    .fill("  Developer launch  ");
+  await dialog
+    .getByRole("textbox", { name: "Description", exact: true })
+    .fill("Show a practical workflow using our platform.");
+  await dialog.getByRole("textbox", { name: "Budget", exact: true }).fill("1250.05");
+}
+
+test("saves an exact draft payload once from the modal and returns to the list", async ({
   page,
 }) => {
-  await openCampaigns(page, "company", "/new");
-  const navigations: string[] = [];
-  page.on("console", (message) => navigations.push(message.text()));
-  await expect(page.getByLabel("End Date")).toHaveCount(0);
+  const now = Date.parse("2026-12-05T12:00:00Z");
+  await page.clock.setFixedTime(now);
+  await openCampaigns(page);
+  await openCreate(page);
   await fillDetails(page);
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { name: "Review" })).toBeVisible();
-  await expect(page.getByText("Campaign Duration")).toHaveCount(0);
-  await expect(page.getByText("$1,250.05")).toBeVisible();
+  const dialog = page.getByRole("dialog", { name: "Create campaign", exact: true });
+  await expect(dialog.getByLabel("Start Date")).toHaveCount(0);
+  await expect(dialog.getByLabel("End Date")).toHaveCount(0);
   await page.evaluate(() => {
     window.campaignsFixture.hold = true;
   });
-  await page.getByRole("button", { name: "Save as Draft" }).click();
-  await expect(page.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Save as draft", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Saving…", exact: true })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Create campaign", exact: true })).toBeDisabled();
   await page.evaluate(() => window.campaignsFixture.release?.());
-  await expect.poll(() => navigations).toContain("navigate /campaigns");
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText("Developer launch was saved as a draft.")).toBeVisible();
   expect(await page.evaluate(() => window.campaignsFixture.writes)).toEqual([
     {
       title: "Developer launch",
       description: "Show a practical workflow using our platform.",
       budgetCents: 125005,
-      // Midnight on the start date in the viewer's time zone (America/New_York).
-      startsAt: Date.parse("2026-10-15T04:00:00Z"),
+      startsAt: now,
       status: "draft",
     },
   ]);
 });
 
-test("keeps the form on service failure and rejects fractional cents locally", async ({ page }) => {
-  await openCampaigns(page, "company", "/new");
+test("creates a live campaign and navigates to its introduction", async ({ page }) => {
+  const now = Date.parse("2026-12-05T12:00:00Z");
+  await page.clock.setFixedTime(now);
+  await openCampaigns(page, "company", "/?create=campaign");
   await fillDetails(page);
-  await page.getByLabel("Budget", { exact: true }).fill("1.005");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByText("Enter a budget in dollars")).toBeVisible();
-  await page.getByLabel("Budget", { exact: true }).fill("1250.05");
-  await page.getByRole("button", { name: "Continue" }).click();
+  const navigations: string[] = [];
+  page.on("console", (message) => navigations.push(message.text()));
+  const dialog = page.getByRole("dialog", { name: "Create campaign", exact: true });
+  await dialog.getByRole("button", { name: "Create campaign", exact: true }).click();
+  await expect.poll(() => navigations).toContain("navigate /campaigns/new-campaign?created=1");
+  // Pending stays visible until the router replaces the list with the campaign workspace.
+  await expect(dialog.getByRole("button", { name: "Creating…", exact: true })).toBeDisabled();
+  expect(await page.evaluate(() => window.campaignsFixture.writes)).toEqual([
+    {
+      title: "Developer launch",
+      description: "Show a practical workflow using our platform.",
+      budgetCents: 125005,
+      startsAt: now,
+      status: "open",
+    },
+  ]);
+});
+
+test("validates required fields and keeps the draft after a service failure", async ({ page }) => {
+  await openCampaigns(page);
+  await openCreate(page);
+  const dialog = page.getByRole("dialog", { name: "Create campaign", exact: true });
+  await dialog.getByRole("button", { name: "Save as draft", exact: true }).click();
+  await expect(dialog.getByText("Give your campaign a name")).toBeVisible();
+  await expect(dialog.getByText("Enter a budget for this campaign")).toBeVisible();
+  await expect(dialog.getByText("Add a description for your campaign")).toBeVisible();
+  expect(await page.evaluate(() => window.campaignsFixture.writes)).toEqual([]);
+  await fillDetails(page);
+  await expect(dialog.getByRole("textbox", { name: "Budget", exact: true })).toHaveValue(
+    "1,250.05",
+  );
   await page.evaluate(() => {
     window.campaignsFixture.fail = true;
   });
-  await page.getByRole("button", { name: "Save as Draft" }).click();
-  await expect(page.getByRole("alert")).toHaveText("Something went wrong. Try again.");
-  await expect(page.getByText("Developer launch")).toBeVisible();
-  await page.getByRole("button", { name: "Save as Draft" }).click();
-  await expect(page.getByRole("alert")).toBeHidden();
+  await dialog.getByRole("button", { name: "Save as draft", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Something went wrong. Try again.");
+  await expect(dialog.getByRole("textbox", { name: "Campaign name", exact: true })).toHaveValue(
+    "  Developer launch  ",
+  );
+  await dialog.getByRole("button", { name: "Save as draft", exact: true }).click();
+  await expect(dialog).toBeHidden();
   expect(await page.evaluate(() => window.campaignsFixture.writes)).toHaveLength(2);
 });
 
-test("members can view campaigns but cannot create drafts", async ({ page }) => {
-  await openCampaigns(page, "member");
-  await expect(page.getByRole("heading", { level: 3 })).toHaveCount(2);
-  await expect(page.getByRole("link", { name: "Create campaign" })).toBeHidden();
-  await page.goto("http://campaigns.test/new?scenario=member");
-  await expect(page.getByRole("alert")).toHaveText("Only company admins can create campaigns.");
+test("confirms discarding a dirty creation modal and clears it when reopened", async ({ page }) => {
+  await openCampaigns(page);
+  await openCreate(page);
+  await fillDetails(page);
+  await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+  const confirmation = page.getByRole("dialog", { name: "Discard campaign?", exact: true });
+  await expect(confirmation).toBeVisible();
+  await confirmation.getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(confirmation).toBeHidden();
+  await openCreate(page);
+  await expect(
+    page.getByRole("dialog").getByRole("textbox", { name: "Campaign name", exact: true }),
+  ).toHaveValue("");
   expect(await page.evaluate(() => window.campaignsFixture.writes)).toEqual([]);
 });
 
-test("captures the responsive campaign draft form", async ({ page }) => {
-  await openCampaigns(page, "company", "/new");
+test("members can view campaigns but cannot open creation even through its URL", async ({
+  page,
+}) => {
+  await openCampaigns(page, "member", "/?create=campaign");
+  await expect(page.getByRole("heading", { level: 3 })).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Create campaign", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await page.evaluate(() => window.campaignsFixture.writes)).toEqual([]);
+});
+
+test("captures the responsive campaign creation modal", async ({ page }) => {
+  await openCampaigns(page);
+  await openCreate(page);
   await fillDetails(page);
   await page.screenshot({
     path: test.info().outputPath("campaign-create-desktop.png"),

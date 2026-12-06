@@ -65,9 +65,30 @@ import { LegendItem } from "@/components/charts/legend";`}
               description: 'X labels aligned to values; "" skips one.',
             },
             {
+              name: "compactLabels",
+              type: "boolean",
+              default: "false",
+              description:
+                "Show only endpoint X labels when the chart is narrower than 44rem. All dates remain available in keyboard tooltips and the accessible data table.",
+            },
+            {
+              name: "fluidBars",
+              type: "boolean",
+              default: "false",
+              description:
+                "Bar: share the available plot width between square bars, up to 40px wide, keeping bars and labels aligned on narrow screens.",
+            },
+            {
               name: "yLabels",
               type: "string[]",
               description: "Y labels top to bottom; one gridline each.",
+            },
+            {
+              name: "yAxisSide",
+              type: '"left" | "right"',
+              default: '"left"',
+              description:
+                "Side of the plot used by the Y labels; X labels follow the plot alignment.",
             },
             {
               name: "min / max",

@@ -16,6 +16,10 @@ const BAR_WIDTH = 40;
 export type ChartProps = Omit<ComponentProps<"figure">, "children"> & {
   /** "line" draws an area line; "bar" draws blue bars. */
   type?: "line" | "bar";
+  /** Share the available plot width between square bars, up to 40px wide. */
+  fluidBars?: boolean;
+  /** Retain only endpoint X labels when the chart is narrower than 44rem. */
+  compactLabels?: boolean;
   /** One value per point or bar. */
   values: number[];
   /** Line: last actual point. Later points are the dashed projection. */
@@ -24,6 +28,8 @@ export type ChartProps = Omit<ComponentProps<"figure">, "children"> & {
   labels?: string[];
   /** Y labels top to bottom; one gridline each. */
   yLabels?: string[];
+  /** Side of the plot used by the Y labels. */
+  yAxisSide?: "left" | "right";
   /** Domain bottom. Defaults to 0 for bars, else the smallest value. */
   min?: number;
   /** Domain top. Defaults to the largest value. */
@@ -46,10 +52,13 @@ export type ChartProps = Omit<ComponentProps<"figure">, "children"> & {
  */
 export function Chart({
   type = "line",
+  fluidBars = false,
+  compactLabels = false,
   values,
   todayIndex,
   labels = [],
   yLabels = [],
+  yAxisSide = "left",
   min,
   max,
   legend,
@@ -220,14 +229,22 @@ export function Chart({
   return (
     <figure
       aria-label={ariaLabel}
-      className={cn("flex flex-col gap-4 rounded bg-gray-0 px-5 pt-5 pb-4 shadow-tile", className)}
+      className={cn(
+        "flex flex-col gap-4 rounded bg-gray-0 px-5 pt-5 pb-4 shadow-tile",
+        compactLabels && "@container",
+        className,
+      )}
       {...props}
     >
       {legend ? <div className="flex flex-wrap items-center gap-4">{legend}</div> : null}
-      <div className="flex gap-3">
+      <div className={cn("flex gap-3", yAxisSide === "right" && "flex-row-reverse")}>
         <div
           aria-hidden
-          className={cn(axisText, "flex h-34 w-9 shrink-0 flex-col items-end justify-between")}
+          className={cn(
+            axisText,
+            "flex h-34 w-9 shrink-0 flex-col justify-between",
+            yAxisSide === "right" ? "items-start" : "items-end",
+          )}
         >
           {yLabels.map((label, index) => (
             <span key={index}>{label}</span>
@@ -267,11 +284,15 @@ export function Chart({
                 <div
                   key={index}
                   onPointerEnter={() => setActive(index)}
-                  className="relative -mx-2 flex h-full items-end px-2"
+                  className={cn(
+                    "relative flex h-full items-end",
+                    fluidBars ? "min-w-0 flex-1 justify-center px-1" : "-mx-2 px-2",
+                  )}
                 >
                   <div
                     className={cn(
-                      "w-10 bg-blue-primary transition-opacity",
+                      "bg-blue-primary transition-opacity",
+                      fluidBars ? "w-full max-w-10" : "w-10",
                       current !== null && current !== index && "opacity-60",
                     )}
                     style={{ height: `${100 - y(value)}%` }}
@@ -285,7 +306,11 @@ export function Chart({
                     ...row,
                     series: undefined,
                   }))}
-                  left={`calc(${count > 1 ? current / (count - 1) : 0.5} * (100% - ${BAR_WIDTH}px) + ${BAR_WIDTH / 2}px)`}
+                  left={
+                    fluidBars
+                      ? `${((current + 0.5) / count) * 100}%`
+                      : `calc(${count > 1 ? current / (count - 1) : 0.5} * (100% - ${BAR_WIDTH}px) + ${BAR_WIDTH / 2}px)`
+                  }
                   top={`${y(values[current])}%`}
                   align={tooltipAlign(count > 1 ? current / (count - 1) : 0.5)}
                 />
@@ -295,11 +320,27 @@ export function Chart({
         </div>
       </div>
       {labels.length > 0 && (
-        <div aria-hidden className={cn(axisText, "relative ml-12 h-4")}>
+        <div
+          aria-hidden
+          className={cn(axisText, "relative h-4", yAxisSide === "right" ? "mr-12" : "ml-12")}
+        >
           {type === "bar" ? (
             <div className="flex justify-between">
               {values.map((_, index) => (
-                <span key={index} className="w-10 text-center">
+                <span
+                  key={index}
+                  className={cn(
+                    "text-center",
+                    fluidBars ? "min-w-0 flex-1" : "w-10",
+                    compactLabels && "whitespace-nowrap",
+                    compactLabels && index === 0 && "text-left @min-[44rem]:text-center",
+                    compactLabels && index === count - 1 && "text-right @min-[44rem]:text-center",
+                    compactLabels &&
+                      index > 0 &&
+                      index < count - 1 &&
+                      "invisible @min-[44rem]:visible",
+                  )}
+                >
                   {labels[index]}
                 </span>
               ))}
@@ -312,6 +353,10 @@ export function Chart({
                     key={index}
                     className={cn(
                       "absolute top-0 whitespace-nowrap",
+                      compactLabels &&
+                        index > 0 &&
+                        index < count - 1 &&
+                        "hidden @min-[44rem]:block",
                       index === 0
                         ? ""
                         : index === count - 1
@@ -327,30 +372,35 @@ export function Chart({
           )}
         </div>
       )}
-      <table className="sr-only">
-        <caption>{ariaLabel}</caption>
-        <thead>
-          <tr>
-            <th scope="col">Point</th>
-            <th scope="col">{seriesLabel}</th>
-            {compare && <th scope="col">{compare.label}</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {values.map((value, index) => (
-            <tr key={index}>
-              <th scope="row">{pointLabel(index)}</th>
-              <td>
-                {format(value)}
-                {isProjected(index) ? " (projected)" : ""}
-              </td>
-              {compare && (
-                <td>{compareAt(index) === undefined ? "" : format(compareAt(index) as number)}</td>
-              )}
+      {/* A table can exceed sr-only's height through its intrinsic row sizing; clip its wrapper. */}
+      <div className="sr-only">
+        <table>
+          <caption>{ariaLabel}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Point</th>
+              <th scope="col">{seriesLabel}</th>
+              {compare && <th scope="col">{compare.label}</th>}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {values.map((value, index) => (
+              <tr key={index}>
+                <th scope="row">{pointLabel(index)}</th>
+                <td>
+                  {format(value)}
+                  {isProjected(index) ? " (projected)" : ""}
+                </td>
+                {compare && (
+                  <td>
+                    {compareAt(index) === undefined ? "" : format(compareAt(index) as number)}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </figure>
   );
 }

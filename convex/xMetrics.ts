@@ -7,6 +7,7 @@ import {
   internalQuery,
   type ActionCtx,
 } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
 import { getXPostMetrics, readXMetricsConfig, type XMissingPost } from "./lib/xApi";
 import {
   CUTOFF_READ_WINDOW_MS,
@@ -20,6 +21,9 @@ import {
 
 // X's limit for one post lookup.
 const PAGE_SIZE = 100;
+
+// Stable, so re-recording the same removal stays idempotent.
+const REMOVAL_SOURCE_KEY = "x-metrics-sync:not_found";
 
 /**
  * Daily analytics sync: refreshes views and engagement for one page of posts in
@@ -135,8 +139,9 @@ async function syncPage(
   if (result.missing.length > 0) {
     console.warn("X metrics sync: posts without counts", countReasons(result.missing));
   }
-  if (result.found.length === 0) return "synced";
   const postIds = new Map(posts.map((post) => [post.xPostId, post.postId]));
+  await trackAbsences(ctx, postIds, result);
+  if (result.found.length === 0) return "synced";
   let saved;
   try {
     saved = await ctx.runMutation(internal.xMetrics.saveCounts, {
@@ -155,6 +160,47 @@ async function syncPage(
     console.warn("X metrics sync: posts not saved", saved.skipped);
   }
   return "synced";
+}
+
+/**
+ * Records which posts X returned and which it did not, then ends accrual for any
+ * that have now been gone for several days. Removals are recorded one at a time:
+ * a post whose submission or assignment has since changed must not take the rest
+ * of the page down with it. None of this is allowed to stop the sync itself.
+ */
+async function trackAbsences(
+  ctx: ActionCtx,
+  postIds: Map<string, Id<"posts">>,
+  result: { found: { xPostId: string }[]; missing: XMissingPost[] },
+): Promise<void> {
+  let removals;
+  try {
+    removals = await ctx.runMutation(internal.earningSources.recordReadOutcomes, {
+      observedAt: Date.now(),
+      found: result.found.map(({ xPostId }) => postIds.get(xPostId)!),
+      missing: result.missing.flatMap(({ xPostId, reason }) => {
+        const postId = postIds.get(xPostId);
+        return postId === undefined ? [] : [{ postId, reason }];
+      }),
+    });
+  } catch (error) {
+    if (!(error instanceof ConvexError)) throw error;
+    console.warn("X metrics sync: absences not recorded", error.data);
+    return;
+  }
+  for (const { postId, removedAt } of removals) {
+    try {
+      await ctx.runMutation(internal.earningSources.recordRemoval, {
+        postId,
+        removedAt,
+        sourceKey: REMOVAL_SOURCE_KEY,
+      });
+      console.warn("X metrics sync: post removed from X", { postId, removedAt });
+    } catch (error) {
+      if (!(error instanceof ConvexError)) throw error;
+      console.warn("X metrics sync: removal not recorded", { postId, ...error.data });
+    }
+  }
 }
 
 /** Stores one page of synced counts, skipping posts replaced since they were listed. */

@@ -241,11 +241,38 @@ Each run reads one page of 100 posts from `posts.listEarning`, looks them up in 
 request, and stores views and engagement through `xMetrics.saveCounts`, skipping posts
 replaced since they were listed. It then schedules the next page with the same `now`
 until every page is done. Posts X leaves out keep their stored counts and are logged by
-reason. A page X can't answer, or whose counts can't be saved, is logged and skipped so
+reason, and their absence is tracked (see [Detecting a removed post](#detecting-a-removed-post)).
+A page X can't answer, or whose counts can't be saved, is logged and skipped so
 it can't block later pages. A rate limit is logged and stops the run, since it applies to
 every page. Nothing is retried, since each read is billed; the next day's run reads the
 same posts again. With
 `X_METRICS_SYNC_ENABLED` off, the cron does nothing and calls nothing.
+
+### Detecting a removed post
+
+Recording a removal stops a creator's earnings, so one absence is never enough.
+Each daily run records which posts X returned and which it did not:
+
+| What X said                          | Effect on the post                                                |
+| ------------------------------------ | ----------------------------------------------------------------- |
+| Counts came back                     | Clears the absence count                                          |
+| `resource-not-found`                 | Counts one absence; three in a row records a removal              |
+| `not-authorized-for-resource`        | Clears the absence count — the post exists, we just can't read it |
+| Left out with no reason, or a bad id | Neither counts nor clears: no information either way              |
+
+The third consecutive absence calls `earningSources.recordRemoval` with `removedAt`
+set to the **first** absence, not the third, so accrual ends when the post actually
+went away. `removalSourceKey` is the constant `x-metrics-sync:not_found`, which keeps
+re-recording the same removal idempotent. Removals are recorded one post at a time, so
+one whose submission or assignment has since changed cannot roll back the rest of the
+page, and a failure is logged rather than stopping the sync.
+
+A post whose creator's account goes private or is suspended is never treated as removed:
+its views simply stop growing, and the earnings it already accrued are unaffected. That
+is a different situation and needs a different response.
+
+Once `removedAt` is set the post drops out of `posts.listEarning`, so it is never looked
+up again and stops costing credits.
 
 `getXPostMetrics` looks up at most 100 post IDs per call through `GET /2/tweets` with
 `tweet.fields=public_metrics`. Each post's counts come back in two parts, stored

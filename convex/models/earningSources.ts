@@ -288,6 +288,72 @@ export async function recordPostViewSnapshot(
   return (await ctx.db.get("postViewSnapshots", snapshotId))!;
 }
 
+/**
+ * A post X reports as gone on this many consecutive daily reads is treated as
+ * removed. One absence is not evidence: X leaves posts out of a response for
+ * reasons that resolve on their own, and recording a removal stops a creator's
+ * earnings, so the bar is deliberately several days of agreement.
+ */
+export const REMOVAL_CONFIRMING_READS = 3;
+
+/** Why one requested post came back without counts, as the X client reports it. */
+export const postReadMiss = v.object({
+  postId: v.id("posts"),
+  reason: v.union(
+    v.literal("invalid_id"),
+    v.literal("not_found"),
+    v.literal("not_authorized"),
+    v.literal("not_returned"),
+    v.literal("malformed"),
+  ),
+});
+
+export const postReadOutcomes = v.object({
+  observedAt: v.number(),
+  found: v.array(v.id("posts")),
+  missing: v.array(postReadMiss),
+});
+
+export const confirmedRemoval = v.object({
+  postId: v.id("posts"),
+  removedAt: v.number(),
+});
+
+/**
+ * Tracks how long each post has been absent from X and names the ones that have
+ * been gone long enough to be treated as removed. The caller records those
+ * removals one at a time, so one failure cannot roll back the whole page.
+ */
+export async function recordPostReadOutcomes(
+  ctx: MutationCtx,
+  { observedAt, found, missing }: Infer<typeof postReadOutcomes>,
+): Promise<Infer<typeof confirmedRemoval>[]> {
+  const clear = { missingSinceAt: undefined, missingReadCount: undefined };
+  for (const postId of found) {
+    const post = await ctx.db.get("posts", postId);
+    if (post?.missingSinceAt !== undefined) await ctx.db.patch("posts", postId, clear);
+  }
+  const removals: Infer<typeof confirmedRemoval>[] = [];
+  for (const { postId, reason } of missing) {
+    const post = await ctx.db.get("posts", postId);
+    if (!post || post.removedAt !== undefined) continue;
+    // X knows the post but will not show it to us, so it is not gone.
+    if (reason === "not_authorized") {
+      if (post.missingSinceAt !== undefined) await ctx.db.patch("posts", postId, clear);
+      continue;
+    }
+    // Every other reason is our own bad request or an unexplained omission,
+    // neither of which says anything about whether the post still exists.
+    if (reason !== "not_found") continue;
+    const missingSinceAt = post.missingSinceAt ?? observedAt;
+    const missingReadCount = (post.missingReadCount ?? 0) + 1;
+    await ctx.db.patch("posts", postId, { missingSinceAt, missingReadCount });
+    if (missingReadCount >= REMOVAL_CONFIRMING_READS)
+      removals.push({ postId, removedAt: missingSinceAt });
+  }
+  return removals;
+}
+
 export const postRemovalEvidence = v.object({
   postId: v.id("posts"),
   removedAt: v.number(),

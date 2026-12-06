@@ -295,22 +295,24 @@ Pay and Pay all confirm on Release payment? and approve (`payouts.approveMany`, 
 Pay all closes with a "N payments released, $X in total." toast. The row menu's View
 earnings opens Weekly Earnings, read-only. Rows don't open anything themselves.
 
-A payment that didn't go through raises a banner, shows its reason in Past payments
+A declined card raises a banner (an expired card has its own), every stuck payment shows its reason in Past payments
 (`lib/payout-issues.ts`), and its receipt says what happens next; after a declined
-card an admin can Try again (`payments.retry`). Column headers sort the rows loaded so
+card an admin can Try again (`payments.retry`). The open tab is kept in `?tab=` (`past` or `held`; Unpaid has none), so a refresh
+or a shared link reopens it. Column headers sort the rows loaded so
 far (`lib/payout-sort.ts`), as Applications does. The totals count to new values with
 `AnimatedNumber` (`components/animated-number.tsx`, ported from the hi-fi library:
 450ms ease-in-out, none with reduced motion). Loading states show only past 400ms
 (`DelayedLoading`), so quick loads don't flash.
 
 Companies don't connect a Stripe account. An admin saves a card on Stripe's Checkout
-page (`stripeCustomers.setupPaymentMethod`, returning to `/payouts`); a webhook stores
-it, so the page shows "Saving your card" until `stripeCustomers.me` reports it. The
-page never shows card details: with a usable card there is no banner, and without one
-the banner asks for one and Pay is disabled; the server refuses with
-`payment_method_required` either way. Members see payouts and the banner but no Pay or
-card controls. Publishing or resuming an opportunity also needs the card, and its flows
-show `PAYMENT_CARD_REQUIRED` when refused.
+page (`stripeCustomers.setupPaymentMethod`, returning to `/payouts`), and a webhook
+stores it. Publishing or resuming an opportunity needs the card (its flows show
+`PAYMENT_CARD_REQUIRED` when refused) and nothing removes one, so a company with
+payouts always has a card. Pay out therefore only has a banner for an expired card, with Replace
+card; a declined card is replaced from its receipt (Use a different card). The page
+never shows card details. Without a usable card Pay is disabled and the server refuses
+with `payment_method_required`. Members see payouts and the banner but no Pay or card
+controls.
 
 ### The operator dashboard
 

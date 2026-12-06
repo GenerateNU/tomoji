@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCompanyLogo } from "@/hooks/use-company-logo";
 import { useOfferClock } from "../hooks/use-offer-clock";
 import { formatOfferDeadline } from "../lib/format";
+import { applicationOutcomeTag } from "../lib/application-status";
 import { offerStatusTag, offerTiming } from "../lib/offer";
 import { OfferAcceptedModal } from "./offer-accepted-modal";
 import { OfferDetails } from "./offer-details";
@@ -112,6 +113,9 @@ function OfferContent({
   }
 
   const tag = offerStatusTag(detail.status, detail.offerExpiresAt, now);
+  // Opened from the feed or a notification there's no table beside it, so the
+  // header says when an application went nowhere.
+  const outcome = applicationOutcomeTag(detail.status);
   return (
     <Modal
       {...common}
@@ -122,6 +126,11 @@ function OfferContent({
           <Tag size="md" tone="primary">
             Applied
           </Tag>
+          {outcome && (
+            <Tag size="md" tone={outcome.tone}>
+              {outcome.label}
+            </Tag>
+          )}
           {tag && (
             <Tag size="md" tone={tag.tone}>
               {tag.countdown ? (

@@ -76,3 +76,29 @@ test("without a link the page opens on Applications with no offer showing", asyn
   await expect(page.getByRole("heading", { name: "Applications", level: 1 })).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
+
+test("a pending application opens from its row with the note the creator sent", async ({
+  page,
+}) => {
+  await serveApplications(page);
+  await page.getByRole("button", { name: "Owala Pastels", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: /Owala Pastels/ });
+  await expect(dialog.getByText("Your application")).toBeVisible();
+  await expect(
+    dialog.getByText("I film pastel flat-lays for 30k followers every week."),
+  ).toBeVisible();
+  // Only a live offer can be answered.
+  await expect(dialog.getByRole("button", { name: /Accept/ })).toHaveCount(0);
+});
+
+test("an application whose opportunity closed still opens, saying so", async ({ page }) => {
+  await serveApplications(page, "?application=application-closed");
+  const dialog = page.getByRole("dialog", { name: /Figma Make/ });
+  await expect(dialog.getByText("Opportunity closed", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("No note")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("tab", { name: /Applications/ })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+});

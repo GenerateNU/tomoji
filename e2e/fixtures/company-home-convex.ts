@@ -176,11 +176,16 @@ function read(name: string, args: Record<string, unknown>): unknown {
     return {
       _id: "company-home",
       _creationTime: now,
-      name: "Anthropic",
+      name:
+        scenario === "long-company"
+          ? "Anthropic Applied Research and International Product Development"
+          : "Anthropic",
       isActive: true,
       profilePictureMediaId: scenario === "logo" ? "company-logo" : undefined,
     };
   if (name === "campaigns:list") return loading ? undefined : campaigns;
+  if (name === "companyUsers:list" || name === "invites:listMine")
+    return { page: [], isDone: true, continueCursor: "" };
   if (name === "notifications:unreadCount")
     return notificationMode ? notifications.filter((n) => !n.isRead).length : 0;
   if (name.startsWith("companyHome:")) {

@@ -183,7 +183,7 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
         <Link
           href="/"
           aria-label={me.role === "company" ? "Company home" : "ohani home"}
-          className={cn("rounded-xs", focusRing)}
+          className={cn("min-w-0 rounded-xs", focusRing)}
         >
           {me.role === "company" ? <CompanyBrand /> : <Logo size={16} />}
         </Link>

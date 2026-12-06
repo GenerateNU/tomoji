@@ -45,11 +45,13 @@ The company panel shows an earnings reminder while approvals are outstanding, us
 the same `companyHome.earnings` summary as Home. It displays actual approval deadlines
 and dispute holds rather than a fixed autopay date. Review payouts opens the shared
 earnings dialog; only the existing server-authorized approval controls can change a
-payout. Opening the reminder does not mark activity read. Company activity opens the
-Submissions or Campaigns queue, and each row menu can mark an update read in place.
+payout. Opening the reminder does not mark activity read. Activity follows the shared
+notification-type routing, and each company row menu can mark an update read in place.
 An empty company inbox shows “Nothing new”; creator notifications keep their existing
-destinations and timestamp format. Loaded results remain visible during refresh, and
-an earnings-query failure can be retried without losing the activity list.
+destinations and timestamp format. At viewport heights of 640px or less, the reminder,
+filter and rows share the popup's scroll area so activity stays reachable in landscape.
+Loaded results remain visible during refresh, and an earnings-query failure can be
+retried without losing the activity list.
 
 ### Where should new files go?
 
@@ -101,6 +103,10 @@ with only draft or closed campaigns retains its dashboard. Admins can open compa
 on the Team tab to invite teammates, or the campaign builder; members see guidance to ask an admin.
 Sidebar logos use `useCompanyLogo` and company-media access, rather than the creator
 profile-picture operation.
+
+The Performance total is the lifetime view count of the company's posts, labeled
+“All time.” Its sparkline shows observations recorded during the current week, not
+views gained that week.
 
 ### Creator profile and settings
 

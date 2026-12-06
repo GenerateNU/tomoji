@@ -60,6 +60,35 @@ test("renders the Figma summary and To-Do cards with live-shaped data", async ({
   );
 });
 
+test("labels the cumulative view total separately from this week's observations", async ({
+  page,
+}) => {
+  await openHome(page);
+  const performance = page.getByRole("region", { name: "Performance", exact: true });
+  await expect(performance).toContainText("1.2M Views");
+  await expect(performance.getByText("All time", { exact: true })).toBeVisible();
+  await expect(performance.getByText("This week", { exact: true })).toBeHidden();
+  await expect(
+    performance.getByRole("img", { name: "Observed post views this week" }),
+  ).toBeVisible();
+});
+
+test("company notifications remain reachable in a short landscape viewport", async ({ page }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  await openHome(page, "notifications");
+  const bell = page.getByRole("button", { name: "Notifications, 3 unread", exact: true });
+  await bell.click();
+  const panel = page.getByRole("dialog", { name: "Notifications" });
+  const notification = panel.getByRole("link").last();
+  const box = await panel.boundingBox();
+  await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height - 24);
+  await page.mouse.wheel(0, 1200);
+  await expect(notification).toBeInViewport({ ratio: 1 });
+  await notification.click();
+  await expect(panel).toBeHidden();
+  await expect(page).toHaveURL("http://company-home.test/campaigns");
+});
+
 test("opens the existing review flow from a submission row", async ({ page }) => {
   await openHome(page);
   await page.getByRole("button", { name: "Review Draft 1 by Jake Shane" }).click();
@@ -291,6 +320,16 @@ test("the company panel and payout review fit mobile and restore keyboard focus"
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
+test("keeps mobile navigation reachable with a long company name", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openHome(page, "long-company");
+  const navigation = page.getByRole("button", { name: "Open navigation", exact: true });
+  await expect(navigation).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await navigation.click();
+  await expect(page.getByRole("dialog", { name: "Navigation", exact: true })).toBeVisible();
+});
+
 test("captures desktop and mobile without horizontal overflow", async ({ page }) => {
   await openHome(page);
   await expect(page.getByRole("heading", { name: "Welcome back, Aaron!" })).toBeVisible();
@@ -308,7 +347,7 @@ test("captures desktop and mobile without horizontal overflow", async ({ page })
 });
 
 for (const width of [1512, 390]) {
-  test(`first company welcome at ${width}px opens the existing invitation flow`, async ({
+  test(`first company welcome at ${width}px opens team settings for invitations`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 982 });
@@ -327,7 +366,10 @@ for (const width of [1512, 390]) {
       fullPage: true,
     });
     await page.getByRole("button", { name: "Invite team members", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Invite a teammate" })).toBeVisible();
+    const settings = page.getByRole("dialog", { name: "Settings", exact: true });
+    await expect(settings).toBeVisible();
+    await expect(settings.getByRole("textbox", { name: "Invite by email" })).toBeVisible();
+    await expect(settings.getByRole("button", { name: "Invite", exact: true })).toBeDisabled();
     await page.keyboard.press("Escape");
     await expect(
       page.getByRole("button", { name: "Invite team members", exact: true }),

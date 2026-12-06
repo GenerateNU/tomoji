@@ -17,9 +17,12 @@ const result = await build({
     {
       name: "settings-convex-fixture",
       setup(builder) {
-        builder.onResolve({ filter: /^convex\/react$/ }, () => ({
-          path: resolve("e2e/fixtures/settings-convex.ts"),
-        }));
+        builder.onResolve(
+          { filter: /^(convex\/react|convex-helpers\/react\/cache\/hooks)$/ },
+          () => ({
+            path: resolve("e2e/fixtures/settings-convex.ts"),
+          }),
+        );
         builder.onResolve({ filter: /^next\/image$/ }, () => ({
           path: resolve("e2e/fixtures/next-image.tsx"),
         }));

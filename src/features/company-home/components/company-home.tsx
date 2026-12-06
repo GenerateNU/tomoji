@@ -2,21 +2,20 @@
 
 import Link from "next/link";
 import { api } from "@convex/_generated/api";
-import { RiAddLine } from "@remixicon/react";
+import { RiAddLine, RiCircleLine } from "@remixicon/react";
 import { useQuery } from "convex/react";
 import { useState, type ReactNode } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Button } from "@/components/ui/button";
 import { useNow } from "@/hooks/use-now";
 import { useStableQuery } from "@/hooks/use-stable-query";
-import { formatRelativeTime } from "@/lib/relative-time";
+import { iconProps } from "@/lib/icons";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { homePeriod, offerTime, type Earnings, type HomeDetailsState } from "../lib/home";
 import { HomeCard, EmptyTask, HomeSkeleton, MoneyAmounts } from "./home-card";
 import { HomePerformance } from "./home-performance";
 import { HomeDetails } from "./home-details";
-import { DraftThumbnail } from "./draft-thumbnail";
 
 import { CompanyWelcome } from "./company-welcome";
 import { OfferRow } from "./offer-row";
@@ -138,11 +137,11 @@ function CompanyHomeContent({ firstName, canCreate }: { firstName: string; canCr
               ? `All quiet on the ${company.name} front`
               : `Welcome back${firstName ? `, ${firstName}` : ""}!`}
           </h1>
-          <p className="text-body text-gray-600">
-            {quiet
-              ? "Nothing to review and nobody waiting. A campaign is what gets creators applying."
-              : "Here’s how your campaigns are doing and what needs you."}
-          </p>
+          {quiet && (
+            <p className="text-body text-gray-600">
+              Nothing to review and nobody waiting. A campaign is what gets creators applying.
+            </p>
+          )}
         </header>
         <div className="grid gap-5 xl:grid-cols-3">
           <SummaryCard title="Spend" compact={quiet}>
@@ -150,9 +149,7 @@ function CompanyHomeContent({ firstName, canCreate }: { firstName: string; canCr
               <MoneyAmounts amounts={overview.spend.amounts} />
             </p>
             <p className="text-body-sm text-gray-500">
-              {quiet
-                ? "no campaigns running"
-                : `across ${overview.spend.campaignCount} ${overview.spend.campaignCount === 1 ? "campaign" : "campaigns"} this week`}
+              {quiet ? "no campaigns running" : "This week"}
             </p>
           </SummaryCard>
           <SummaryCard title="Performance" compact={quiet}>
@@ -161,6 +158,10 @@ function CompanyHomeContent({ firstName, canCreate }: { firstName: string; canCr
                 ? "Views unavailable"
                 : `${overview.performance.views.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 })} Views`}
             </p>
+            {/* The total is every post's lifetime views; only the sparkline is limited to the week. */}
+            {overview.performance.views !== null && (
+              <p className="text-body-sm text-gray-500">All time</p>
+            )}
             <HomePerformance performance={overview.performance} />
           </SummaryCard>
           <SummaryCard title="Campaigns" compact={quiet}>
@@ -221,31 +222,32 @@ function CompanyHomeContent({ firstName, canCreate }: { firstName: string; canCr
               View Offers
             </Button>
           </HomeCard>
-          <HomeCard title="Drafts to Review">
+          <HomeCard title="Submissions to Review">
             {drafts.count ? (
-              <div className="grid w-full grid-cols-2 gap-3">
+              <ul className="flex w-full flex-col gap-3.5">
                 {drafts.rows.map((row) => (
-                  <button
-                    key={row.submissionId}
-                    type="button"
-                    onClick={() => setDetails({ kind: "draft", submissionId: row.submissionId })}
-                    aria-label={`Review ${row.title} by ${row.creatorName}`}
-                    className={cn(
-                      "flex min-w-0 cursor-pointer flex-col gap-1.5 rounded text-left",
-                      focusRing,
-                    )}
-                  >
-                    <DraftThumbnail mediaId={row.mediaId} />
-                    <span className="w-full truncate text-body font-medium">{row.creatorName}</span>
-                    <span className="text-body-sm text-gray-500">
-                      {formatRelativeTime(row.submittedAt, now)}
-                    </span>
-                  </button>
+                  <li key={row.submissionId}>
+                    <button
+                      type="button"
+                      onClick={() => setDetails({ kind: "draft", submissionId: row.submissionId })}
+                      aria-label={`Review ${row.title} by ${row.creatorName}`}
+                      className={cn(
+                        "-mx-2 -my-1.5 flex w-[calc(100%+1rem)] min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-gray-25",
+                        focusRing,
+                      )}
+                    >
+                      <RiCircleLine {...iconProps} size={20} className="shrink-0 text-gray-500" />
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className="truncate text-body font-medium">{row.creatorName}</span>
+                        <span className="truncate text-body-sm text-gray-500">{row.title}</span>
+                      </span>
+                    </button>
+                  </li>
                 ))}
-              </div>
+              </ul>
             ) : (
               <EmptyTask title="Nothing to review">
-                Drafts creators submit will queue up here.
+                Submissions from creators will queue up here.
               </EmptyTask>
             )}
             <Button
@@ -255,7 +257,7 @@ function CompanyHomeContent({ firstName, canCreate }: { firstName: string; canCr
               render={<Link href="/submissions" />}
               nativeButton={false}
             >
-              Review All Drafts
+              Review All Submissions
             </Button>
           </HomeCard>
           <HomeCard title="Weekly earnings to approve">

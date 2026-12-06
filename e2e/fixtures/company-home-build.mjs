@@ -8,6 +8,7 @@ import tailwindcss from "@tailwindcss/postcss";
 const outputDirectory = process.argv[2];
 const replacements = {
   "convex/react": "company-home-convex.ts",
+  // Query-cache hooks read through the same fake service as plain `convex/react`.
   "convex-helpers/react/cache/hooks": "company-home-convex.ts",
   "next/navigation": "next-navigation.ts",
   "next/link": "plain-next-link.tsx",

@@ -41,6 +41,18 @@ separate team page. Creators and operators keep the `/settings` link.
 Notifications open in the bell popover on the desktop home page or mobile top bar.
 The standalone `/notifications` page and its account-menu entry have been removed.
 
+The company panel shows an earnings reminder while approvals are outstanding, using
+the same `companyHome.earnings` summary as Home. It displays actual approval deadlines
+and dispute holds rather than a fixed autopay date. Review payouts opens the shared
+earnings dialog; only the existing server-authorized approval controls can change a
+payout. Opening the reminder does not mark activity read. Activity follows the shared
+notification-type routing, and each company row menu can mark an update read in place.
+An empty company inbox shows “Nothing new”; creator notifications keep their existing
+destinations and timestamp format. At viewport heights of 640px or less, the reminder,
+filter and rows share the popup's scroll area so activity stays reachable in landscape.
+Loaded results remain visible during refresh, and an earnings-query failure can be
+retried without losing the activity list.
+
 ### Where should new files go?
 
 When adding a new file, use these guidelines to decide where it belongs:
@@ -91,6 +103,10 @@ with only draft or closed campaigns retains its dashboard. Admins can open compa
 on the Team tab to invite teammates, or the campaign builder; members see guidance to ask an admin.
 Sidebar logos use `useCompanyLogo` and company-media access, rather than the creator
 profile-picture operation.
+
+The Performance total is the lifetime view count of the company's posts, labeled
+“All time.” Its sparkline shows observations recorded during the current week, not
+views gained that week.
 
 ### Creator profile and settings
 

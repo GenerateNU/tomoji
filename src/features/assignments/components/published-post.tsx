@@ -125,10 +125,18 @@ export function PublishedPost({
 
   if (!active && !post) return null;
   const checking = phase === "checking" && (!post || checkingPost === post._id);
+  // The video comparison keeps running after the action returns, so this comes
+  // from the post itself rather than from the request that started it.
+  const checkingVideo = post?.videoCheck === "checking" && !post.isVerified;
+  const busy = checking || checkingVideo;
   const showSuccess = open && post?.isVerified && !verifiedOnOpen && !phase;
-  const mismatch = post?.captionCheck === "mismatch" && !post.isVerified;
-  const showForm = active && !post?.isVerified && (!post || editing) && !checking;
-  const needsReview = post?.captionCheck === "match" || post?.captionCheck === "manualReview";
+  const videoMismatch = post?.videoCheck === "mismatch" && !post.isVerified;
+  const mismatch = (post?.captionCheck === "mismatch" || videoMismatch) && !post?.isVerified;
+  const showForm = active && !post?.isVerified && (!post || editing) && !busy;
+  const needsReview =
+    post?.videoCheck === "manualReview" ||
+    post?.captionCheck === "match" ||
+    post?.captionCheck === "manualReview";
   const showMismatch = mismatch && !showForm && !phase;
   const publishedCaption = comparison?.postId === post?._id ? comparison?.caption : undefined;
 
@@ -138,22 +146,25 @@ export function PublishedPost({
     title = "Your post is verified";
     description = showSuccess ? "Your post is live on X." : "You can view the verified post on X.";
   } else if (showMismatch) {
-    title = "This post doesn’t match your submission";
-    description =
-      "Check that the link points to your X account and the caption matches the approved draft.";
+    title = videoMismatch
+      ? "This video doesn’t match your draft"
+      : "This post doesn’t match your submission";
+    description = videoMismatch
+      ? "The video on X isn’t the one that was approved. Post the approved video, or fix the link."
+      : "Check that the link points to your X account and the caption matches the approved draft.";
   } else if (phase === "saving") {
     title = "Saving post link…";
   } else if (checking) {
     title = "Checking published caption…";
     description = "We’ll compare your post’s caption with the approved draft.";
+  } else if (checkingVideo) {
+    title = "Checking the published video…";
+    description = "We’re comparing it with the draft you submitted. This takes a minute.";
   } else if (post && !showForm) {
     title = "Post link saved";
-    description =
-      post.captionCheck === "match" && mediaId
-        ? "The caption matches. A reviewer will verify the published video."
-        : needsReview
-          ? "A reviewer will finish verifying your post."
-          : "You can check the saved link again.";
+    description = needsReview
+      ? "A reviewer will finish verifying your post."
+      : "You can check the saved link again.";
   }
 
   function editLink() {
@@ -195,24 +206,24 @@ export function PublishedPost({
         <div
           className={cn(
             "mx-auto w-full max-w-[912px]",
-            checking || showSuccess ? "space-y-8" : "space-y-5",
+            busy || showSuccess ? "space-y-8" : "space-y-5",
           )}
         >
-          <div className={cn("grid gap-5", (showMismatch || checking) && "sm:grid-cols-2")}>
+          <div className={cn("grid gap-5", (showMismatch || busy) && "sm:grid-cols-2")}>
             <div
               className={cn(
                 "relative min-w-0",
-                checking ? "space-y-5" : "space-y-4",
-                !showMismatch && !checking && "mx-auto w-full max-w-[446px]",
+                busy ? "space-y-5" : "space-y-4",
+                !showMismatch && !busy && "mx-auto w-full max-w-[446px]",
               )}
             >
-              {checking && (
+              {busy && (
                 <p className="text-center text-body font-medium text-gray-500">
                   The content you submitted
                 </p>
               )}
               <div className={cn(showSuccess && "rounded-lg shadow-overlay")}>
-                <SubmissionPreview caption={caption} compact={checking || showSuccess}>
+                <SubmissionPreview caption={caption} compact={busy || showSuccess}>
                   {mediaId && <SubmittedVideo mediaId={mediaId} eager />}
                 </SubmissionPreview>
               </div>
@@ -223,7 +234,7 @@ export function PublishedPost({
                 <IconContainer className="absolute -top-3 -right-3 bg-blue-primary text-gray-0" />
               )}
             </div>
-            {checking && (
+            {busy && (
               <div className="min-w-0 space-y-5">
                 <p className="text-center text-body font-medium text-gray-500">
                   What we pulled from the URL
@@ -271,9 +282,11 @@ export function PublishedPost({
             )}
           </div>
 
-          {checking ? (
+          {busy ? (
             <div className="mx-auto flex w-fit max-w-full items-center gap-4 rounded-lg bg-gray-0 p-4 shadow-page">
-              <DialogTitle className="sr-only">Checking published caption</DialogTitle>
+              <DialogTitle className="sr-only">
+                {checkingVideo ? "Checking published video" : "Checking published caption"}
+              </DialogTitle>
               <DialogDescription className="sr-only">
                 Comparing the published post with your approved submission
               </DialogDescription>
@@ -285,7 +298,11 @@ export function PublishedPost({
                 aria-valuenow={undefined}
                 className="motion-safe:animate-spin"
               />
-              <p className="text-body font-medium">Checking to see if it’s a match...</p>
+              <p className="text-body font-medium">
+                {checkingVideo
+                  ? "Checking the video to see if it’s a match..."
+                  : "Checking to see if it’s a match..."}
+              </p>
             </div>
           ) : showForm ? (
             <form

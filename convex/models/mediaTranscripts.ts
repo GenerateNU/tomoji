@@ -1,6 +1,7 @@
 import { internal } from "../_generated/api";
 import { aiReviewWorkflow } from "../lib/ai/workflow";
 import type { Infer } from "convex/values";
+import type { WithoutSystemFields } from "convex/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { apiError } from "../lib/errors";
@@ -37,6 +38,41 @@ export async function getMediaTranscript(
     .unique();
 }
 
+export async function getXPostTranscript(
+  ctx: QueryCtx | MutationCtx,
+  xPostId: string,
+): Promise<Doc<"mediaTranscripts"> | null> {
+  return await ctx.db
+    .query("mediaTranscripts")
+    .withIndex("by_xPostId", (q) => q.eq("xPostId", xPostId))
+    .unique();
+}
+
+/**
+ * X serves a post's video from its own media host. The URL is stored and later
+ * handed to a transcription provider, so nothing else is ever accepted.
+ */
+export function requireXMediaUrl(url: string): string {
+  if (!/^https:\/\/[a-z0-9-]+\.twimg\.com\//.test(url))
+    throw apiError("invalid_state", { reason: "x_media_url_invalid" });
+  return url;
+}
+
+/** Starts at most one transcription per published post; later callers adopt its row. */
+export async function ensureXPostTranscript(
+  ctx: MutationCtx,
+  xPostId: string,
+  sourceUrl: string,
+): Promise<Id<"mediaTranscripts">> {
+  const existing = await getXPostTranscript(ctx, xPostId);
+  if (existing) return existing._id;
+  return await startMediaTranscript(ctx, {
+    xPostId,
+    sourceUrl: requireXMediaUrl(sourceUrl),
+    status: "pending",
+  });
+}
+
 /** Starts at most one transcription per video; later callers adopt the first one's row. */
 export async function ensureMediaTranscript(
   ctx: MutationCtx,
@@ -45,7 +81,15 @@ export async function ensureMediaTranscript(
   await requireTranscribableVideo(ctx, mediaId);
   const existing = await getMediaTranscript(ctx, mediaId);
   if (existing) return existing._id;
-  const transcriptId = await ctx.db.insert("mediaTranscripts", { mediaId, status: "pending" });
+  return await startMediaTranscript(ctx, { mediaId, status: "pending" });
+}
+
+/** Inserts a prepared row and enqueues the one workflow that will fill it in. */
+async function startMediaTranscript(
+  ctx: MutationCtx,
+  row: Omit<WithoutSystemFields<Doc<"mediaTranscripts">>, "status"> & { status: "pending" },
+): Promise<Id<"mediaTranscripts">> {
+  const transcriptId = await ctx.db.insert("mediaTranscripts", row);
   const deadlineAt = Date.now() + TRANSCRIPTION_TIMEOUT_MS;
   const workflowId = await aiReviewWorkflow.start(
     ctx,
@@ -73,7 +117,7 @@ async function requireCurrentMediaTranscript(
   if (!transcript) throw apiError("not_found", { resource: "mediaTranscript" });
   if (transcript.status !== status)
     throw apiError("invalid_state", { reason: "media_transcript_stale" });
-  await requireTranscribableVideo(ctx, transcript.mediaId);
+  if (transcript.mediaId) await requireTranscribableVideo(ctx, transcript.mediaId);
   return transcript;
 }
 
@@ -152,15 +196,19 @@ export async function getMediaTranscriptInput(
   return await requireCurrentMediaTranscript(ctx, transcriptId, "transcribing");
 }
 
-/** Resolves only the immutable object already authorized by this row's guards. */
+/** Resolves only the source this row's own guards already authorized. */
 export async function getMediaTranscriptVideo(
   ctx: QueryCtx,
   transcriptId: Id<"mediaTranscripts">,
-): Promise<{ key: string }> {
+): Promise<{ kind: "upload"; key: string } | { kind: "xPost"; url: string }> {
   const transcript = await requireCurrentMediaTranscript(ctx, transcriptId, "transcribing");
-  const media = await requireTranscribableVideo(ctx, transcript.mediaId);
-  if (!media.permanentKey) throw apiError("invalid_state", { reason: "invalid_media_object" });
-  return { key: media.permanentKey };
+  if (transcript.mediaId) {
+    const media = await requireTranscribableVideo(ctx, transcript.mediaId);
+    if (!media.permanentKey) throw apiError("invalid_state", { reason: "invalid_media_object" });
+    return { kind: "upload", key: media.permanentKey };
+  }
+  if (!transcript.sourceUrl) throw apiError("invalid_state", { reason: "invalid_media_object" });
+  return { kind: "xPost", url: requireXMediaUrl(transcript.sourceUrl) };
 }
 
 /** Releases a timed-out worker even if its workflow no longer makes progress. */

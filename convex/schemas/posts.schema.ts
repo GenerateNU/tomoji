@@ -7,6 +7,14 @@ export const postCaptionCheck = v.union(
   v.literal("manualReview"),
 );
 
+/** Whether the published video is the file that was approved. */
+export const postVideoCheck = v.union(
+  v.literal("checking"),
+  v.literal("match"),
+  v.literal("mismatch"),
+  v.literal("manualReview"),
+);
+
 export const postsTable = defineTable({
   submissionId: v.id("submissions"),
   // Denormalized from the assignment so companies can list a campaign's posts
@@ -32,6 +40,8 @@ export const postsTable = defineTable({
   removalSourceKey: v.optional(v.string()),
   isVerified: v.boolean(),
   captionCheck: v.optional(postCaptionCheck),
+  // Only set once the caption matched and the post carries a video to compare.
+  videoCheck: v.optional(postVideoCheck),
   // Reserves a short window for an in-flight X read and bounds retries.
   captionCheckStartedAt: v.optional(v.number()),
   // What payouts are based on, kept apart from engagement so analytics-only

@@ -206,6 +206,18 @@ export const checkCaption = operatorAction({
   },
 });
 
+/** What one X read tells us about the live version of a creator's published post. */
+const publishedPost = v.object({
+  text: v.string(),
+  authorId: v.string(),
+  postedAt: v.number(),
+  latestEditId: v.string(),
+  hasExtraContent: v.boolean(),
+  video: v.optional(v.object({ durationMs: v.number(), url: v.string() })),
+  views: v.optional(v.number()),
+  engagement: v.optional(postEngagement),
+});
+
 /** Reserves a lookup after proving the caller owns the current active post. */
 export const beginCaptionCheck = internalMutation({
   args: { postId: v.id("posts") },
@@ -221,14 +233,7 @@ export const saveCaptionCheck = internalMutation({
   args: {
     postId: v.id("posts"),
     startedAt: v.number(),
-    published: v.object({
-      text: v.string(),
-      authorId: v.string(),
-      postedAt: v.number(),
-      hasExtraContent: v.boolean(),
-      views: v.optional(v.number()),
-      engagement: v.optional(postEngagement),
-    }),
+    published: publishedPost,
   },
   returns: creatorCaptionCheck,
   handler: async (ctx, { postId, startedAt, published }) => {

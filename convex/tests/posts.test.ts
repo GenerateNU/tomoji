@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import workflowTest from "@convex-dev/workflow/test";
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
@@ -476,7 +477,7 @@ describe("posts.checkMyCaption", () => {
     return { fixture, postId };
   }
 
-  function stubLookup(fields: Record<string, unknown> = {}) {
+  function stubLookup(fields: Record<string, unknown> = {}, includes?: Record<string, unknown>) {
     vi.stubEnv("X_BEARER_TOKEN", "fixture-token");
     const lookup = vi.fn().mockResolvedValue(
       Response.json({
@@ -490,11 +491,40 @@ describe("posts.checkMyCaption", () => {
           created_at: new Date(Math.floor(Date.now() / 1000) * 1000).toISOString(),
           ...fields,
         },
+        ...(includes === undefined ? {} : { includes }),
       }),
     );
     vi.stubGlobal("fetch", lookup);
     return lookup;
   }
+
+  /** A published post carrying one video, as X returns it with media expansions. */
+  const withVideo = (durationMs = 21_500) =>
+    [
+      { attachments: { media_keys: ["7_1"] } },
+      {
+        media: [
+          {
+            media_key: "7_1",
+            type: "video",
+            duration_ms: durationMs,
+            variants: [
+              {
+                bit_rate: 2_176_000,
+                content_type: "video/mp4",
+                url: "https://video.twimg.com/hi.mp4",
+              },
+              {
+                bit_rate: 256_000,
+                content_type: "video/mp4",
+                url: "https://video.twimg.com/lo.mp4",
+              },
+              { content_type: "application/x-mpegURL", url: "https://video.twimg.com/p.m3u8" },
+            ],
+          },
+        ],
+      },
+    ] as const;
 
   test("verifies an owned caption-only match once and records X's publish time", async () => {
     const t = convexTest(schema, modules);
@@ -516,18 +546,76 @@ describe("posts.checkMyCaption", () => {
     expect(lookup).toHaveBeenCalledTimes(1);
   });
 
-  test("keeps a matching video draft unverified", async () => {
+  test("with fingerprinting off a video draft still waits for a reviewer", async () => {
     const t = convexTest(schema, modules);
+    const { fixture, postId } = await seedCaptionPost(t, true);
+    stubLookup(...withVideo());
+
+    expect(await fixture.asCreator.action(api.posts.checkMyCaption, { postId })).toEqual({
+      status: "match",
+    });
+    const post = await t.run((ctx) => ctx.db.get("posts", postId));
+    expect(post).toMatchObject({ captionCheck: "match", isVerified: false });
+    expect(post).not.toHaveProperty("videoCheck");
+    expect(await t.run((ctx) => ctx.db.query("postVerifications").collect())).toHaveLength(0);
+  });
+
+  test("a video draft published without a video does not verify on its caption alone", async () => {
+    const t = convexTest(schema, modules);
+    vi.stubEnv("VIDEO_FINGERPRINT_ENABLED", "true");
     const { fixture, postId } = await seedCaptionPost(t, true);
     stubLookup();
 
     expect(await fixture.asCreator.action(api.posts.checkMyCaption, { postId })).toEqual({
-      status: "match",
+      status: "videoMissing",
     });
     expect(await fixture.asCreator.query(api.posts.get, { postId })).toMatchObject({
       captionCheck: "match",
       isVerified: false,
     });
+  });
+
+  test("a matching video draft starts a video check instead of verifying", async () => {
+    const t = convexTest(schema, modules);
+    vi.stubEnv("VIDEO_FINGERPRINT_ENABLED", "true");
+    workflowTest.register(t);
+    const { fixture, postId } = await seedCaptionPost(t, true);
+    stubLookup(...withVideo());
+
+    expect(await fixture.asCreator.action(api.posts.checkMyCaption, { postId })).toEqual({
+      status: "checkingVideo",
+    });
+    expect(await t.run((ctx) => ctx.db.get("posts", postId))).toMatchObject({
+      captionCheck: "match",
+      videoCheck: "checking",
+      isVerified: false,
+    });
+    const verification = await t.run((ctx) =>
+      ctx.db
+        .query("postVerifications")
+        .withIndex("by_postId", (q) => q.eq("postId", postId))
+        .unique(),
+    );
+    // The cheapest MP4 is what a transcription provider gets billed for.
+    expect(verification).toMatchObject({
+      status: "pending",
+      publishedDurationMs: 21_500,
+      publishedVideoUrl: "https://video.twimg.com/lo.mp4",
+    });
+  });
+
+  test("a second check while the video is being compared does not start another", async () => {
+    const t = convexTest(schema, modules);
+    vi.stubEnv("VIDEO_FINGERPRINT_ENABLED", "true");
+    workflowTest.register(t);
+    const { fixture, postId } = await seedCaptionPost(t, true);
+    stubLookup(...withVideo());
+
+    await fixture.asCreator.action(api.posts.checkMyCaption, { postId });
+    expect(await fixture.asCreator.action(api.posts.checkMyCaption, { postId })).toEqual({
+      status: "checkingVideo",
+    });
+    expect(await t.run((ctx) => ctx.db.query("postVerifications").collect())).toHaveLength(1);
   });
 
   test("does not verify another X account's identical caption", async () => {

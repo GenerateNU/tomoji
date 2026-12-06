@@ -87,10 +87,47 @@ behavior is unchanged.
 
 After approval, creators can save the published link. Tomoji compares the linked
 account and normalized caption through the X API. A matching caption-only post
-with no attached or referenced content may verify automatically. Video drafts
-and other posts that need content verification remain unverified until an operator
-reviews them. A lookup failure leaves the link saved and can be retried. Set
-`X_BEARER_TOKEN` on Convex to enable the lookup for connected accounts.
+with no attached or referenced content verifies automatically. A lookup failure
+leaves the link saved and can be retried. Set `X_BEARER_TOKEN` on Convex to enable
+the lookup for connected accounts.
+
+The single-post lookup also asks for `edit_history_post_ids` and expands
+`attachments.media_keys`. An edited post is read a second time at the chain's last
+id, so a creator who pasted a pre-edit link is still checked against what is live.
+An unreadable chain never redirects the check.
+
+### Video drafts
+
+When the draft has a video and `VIDEO_FINGERPRINT_ENABLED=true`, a caption match
+starts a `postVerifications` attempt instead of verifying. The attempt waits for
+the approved file's transcript, then:
+
+| Evidence                                                  | Outcome                                     |
+| --------------------------------------------------------- | ------------------------------------------- |
+| Published duration more than 2s from the approved file    | `durationMismatch`, no transcription bought |
+| Word overlap >= 0.85                                      | `match` — the post verifies                 |
+| Word overlap <= 0.60                                      | `transcriptMismatch`                        |
+| Between those                                             | `uncertain` — a person decides              |
+| Transcription failure, timeout, or no approved transcript | the post waits for a person                 |
+
+Overlap is `2 x LCS / (words(a) + words(b))` over lowercased, punctuation-stripped
+words, so order matters and a reshuffled script does not pass. X re-encodes every
+upload, so the two transcripts never match exactly; the bands absorb that. They are
+operating policy in `convex/lib/ai/transcriptMatch.ts`, not measured accuracy —
+**calibrate them on real posts before relying on the mismatch band**, since a wrong
+mismatch tells a creator their genuine post is not theirs.
+
+Verification costs one extra AssemblyAI transcription per checked post: the
+published video is read from the cheapest MP4 rendition X lists, and only from
+X's own media host. The duration check runs first so an obviously different video
+is rejected without buying it. A published video is transcribed once, in the same
+`mediaTranscripts` table and through the same billing reservation as uploads.
+
+The post carries `videoCheck` (`checking`, `match`, `mismatch`, `manualReview`)
+alongside `captionCheck`, so the creator's dialog can tell "the caption matched,
+we are comparing the video" apart from "a reviewer will finish this". With the flag
+off, a video draft behaves exactly as before: the caption match is recorded and the
+post waits for a person.
 
 ## Recovery and limits
 

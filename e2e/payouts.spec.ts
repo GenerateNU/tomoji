@@ -189,17 +189,30 @@ test("Pay all confirms who gets paid and leaves disputed payouts out", async ({ 
   await expect(page.getByRole("button", { name: "Pay all" })).toBeDisabled();
 });
 
-test("without a card, paying is disabled and no banner asks for one", async ({ page }) => {
-  // Publishing needs a card, so a company with payouts has one; if not, Pay
-  // stays off rather than asking for a card here.
+test("without a card, paying is disabled and the admin is sent to Stripe to add one", async ({
+  page,
+}) => {
+  // Pay out is where a company adds its first card, which publishing needs too.
   await openPayouts(page, "missing");
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  const banner = page.getByRole("alert").filter({ hasText: "No payment card added" });
+  await expect(banner).toContainText("Add one to publish opportunities and pay creators.");
   await expect(page.getByRole("button", { name: "Pay all" })).toBeDisabled();
   for (const pay of await earningsTable(page)
     .getByRole("button", { name: "Pay", exact: true })
     .all()) {
     await expect(pay).toBeDisabled();
   }
+  await banner.getByRole("button", { name: "Add card" }).click();
+  await expect(page).toHaveURL(/#stripe-checkout$/);
+  expect(await calls(page)).toEqual([
+    { name: "stripeCustomers:setupPaymentMethod", args: { returnPath: "/payouts" } },
+  ]);
+});
+
+test("back from Stripe, the card shows as saving until the webhook stores it", async ({ page }) => {
+  await openPayouts(page, "missing", "&stripe=return");
+  await expect(page.getByText("Saving your card with Stripe.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Add card" })).toHaveCount(0);
 });
 
 test("an expired card asks to be replaced", async ({ page }) => {

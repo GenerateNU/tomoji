@@ -305,14 +305,15 @@ far (`lib/payout-sort.ts`), as Applications does. The totals count to new values
 (`DelayedLoading`), so quick loads don't flash.
 
 Companies don't connect a Stripe account. An admin saves a card on Stripe's Checkout
-page (`stripeCustomers.setupPaymentMethod`, returning to `/payouts`), and a webhook
-stores it. Publishing or resuming an opportunity needs the card (its flows show
-`PAYMENT_CARD_REQUIRED` when refused) and nothing removes one, so a company with
-payouts always has a card. Pay out therefore only has a banner for an expired card, with Replace
-card; a declined card is replaced from its receipt (Use a different card). The page
-never shows card details. Without a usable card Pay is disabled and the server refuses
-with `payment_method_required`. Members see payouts and the banner but no Pay or card
-controls.
+page (`stripeCustomers.setupPaymentMethod`, returning to `/payouts`); a webhook stores
+it, so the page shows "Saving your card" until `stripeCustomers.me` reports it. Pay out
+is where a company adds its first card: publishing or resuming an opportunity needs it,
+and those flows show `PAYMENT_CARD_REQUIRED`, which points here. The page never shows
+card details: with a usable card there is no card banner; without one, or once it
+expires, the banner asks for one (Add card or Replace card) and Pay is disabled; the
+server refuses with `payment_method_required` either way. A declined card is replaced
+from its receipt (Use a different card). Members see payouts and the banner but no Pay
+or card controls.
 
 ### The operator dashboard
 

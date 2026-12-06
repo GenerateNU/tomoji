@@ -83,6 +83,15 @@ claiming a spot or answering its terms opens `/applications`, and a failed payme
 `/payouts`. The payout alerts sent to operators (charged twice, card dispute closed, refunded;
 the seed also shows them to the demo company admin) open `/payouts` too.
 
+### Company Home
+
+Companies with no campaigns see the first-company welcome tasks. The company-scoped
+`campaigns.list` read checks one campaign across all statuses, so an existing company
+with only draft or closed campaigns retains its dashboard. Admins can open company settings
+on the Team tab to invite teammates, or the campaign builder; members see guidance to ask an admin.
+Sidebar logos use `useCompanyLogo` and company-media access, rather than the creator
+profile-picture operation.
+
 ### Creator profile and settings
 
 The creator account menu opens Profile in a dialog over the current page; `/profile`

@@ -167,7 +167,7 @@ test("captures desktop and mobile without horizontal overflow", async ({ page })
 });
 
 for (const width of [1512, 390]) {
-  test(`first company welcome at ${width}px opens the existing invitation flow`, async ({
+  test(`first company welcome at ${width}px opens team settings to invite teammates`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 982 });
@@ -186,7 +186,7 @@ for (const width of [1512, 390]) {
       fullPage: true,
     });
     await page.getByRole("button", { name: "Invite team members", exact: true }).click();
-    await expect(page.getByRole("dialog", { name: "Invite a teammate" })).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(
       page.getByRole("button", { name: "Invite team members", exact: true }),

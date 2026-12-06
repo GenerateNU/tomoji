@@ -8,6 +8,7 @@ import tailwindcss from "@tailwindcss/postcss";
 const outputDirectory = process.argv[2];
 const replacements = {
   "convex/react": "company-home-convex.ts",
+  "convex-helpers/react/cache/hooks": "company-home-convex.ts",
   "next/navigation": "next-navigation.ts",
   "next/link": "plain-next-link.tsx",
   "next/image": "next-image.tsx",

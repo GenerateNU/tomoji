@@ -1,8 +1,12 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { InviteTeammate } from "@/features/team/components/invite-teammate";
+import { SettingsDialog } from "@/features/settings/components/settings-dialog";
+import type { SettingsTab } from "@/features/settings/lib/settings-tabs";
+import { useMe } from "@/features/users/hooks/use-me";
 
 /** The first-company task cards from the company Home hi-fi. */
 function WelcomeTask({ title, children }: { title: string; children: ReactNode }) {
@@ -29,6 +33,31 @@ function WelcomeTask({ title, children }: { title: string; children: ReactNode }
   );
 }
 
+/** Opens company settings on the Team tab, where admins invite teammates. */
+function InviteTeamMembers() {
+  const me = useMe();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [tab, setTab] = useState<SettingsTab | null>(null);
+  const company = me?.synced && me.role === "company" ? me : null;
+  return (
+    <>
+      <Button ref={trigger} disabled={!company} onClick={() => setTab("team")}>
+        Invite team members
+      </Button>
+      {company && (
+        <SettingsDialog
+          me={company}
+          open={tab !== null}
+          tab={tab ?? "team"}
+          onTabChange={setTab}
+          onOpenChange={(open) => setTab(open ? (tab ?? "team") : null)}
+          finalFocus={trigger}
+        />
+      )}
+    </>
+  );
+}
+
 /** No campaigns yet; admins can start setup through the existing operations. */
 export function CompanyWelcome({ canCreate }: { canCreate: boolean }) {
   return (
@@ -43,7 +72,7 @@ export function CompanyWelcome({ canCreate }: { canCreate: boolean }) {
         <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-[repeat(3,minmax(0,23.75rem))]">
           <WelcomeTask title="Invite team members">
             {canCreate ? (
-              <InviteTeammate trigger={<Button>Invite team members</Button>} />
+              <InviteTeamMembers />
             ) : (
               <p className="text-body-sm text-gray-500">Ask an admin to invite team members.</p>
             )}

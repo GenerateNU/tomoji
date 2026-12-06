@@ -64,9 +64,10 @@ Our routes should describe the resource being accessed rather than the role of t
 
 Pages that show items in a modal open one from a query parameter, so notifications and shared
 links land on the item rather than the list: `/opportunities?opportunity=<id>` and
-`/applications?application=<id>` (the offer, switched to the tab that lists it). An item opens over
-the page that lists it: a creator's rejected, full or closed application has no modal of its own,
-so `/applications?opportunity=<id>` opens the opportunity over the Applications tab. The page reads the
+`/applications?application=<id>` (the creator's application in any status, switched to the tab
+that lists it; it reads the application, so it opens even after the opportunity closes). An item
+opens over the page that lists it: `/applications?opportunity=<id>` opens an opportunity over the
+Applications tab, though no notification links there any more. The page reads the
 parameter from `searchParams` and passes it down; `useLinkedItem` (`hooks/use-linked-item.ts`)
 opens it and drops that parameter, leaving the rest of the query string, when the modal closes. The modal loads the item by ID, so it works
 when the item isn't on the loaded page, and an ID that's gone, malformed or not the viewer's shows

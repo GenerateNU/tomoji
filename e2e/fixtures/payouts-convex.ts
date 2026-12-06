@@ -8,7 +8,8 @@ type Payout = FunctionReturnType<typeof api.payouts.listForCompany>["page"][numb
 
 // Scenarios: `ready` (admin, card saved), `missing` / `expired` (no usable card),
 // `member` (not an admin), `empty` (nothing to pay), `loading`, `failed` (a paid
-// payout whose charge was declined).
+// payout whose charge was declined), `many` (more payable rows than the first
+// page holds), `gone` (a past payout to a creator who was deactivated).
 const scenario = new URLSearchParams(location.search).get("scenario") ?? "ready";
 const DAY = 86_400_000;
 const NOW = Date.parse("2026-11-02T15:00:00Z");
@@ -68,7 +69,12 @@ let pending: Payout[] =
           review: { hasOpenDispute: true, canApprove: false },
           openDisputeId: "dispute-zahra" as Id<"disputes">,
         }),
+        ...(scenario === "many"
+          ? Array.from({ length: 30 }, () => payout("creator-cole", "Claude Opus 5.5", 1_000, 200))
+          : []),
       ];
+// Unpaid rows the table has loaded: 25 a page, like the real query.
+let pendingLoaded = 25;
 const paid = (creator: string, title: string, amount: number, rate: number) =>
   payout(creator, title, amount, rate, {
     approvalStatus: "approved",
@@ -113,6 +119,20 @@ let approved: Payout[] =
               }),
             ]
           : []),
+        // A charge the expired card couldn't cover: the expired banner speaks for it.
+        ...(scenario === "expired"
+          ? [
+              payout("creator-julia", "Claude Sonnet 5.5", 30_000, 400, {
+                approvalStatus: "approved",
+                approvedAt: NOW - DAY,
+                approvalSource: "company",
+                paymentStatus: "needsAttention",
+                paymentIssue: "company_card_expired",
+                review: { hasOpenDispute: false, canApprove: false },
+              }),
+            ]
+          : []),
+        ...(scenario === "gone" ? [paid("creator-gone", "Claude Opus 5.5", 12_000, 300)] : []),
       ];
 
 const card = { brand: "visa", last4: "4242", expMonth: 12, expYear: 2028 };
@@ -136,6 +156,15 @@ export const fixture = {
     approved = approved.map((p) =>
       p._id === payoutId
         ? { ...p, paymentStatus: "transferred", transferredAt: NOW, paymentIssue: null }
+        : p,
+    );
+    update();
+  },
+  /** Marks an approved payout's charge declined, as a failed Stripe charge would. */
+  failCharge: (payoutId: string) => {
+    approved = approved.map((p) =>
+      p._id === payoutId
+        ? { ...p, paymentStatus: "needsAttention", paymentIssue: "card_declined" }
         : p,
     );
     update();
@@ -176,6 +205,10 @@ export function useQuery(reference: FunctionReference<"query">, args: unknown) {
   if (name === "creators:get") {
     const { creatorId } = args as { creatorId: string };
     const creator = creators[creatorId];
+    // A deactivated creator: the real query refuses the read.
+    if (creator === undefined) {
+      throw new ConvexError({ code: "not_found", message: "Not found", resource: "creator" });
+    }
     return { ...creator, email: `${creator.firstName.toLowerCase()}@example.com` };
   }
   throw new Error(`Unexpected query ${name}`);
@@ -189,11 +222,17 @@ export function usePaginatedQuery(reference: FunctionReference<"query">, args: u
     return { results: [], status: "LoadingFirstPage" as const, loadMore: () => {} };
   }
   const { tab } = args as { tab: "pending" | "approved" };
+  if (tab === "approved") return { results: approved, status: "Exhausted" as const, loadMore };
   return {
-    results: tab === "pending" ? pending : approved,
-    status: "Exhausted" as const,
-    loadMore: () => {},
+    results: pending.slice(0, pendingLoaded),
+    status: pending.length > pendingLoaded ? ("CanLoadMore" as const) : ("Exhausted" as const),
+    loadMore,
   };
+}
+
+function loadMore(count: number) {
+  pendingLoaded += count;
+  update();
 }
 
 function approve(ids: Id<"payouts">[]) {

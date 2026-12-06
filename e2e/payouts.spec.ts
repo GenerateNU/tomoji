@@ -19,7 +19,7 @@ test.afterAll(() => {
 test.use({ timezoneId: "America/New_York" });
 
 /** Renders the real Pay out page against local responses, never live payouts or Stripe. */
-async function openPayouts(page: Page, scenario = "ready") {
+async function openPayouts(page: Page, scenario = "ready", query = "") {
   await page.route("http://payouts.test/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/app.js")
@@ -31,7 +31,7 @@ async function openPayouts(page: Page, scenario = "ready") {
         body: '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body><main id="root"></main><script type="module" src="/app.js"></script></body></html>',
       });
   });
-  await page.goto(`http://payouts.test/payouts?scenario=${scenario}`);
+  await page.goto(`http://payouts.test/payouts?scenario=${scenario}${query}`);
 }
 
 const calls = (page: Page) => page.evaluate(() => window.payoutsFixture.calls);
@@ -42,7 +42,7 @@ test("shows totals and what's waiting to be paid, but not the saved card", async
   await expect(page.getByRole("heading", { name: "Pay out" })).toBeVisible();
   await expect(page.getByRole("alert").filter({ hasText: "card" })).toHaveCount(0);
   await expect(page.getByText(/4242|Visa/)).toHaveCount(0);
-  await expect(page.getByText(/didn't go through/)).toHaveCount(0);
+  await expect(page.getByText(/was declined for/)).toHaveCount(0);
   // Paid out is what reached creators; owed is everything else, approved or not.
   const tiles = page.locator('[data-slot="stat-tile"]');
   await expect(tiles.filter({ hasText: "Total paid out" }).getByLabel("$650.00")).toBeVisible();
@@ -189,23 +189,17 @@ test("Pay all confirms who gets paid and leaves disputed payouts out", async ({ 
   await expect(page.getByRole("button", { name: "Pay all" })).toBeDisabled();
 });
 
-test("without a card, paying is disabled and the admin is sent to Stripe to add one", async ({
-  page,
-}) => {
+test("without a card, paying is disabled and no banner asks for one", async ({ page }) => {
+  // Publishing needs a card, so a company with payouts has one; if not, Pay
+  // stays off rather than asking for a card here.
   await openPayouts(page, "missing");
-  const banner = page.getByRole("alert").filter({ hasText: "No payment card added" });
-  await expect(banner).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Pay all" })).toBeDisabled();
   for (const pay of await earningsTable(page)
     .getByRole("button", { name: "Pay", exact: true })
     .all()) {
     await expect(pay).toBeDisabled();
   }
-  await banner.getByRole("button", { name: "Add card" }).click();
-  await expect(page).toHaveURL(/#stripe-checkout$/);
-  expect(await calls(page)).toEqual([
-    { name: "stripeCustomers:setupPaymentMethod", args: { returnPath: "/payouts" } },
-  ]);
 });
 
 test("an expired card asks to be replaced", async ({ page }) => {
@@ -214,6 +208,8 @@ test("an expired card asks to be replaced", async ({ page }) => {
   await expect(page.getByText(/4242/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Replace card" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Pay all" })).toBeDisabled();
+  // A payment the expired card couldn't cover doesn't add a second banner.
+  await expect(page.getByText(/was declined for/)).toHaveCount(0);
 });
 
 test("members can see payouts but not pay or add a card", async ({ page }) => {
@@ -238,11 +234,11 @@ test("a refused payment explains why", async ({ page }) => {
   await expect(page.getByText("Add a valid payment card before paying creators.")).toBeVisible();
 });
 
-test("a payment that didn't go through is flagged, explained, and can be retried", async ({
-  page,
-}) => {
+test("a declined card is flagged, explained, and can be retried", async ({ page }) => {
   await openPayouts(page, "failed");
-  const banner = page.getByRole("alert").filter({ hasText: "1 payment didn't go through." });
+  const banner = page
+    .getByRole("alert")
+    .filter({ hasText: "Your card was declined for 1 payment." });
   await expect(banner).toBeVisible();
   await banner.getByRole("button", { name: "Review" }).click();
   await expect(page.getByRole("tab", { name: "Past payments" })).toHaveAttribute(
@@ -277,9 +273,10 @@ test("an approved payout a dispute stopped is under Held payments", async ({ pag
   await expect(row.getByText("Dispute open")).toBeVisible();
   await row.getByRole("button", { name: "Payout actions" }).click();
   await page.getByRole("menuitem", { name: "View receipt" }).click();
-  await expect(
-    page.getByRole("dialog", { name: "Payment Receipt" }).getByText(/charged once the dispute/),
-  ).toBeVisible();
+  // Held, not failed: Date Paid says why, with no declined alert.
+  const receipt = page.getByRole("dialog", { name: "Payment Receipt" });
+  await expect(receipt.getByText("On hold: dispute open")).toBeVisible();
+  await expect(receipt.getByRole("alert")).toHaveCount(0);
 });
 
 test("rows don't open anything when clicked", async ({ page }) => {
@@ -317,4 +314,89 @@ test("shows an empty state and fits a phone", async ({ page }) => {
     () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
   );
   expect(overflow).toBe(false);
+});
+
+test("Pay all includes payable earnings past the first page", async ({ page }) => {
+  await openPayouts(page, "many");
+  // The first page holds 25 rows, one of them held, so Unpaid shows 24 (plus the
+  // header); 33 are payable in all.
+  await expect(earningsTable(page).getByRole("row")).toHaveCount(25);
+  await page.getByRole("button", { name: "Pay all" }).click();
+  const modal = page.getByRole("dialog", { name: "Release payment?" });
+  await expect(modal.getByRole("listitem")).toHaveCount(33);
+  await expect(modal.getByText(/Pay all again for the rest/)).toHaveCount(0);
+  await modal.getByRole("button", { name: "Release payment" }).click();
+  await expect(page.getByText("33 payments released")).toBeVisible();
+  const [call] = await calls(page);
+  expect((call.args.payoutIds as string[]).length).toBe(33);
+});
+
+test("an open receipt shows a charge that fails after it opened", async ({ page }) => {
+  await openPayouts(page);
+  await earningsTable(page).getByRole("button", { name: "Pay", exact: true }).first().click();
+  await page
+    .getByRole("dialog", { name: "Release payment?" })
+    .getByRole("button", { name: "Release payment" })
+    .click();
+  const receipt = page.getByRole("dialog", { name: "Payment Receipt" });
+  await expect(receipt.getByText("Processing")).toBeVisible();
+  await page.evaluate(() => window.payoutsFixture.failCharge("payout-0"));
+  await expect(receipt.getByText(/Your card was declined/)).toBeVisible();
+  await expect(receipt.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+test("a declined card can be replaced from its receipt", async ({ page }) => {
+  await openPayouts(page, "failed");
+  await page.getByRole("tab", { name: "Past payments" }).click();
+  await page
+    .getByRole("table", { name: "Past payments" })
+    .getByRole("row")
+    .filter({ hasText: "Card declined" })
+    .getByRole("button", { name: "Payout actions" })
+    .click();
+  await page.getByRole("menuitem", { name: "View receipt" }).click();
+  const receipt = page.getByRole("dialog", { name: "Payment Receipt" });
+  await receipt.getByRole("button", { name: "Use a different card" }).click();
+  await expect
+    .poll(() => calls(page))
+    .toEqual([{ name: "stripeCustomers:setupPaymentMethod", args: { returnPath: "/payouts" } }]);
+});
+
+test("a deactivated creator's receipt still opens", async ({ page }) => {
+  await openPayouts(page, "gone");
+  await page.getByRole("tab", { name: "Past payments" }).click();
+  await page
+    .getByRole("table", { name: "Past payments" })
+    .getByRole("row")
+    .filter({ hasText: "$120.00" })
+    .getByRole("button", { name: "Payout actions" })
+    .click();
+  await page.getByRole("menuitem", { name: "View receipt" }).click();
+  const receipt = page.getByRole("dialog", { name: "Payment Receipt" });
+  await expect(receipt.getByText("Unavailable creator")).toBeVisible();
+  await expect(receipt.getByText("Total Amount")).toBeVisible();
+});
+
+test("the open tab survives a refresh", async ({ page }) => {
+  await openPayouts(page);
+  await page.getByRole("tab", { name: "Held payments" }).click();
+  await expect(page).toHaveURL(/[?&]tab=held/);
+  await page.reload();
+  await expect(page.getByRole("tab", { name: "Held payments" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await page.getByRole("tab", { name: "Past payments" }).click();
+  await expect(page).toHaveURL(/[?&]tab=past/);
+  // Unpaid is the default, so it needs nothing in the address.
+  await page.getByRole("tab", { name: "Unpaid" }).click();
+  await expect(page).not.toHaveURL(/tab=/);
+});
+
+test("a link to a tab opens it", async ({ page }) => {
+  await openPayouts(page, "ready", "&tab=past");
+  await expect(page.getByRole("tab", { name: "Past payments" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
 });

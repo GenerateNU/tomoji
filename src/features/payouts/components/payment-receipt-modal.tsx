@@ -1,12 +1,13 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
+import { RiErrorWarningLine } from "@remixicon/react";
 import { useMutation } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Modal } from "@/components/modal";
-import { Spinner } from "@/components/spinner";
 import { Button } from "@/components/ui/button";
+import { iconProps } from "@/lib/icons";
 import { errorMessage } from "@/lib/errors";
 import {
   formatCurrency,
@@ -26,10 +27,13 @@ import { CreatorHeading, DetailList, DetailRow } from "./payout-details";
 export function PaymentReceiptModal({
   payout,
   isAdmin,
+  card,
   onClose,
 }: {
   payout: CompanyPayout | null;
   isAdmin: boolean;
+  /** Sends an admin to Stripe to save a different card (`usePaymentCard`). */
+  card: ReplaceCard;
   onClose: () => void;
 }) {
   return (
@@ -41,26 +45,40 @@ export function PaymentReceiptModal({
       className="sm:max-w-[38rem]"
     >
       {payout && (
-        <ReceiptBody key={payout._id} payout={payout} isAdmin={isAdmin} onClose={onClose} />
+        <ReceiptBody
+          key={payout._id}
+          payout={payout}
+          isAdmin={isAdmin}
+          card={card}
+          onClose={onClose}
+        />
       )}
     </Modal>
   );
 }
 
+type ReplaceCard = { addCard: () => Promise<void>; pending: boolean; error: string | null };
+
 function ReceiptBody({
   payout,
   isAdmin,
+  card,
   onClose,
 }: {
   payout: CompanyPayout;
   isAdmin: boolean;
+  card: ReplaceCard;
   onClose: () => void;
 }) {
   const retry = useMutation(api.payments.retry);
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A dispute hold isn't a failed payment: it's on Held payments and Date Paid
+  // already says so, so it gets no alert.
   const issue =
-    payout.paymentStatus === "needsAttention" ? describePaymentIssue(payout.paymentIssue) : null;
+    payout.paymentStatus === "needsAttention" && payout.paymentIssue !== "payout_disputed"
+      ? describePaymentIssue(payout.paymentIssue)
+      : null;
 
   async function onRetry() {
     setRetrying(true);
@@ -94,26 +112,34 @@ function ReceiptBody({
         <DetailRow label="Total Amount">{money(payout.amount)}</DetailRow>
       </DetailList>
       {issue && (
-        <div className="flex flex-col gap-3">
-          <p role="alert" className="text-body-sm text-red-700">
-            This payment didn&apos;t go through. {issue.message}
-          </p>
-          {error && <p className="text-body-sm text-red-700">{error}</p>}
-          {isAdmin && issue.canRetry && (
-            <Button
-              variant="secondary-subtle"
-              className="self-start"
-              disabled={retrying}
-              onClick={() => void onRetry()}
-            >
-              {retrying ? (
-                <Spinner size={16} label="Retrying" className="text-current" />
-              ) : (
-                "Try again"
+        <>
+          <div role="alert" className="flex gap-3 rounded bg-red-50 p-4">
+            <RiErrorWarningLine {...iconProps} className="mt-0.5 shrink-0 text-red-700" />
+            <div className="flex flex-col gap-1">
+              <p className="text-body font-medium text-gray-950">{issue.label}</p>
+              <p className="text-body-sm text-gray-700">{issue.message}</p>
+              {(error ?? card.error) && (
+                <p className="text-body-sm text-red-700">{error ?? card.error}</p>
               )}
-            </Button>
+            </div>
+          </div>
+          {/* A declined card can be retried once the bank allows it, or
+              replaced; saving a new card charges again by itself. */}
+          {isAdmin && issue.canRetry && (
+            <div className="flex flex-wrap justify-end gap-2.5">
+              <Button
+                variant="secondary-subtle"
+                disabled={retrying || card.pending}
+                onClick={() => void onRetry()}
+              >
+                {retrying ? "Trying again…" : "Try again"}
+              </Button>
+              <Button disabled={retrying || card.pending} onClick={() => void card.addCard()}>
+                {card.pending ? "Opening Stripe…" : "Use a different card"}
+              </Button>
+            </div>
           )}
-        </div>
+        </>
       )}
     </div>
   );

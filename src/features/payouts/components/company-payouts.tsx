@@ -2,19 +2,20 @@
 
 import { api } from "@convex/_generated/api";
 import { useQuery } from "convex/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Banner } from "@/components/banner";
 import { AnimatedNumber } from "@/components/animated-number";
 import { StatTile } from "@/components/stat-tile";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { describePaymentIssue } from "../lib/payout-issues";
 import { usePaymentCard } from "../hooks/use-payment-card";
 import { formatAmounts, formatCurrency, type CompanyPayout } from "../lib/payout-format";
-import { PaymentCardBanner } from "./payment-card-banner";
+import { BANNER_HEIGHT, PaymentCardBanner } from "./payment-card-banner";
 import { PaymentReceiptModal } from "./payment-receipt-modal";
 import { HeldPayouts, isHeld, PayoutsTable, usePayoutRows, type PayoutTab } from "./payouts-table";
-import { ReleasePaymentModal } from "./release-payment-modal";
+import { MAX_PAY_ALL, ReleasePaymentModal } from "./release-payment-modal";
 import { WeeklyEarningsModal } from "./weekly-earnings-modal";
 import { DelayedLoading } from "./delayed-loading";
 
@@ -32,15 +33,38 @@ export function CompanyPayouts({ isAdmin }: { isAdmin: boolean }) {
   const pending = usePayoutRows("pending");
   const approved = usePayoutRows("approved");
   const [reviewing, setReviewing] = useState<CompanyPayout | null>(null);
-  const [receipt, setReceipt] = useState<CompanyPayout | null>(null);
+  const [receiptOf, setReceipt] = useState<CompanyPayout | null>(null);
   const [releasing, setReleasing] = useState<CompanyPayout[] | null>(null);
+  // Pay all waits for unloaded pages, so its batch isn't limited to the rows shown.
+  const [collecting, setCollecting] = useState(false);
 
   const canPay = payment.status === "ready";
   const payable = pending.results.filter((payout) => payout.review.canApprove);
-  // Approved but stuck: declined, no card, or the creator's Stripe isn't ready. A
+  const morePending = pending.status === "CanLoadMore" || pending.status === "LoadingMore";
+  // The receipt follows the live row, so a charge that fails or lands after it
+  // opened shows up without reopening it; the snapshot covers rows not loaded.
+  const receipt =
+    receiptOf &&
+    ([...approved.results, ...pending.results].find((p) => p._id === receiptOf._id) ?? receiptOf);
+
+  // Pay all loads pending pages until a full batch is in hand or there are no
+  // more, then opens the confirmation.
+  const { status: pendingStatus, loadMore: loadMorePending } = pending;
+  const needMore = collecting && pendingStatus === "CanLoadMore" && payable.length < MAX_PAY_ALL;
+  useEffect(() => {
+    if (needMore) loadMorePending(MAX_PAY_ALL);
+  }, [needMore, loadMorePending]);
+  if (collecting && !needMore && pendingStatus !== "LoadingMore") {
+    setCollecting(false);
+    setReleasing(payable);
+  }
+  // Approved but the card was declined. An expired card has its own banner, and a
   // dispute hold isn't a failure; it's on Held payments.
-  const failed = approved.results.filter(
-    (payout) => payout.paymentStatus === "needsAttention" && !isHeld(payout),
+  const declined = approved.results.filter(
+    (payout) =>
+      payout.paymentStatus === "needsAttention" &&
+      !isHeld(payout) &&
+      describePaymentIssue(payout.paymentIssue)?.canRetry === true,
   );
 
   return (
@@ -48,7 +72,8 @@ export function CompanyPayouts({ isAdmin }: { isAdmin: boolean }) {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <h1 className="text-heading-lg font-medium text-gray-950">Pay out</h1>
         <Button
-          disabled={!isAdmin || !canPay || payable.length === 0}
+          disabled={!isAdmin || !canPay || payable.length === 0 || collecting}
+          aria-busy={collecting || undefined}
           title={
             !isAdmin
               ? "Only a company admin can pay creators"
@@ -56,23 +81,26 @@ export function CompanyPayouts({ isAdmin }: { isAdmin: boolean }) {
                 ? undefined
                 : "Add a payment card first"
           }
-          onClick={() => setReleasing(payable)}
+          onClick={() => setCollecting(true)}
         >
           Pay all
         </Button>
       </div>
 
       <PaymentCardBanner payment={payment} isAdmin={isAdmin} />
-      {failed.length > 0 && (
+      {declined.length > 0 && (
         <Banner
           tone="error"
+          // As tall with or without Review, so it doesn't jump between tabs.
+          className={BANNER_HEIGHT}
           actionLabel={tab === "approved" ? undefined : "Review"}
           onAction={() => setTab("approved")}
         >
-          {failed.length === 1
-            ? "1 payment didn't go through."
-            : `${failed.length} payments didn't go through.`}{" "}
-          Open it in Past payments to see why.
+          Your card was declined for{" "}
+          {declined.length === 1 ? "1 payment." : `${declined.length} payments.`}{" "}
+          {tab === "approved"
+            ? "Open the receipt below to use a different card or try again."
+            : "Review it in Past payments."}
         </Banner>
       )}
 
@@ -138,10 +166,16 @@ export function CompanyPayouts({ isAdmin }: { isAdmin: boolean }) {
       </Tabs>
 
       <WeeklyEarningsModal payout={reviewing} onClose={() => setReviewing(null)} />
-      <PaymentReceiptModal payout={receipt} isAdmin={isAdmin} onClose={() => setReceipt(null)} />
+      <PaymentReceiptModal
+        payout={receipt}
+        isAdmin={isAdmin}
+        card={payment}
+        onClose={() => setReceipt(null)}
+      />
       <ReleasePaymentModal
         open={releasing !== null}
         payouts={releasing ?? []}
+        hasMore={morePending}
         onOpenChange={(open) => !open && setReleasing(null)}
         onReleased={(payout) => {
           setReleasing(null);

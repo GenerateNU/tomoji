@@ -27,11 +27,14 @@ export const MAX_PAY_ALL = 50;
 export function ReleasePaymentModal({
   open,
   payouts,
+  hasMore = false,
   onOpenChange,
   onReleased,
 }: {
   open: boolean;
   payouts: CompanyPayout[];
+  /** More payable earnings exist than `payouts` holds (not loaded yet). */
+  hasMore?: boolean;
   onOpenChange: (open: boolean) => void;
   /** Paying one creator: show its receipt. */
   onReleased: (payout: CompanyPayout) => void;
@@ -108,9 +111,9 @@ export function ReleasePaymentModal({
                 </li>
               ))}
             </ul>
-            {payouts.length > MAX_PAY_ALL && (
+            {(payouts.length > MAX_PAY_ALL || hasMore) && (
               <p className="text-body-sm text-gray-500">
-                Paying the first {MAX_PAY_ALL}. Pay all again for the rest.
+                Paying the first {batch.length}. Pay all again for the rest.
               </p>
             )}
           </div>

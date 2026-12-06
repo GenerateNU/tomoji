@@ -15,6 +15,15 @@ export function readAiReviewConfig(values: {
   return { assemblyAiKey, jevKey };
 }
 
+/** Transcription needs only the speech provider, so it runs without a review key configured. */
+export function readTranscriptionConfig(values: { ASSEMBLYAI_API_KEY?: string }): {
+  assemblyAiKey: string;
+} {
+  const assemblyAiKey = values.ASSEMBLYAI_API_KEY?.trim();
+  if (!assemblyAiKey) throw apiError("misconfigured", { reason: "ai_review_config_missing" });
+  return { assemblyAiKey };
+}
+
 /** Rejects malformed provider data without exposing transcripts, URLs, or credentials. */
 export function invalidProviderResponse(provider: AiProvider, requestMayHaveSucceeded = false) {
   return apiError("upstream_failure", {

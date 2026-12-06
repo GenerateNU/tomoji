@@ -10,6 +10,9 @@ are created internally for the provider, expire after one hour, and are never st
 The worker rechecks the attempt, pending submission, active assignment, and media
 ownership before provider work. Client-supplied draft URLs are never transcribed.
 
+Transcription is a separate workflow that review consumes; see
+[Shared transcripts](#shared-transcripts).
+
 `submissions.create` accepts a completed video `mediaId`, a nonblank `caption`,
 or both. Videos must belong to the creator and the same assignment. The optional
 caption is separate from the required draft description. Existing video-only
@@ -21,6 +24,25 @@ deliverable when created, enabled, published, resumed, or edited; manual-review
 opportunities may clear them with `[]`. Existing assignment locking applies.
 Creators receive normalized criteria alongside the deliverable text, with `[]`
 when none are stored.
+
+## Shared transcripts
+
+A video is transcribed once, by whichever consumer asks first, and the result is
+stored in `mediaTranscripts` keyed by `mediaId`. Review no longer transcribes its
+own copy: it calls `ensureTranscript`, waits for that row, and adopts the result.
+When `VIDEO_FINGERPRINT_ENABLED=true`, `submissions.create` also starts one for
+every submitted video, including briefs that never reach AI review, so a published
+post can later be matched against the file that was approved.
+
+The row records only what the provider observed — transcript text, word timings,
+and duration. Review limits are applied by each consumer when it reads the row, so
+a video too long for automatic review is still transcribed and still usable as a
+fingerprint. Either consumer alone is enough to make a video eligible: transcription
+runs when `AI_REVIEW_ENABLED` or `VIDEO_FINGERPRINT_ENABLED` is `true`.
+
+The row carries its own dispatch reservation, provider job ID, ten-minute deadline,
+and scheduled release, so one transcription is billed per video no matter how many
+submissions or review attempts reference it.
 
 ## Inputs and decisions
 
@@ -78,13 +100,16 @@ automatically retried: a dispatch reservation prevents another billed submission
 a response or database acknowledgement is lost. Ambiguous outcomes go to a person.
 
 Polling runs at ten-second intervals, with at most 60 polls and three transient
-poll failures. Jev gets at most three calls and reuses the stored transcript. Retries
+poll failures. Review polls the shared transcript row on the same interval, so it
+can notice a finished transcript up to ten seconds late. Jev gets at most three
+calls and reuses the stored transcript. Retries
 honor provider backoff. Each HTTP request has a 15-second timeout; the attempt has a
 ten-minute deadline. A separate scheduled deadline and workflow completion callback
 release stopped workers to manual review. Disabling automation also stops further
 provider calls and automatic decisions. Already submitted provider jobs are not canceled.
 
-Videos over five minutes fall back based on AssemblyAI's returned duration. This
+Videos over five minutes fall back based on AssemblyAI's returned duration, applied
+by review when it reads the shared row rather than by transcription. This
 check happens **after transcription**: it does not cap the initial transcription bill
 or replace the existing 250 MiB upload limit. No truncated transcript is approved as
 a complete video review. A strict duration check before transcription requires trusted
@@ -102,6 +127,9 @@ Set server-only `ASSEMBLYAI_API_KEY` and `TYPESAFE_API_KEY` together in `.env.lo
 `just convex-env` copies them to the selected Convex deployment when present. Neither
 key is required for unrelated development. Never use a `NEXT_PUBLIC_` prefix.
 `AI_REVIEW_ENABLED=false` is the default; copying credentials does not enable review.
+`VIDEO_FINGERPRINT_ENABLED=false` is likewise the default. Turning it on transcribes
+every submitted video, including on manual-review briefs, which bills AssemblyAI for
+submissions that no automation reads yet. It needs only `ASSEMBLYAI_API_KEY`.
 
 Before enabling on a deployment:
 

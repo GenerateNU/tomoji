@@ -74,7 +74,7 @@ test("runs the queued review end to end using mocked S3 and providers", async ()
   const attempt = await finishReview(t, fixture.attempt._id);
   expect(attempt).toMatchObject({
     status: "completed",
-    transcriptionJobId: "job-1",
+    transcription: { id: "job-1" },
     result: { model: "jev-1.14.0" },
   });
   expect(await t.run((ctx) => ctx.db.get("submissions", fixture.submissionId))).toMatchObject({
@@ -256,16 +256,18 @@ test("an expired worker does not call a provider even before its deadline job ru
   const t = convexTest(schema, modules);
   const fixture = await seedAiReviewFixture(t);
   vi.stubEnv("AI_REVIEW_ENABLED", "true");
-  await t.run((ctx) =>
-    ctx.db.patch("aiReviewAttempts", fixture.attempt._id, {
+  const transcriptId = await t.run((ctx) =>
+    ctx.db.insert("mediaTranscripts", {
+      mediaId: fixture.mediaId,
       status: "transcribing",
-      transcriptionJobId: "job-1",
+      jobId: "job-1",
       deadlineAt: Date.now() - 1,
     }),
   );
-  expect(
-    await t.action(internal.aiReviewActions.poll, { attemptId: fixture.attempt._id }),
-  ).toMatchObject({ ok: false, retryable: false });
+  expect(await t.action(internal.mediaTranscriptsActions.poll, { transcriptId })).toMatchObject({
+    ok: false,
+    retryable: false,
+  });
   expect(fetch).not.toHaveBeenCalled();
 });
 

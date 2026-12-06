@@ -33,12 +33,14 @@ test("seeds demo tables without earnings evidence and preserves existing data on
       Promise.all(tables.map(async (table) => (await ctx.db.query(table).collect()).length)),
     );
   const counts = await countRows();
-  // Synthetic demo posts have no verified earnings clock or X observations.
-  // Keep those tables empty rather than inventing payable earnings evidence.
+  // Synthetic demo posts have no verified earnings clock or X observations, and
+  // their videos were never uploaded, so there is nothing to transcribe. Keep
+  // those tables empty rather than inventing payable earnings evidence.
   expect(tables.filter((_, index) => counts[index] === 0).sort()).toEqual([
     "deliverableEarnings",
     "earningCalculations",
     "earningsSchedules",
+    "mediaTranscripts",
     "postViewSnapshots",
   ]);
   expect(first.created).toBe(true);

@@ -2,6 +2,7 @@
 
 import { api } from "@convex/_generated/api";
 import { useQuery } from "convex/react";
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Banner } from "@/components/banner";
 import { AnimatedNumber } from "@/components/animated-number";
@@ -27,7 +28,7 @@ import { DelayedLoading } from "./delayed-loading";
  * and only admins can do it.
  */
 export function CompanyPayouts({ isAdmin }: { isAdmin: boolean }) {
-  const [tab, setTab] = useState<PayoutTab | "held">("pending");
+  const [tab, setTab] = usePageTab();
   const payment = usePaymentCard("/payouts");
   const totals = useQuery(api.payouts.companyTotals, {});
   const pending = usePayoutRows("pending");
@@ -133,11 +134,7 @@ export function CompanyPayouts({ isAdmin }: { isAdmin: boolean }) {
         </p>
       )}
 
-      <Tabs
-        value={tab}
-        onValueChange={(value) => setTab(value as PayoutTab | "held")}
-        className="gap-8"
-      >
+      <Tabs value={tab} onValueChange={(value) => setTab(value as PageTab)} className="gap-8">
         <TabsList>
           <TabsTrigger value="pending">Unpaid</TabsTrigger>
           <TabsTrigger value="approved">Past payments</TabsTrigger>
@@ -184,6 +181,36 @@ export function CompanyPayouts({ isAdmin }: { isAdmin: boolean }) {
       />
     </div>
   );
+}
+
+type PageTab = PayoutTab | "held";
+
+// The tab's name in the address bar, so a refresh or a shared link opens it.
+const TAB_PARAMS: Record<PageTab, string> = {
+  pending: "unpaid",
+  approved: "past",
+  held: "held",
+};
+
+/**
+ * The open tab, kept in `?tab=` (Unpaid has none). The address is replaced,
+ * not pushed, so switching tabs doesn't fill the back button's history.
+ */
+function usePageTab(): [PageTab, (tab: PageTab) => void] {
+  const param = useSearchParams().get("tab");
+  const [tab, setTab] = useState<PageTab>(
+    () =>
+      (Object.keys(TAB_PARAMS) as PageTab[]).find((key) => TAB_PARAMS[key] === param) ?? "pending",
+  );
+  function change(next: PageTab) {
+    setTab(next);
+    const params = new URLSearchParams(window.location.search);
+    if (next === "pending") params.delete("tab");
+    else params.set("tab", TAB_PARAMS[next]);
+    const query = params.toString();
+    window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+  }
+  return [tab, change];
 }
 
 /**

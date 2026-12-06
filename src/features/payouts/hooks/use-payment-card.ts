@@ -15,8 +15,6 @@ function startOfMonth(): number {
  * Whether the company has a usable saved card, and an `addCard` that sends an admin to Stripe's
  * card page, returning to `returnPath`. Stripe saves the card through a
  * webhook, so after the return the status flips to `ready` on its own.
- * `returned` is true for that first view back, while the webhook may still be
- * on its way.
  */
 export function usePaymentCard(returnPath: string) {
   const [asOf] = useState(startOfMonth);
@@ -24,12 +22,6 @@ export function usePaymentCard(returnPath: string) {
   const setupPaymentMethod = useAction(api.stripeCustomers.setupPaymentMethod);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Read once: the effect below removes the marker from the URL.
-  const [returned] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      new URLSearchParams(window.location.search).get("stripe") === "return",
-  );
 
   const addCard = useCallback(async () => {
     setPending(true);
@@ -55,5 +47,5 @@ export function usePaymentCard(returnPath: string) {
   }, []);
 
   // Only the status: the page never shows card details.
-  return { status: card?.status, addCard, pending, error, returned };
+  return { status: card?.status, addCard, pending, error };
 }

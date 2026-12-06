@@ -15,34 +15,36 @@ export function describePaymentIssue(issue: string | null): PaymentIssue | null 
       return {
         label: "On hold: dispute open",
         message:
-          "A dispute opened on this assignment before the charge went through. It's charged once the dispute is resolved.",
+          "A dispute was opened on this assignment before the charge went out. We'll charge it once the dispute is resolved.",
         canRetry: false,
       };
+    // Applying needs a connected Stripe account, so this only happens if the
+    // creator disconnects it later. Kept short; it must not read as a card
+    // problem, which would offer the card actions.
     case "creator_not_ready":
     case "creator_account_missing":
       return {
-        label: "Waiting on creator",
-        message:
-          "The creator hasn't finished setting up Stripe, so they can't be paid yet. It's charged once they do.",
+        label: "On hold",
+        message: "This payment is on hold. We'll charge it automatically once it can go through.",
         canRetry: false,
       };
     case "company_card_missing":
       return {
         label: "No payment card",
-        message: "There was no saved card to charge. Add a card and it's charged again.",
+        message: "There's no card on file. Add one and we'll charge it automatically.",
         canRetry: false,
       };
     case "company_card_expired":
       return {
         label: "Card expired",
-        message: "Your saved card has expired. Replace it and it's charged again.",
+        message: "Your saved card has expired. Add a new card and we'll charge it automatically.",
         canRetry: false,
       };
     default:
       return {
         label: "Card declined",
         message:
-          "Your card was declined. Replace the card and it's charged again, or try again once your bank has approved it.",
+          "Your card was declined. Use a different card, or try again once your bank approves the charge.",
         canRetry: true,
       };
   }

@@ -19,8 +19,9 @@ describe("describePaymentIssue", () => {
     }
   });
 
-  test("a creator without Stripe is waited on, not blamed on the card", () => {
-    expect(describePaymentIssue("creator_not_ready")?.label).toBe("Waiting on creator");
-    expect(describePaymentIssue("creator_account_missing")?.label).toBe("Waiting on creator");
+  test("a creator without Stripe is on hold, not blamed on the card", () => {
+    for (const code of ["creator_not_ready", "creator_account_missing"]) {
+      expect(describePaymentIssue(code)).toMatchObject({ label: "On hold", canRetry: false });
+    }
   });
 });

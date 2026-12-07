@@ -3,36 +3,38 @@ import { v } from "convex/values";
 import {
   authedMutation,
   authedQuery,
+  companyQuery,
   operatorMutation,
   requireCallerAdminViewer,
   requireCallerViewer,
 } from "./lib/functions";
 import {
+  claimDispute,
+  countCompanyDisputes,
   createDispute,
+  disputeCounts,
   disputeCreate,
   disputeListFilters,
-  disputeOverride,
   disputeResolution,
   disputeView,
   listDisputes,
-  overrideDispute,
   requireDispute,
   resolveDispute,
 } from "./models/disputes";
-import schema from "./schema";
 
 /**
  * Opens a dispute on an assignment the caller can see, whatever its status.
- * Creators, company users, and operators can all open one, and an assignment
- * can have several. Creators and companies each have their own reasons;
- * operators can give either. Picking "other" requires a `customReason` in the
- * opener's own words. `postId` optionally says which post it's about, and
+ * Creators and company admins can open one, and an assignment can have
+ * several. Each side has its own reasons. Picking "other" requires a
+ * `customReason` in the opener's own words. `postId` optionally says which post it's about, and
  * `evidenceMediaIds` attaches the opener's `dispute-evidence` uploads. Text is
  * stored trimmed.
  *
  * @throws `not_found` if the assignment doesn't exist or isn't the caller's, or
  * `postId` isn't a post on that assignment.
- * @throws `forbidden` if a company user's token names an org they don't belong to.
+ * @throws `forbidden` if the caller is a Tomoji operator (reason
+ * `operator_cannot_open`), a company member who isn't an admin, or a company
+ * user whose token names an org they don't belong to.
  * @throws `invalid_state` if the reason isn't one the caller's side can give, a
  * `customReason` is missing for "other" or given for any other reason, or the
  * text is blank or too long.
@@ -49,7 +51,9 @@ export const create = authedMutation({
 
 /**
  * Returns one dispute. Creators see disputes on their own assignments, without
- * user IDs; company users see their company's and operators see any.
+ * user IDs; company users see their company's and operators see any. Every
+ * side gets the reviewing Tomoji admin's email once one claims it, and
+ * `actionNeeded` says whether the caller has something to do (see `claim`).
  *
  * @throws `not_found` if it doesn't exist or isn't the caller's.
  */
@@ -58,7 +62,7 @@ export const get = authedQuery({
   returns: disputeView,
   handler: async (ctx, args) => {
     const viewer = await requireCallerViewer(ctx, ctx.user);
-    return await requireDispute(ctx, viewer, args.disputeId);
+    return await requireDispute(ctx, viewer, ctx.user._id, args.disputeId);
   },
 });
 
@@ -67,7 +71,9 @@ export const get = authedQuery({
  * or every company's for operators. `status` picks open or resolved (the Active
  * and Past tabs); `openedByRole` keeps only those one side opened. Resolved
  * disputes come most recently closed first; open ones newest first, or oldest
- * first for operators. Each row is what `get` returns to the same caller.
+ * first for operators. Each row is what `get` returns to the same caller,
+ * including the reviewer's email. Company users and operators also get the
+ * creator's name and email.
  *
  * @throws `forbidden` if a company user's token names an org they don't belong to.
  */
@@ -76,47 +82,58 @@ export const list = authedQuery({
   returns: paginationResultValidator(disputeView),
   handler: async (ctx, args) => {
     const viewer = await requireCallerViewer(ctx, ctx.user);
-    return await listDisputes(ctx, viewer, args);
+    return await listDisputes(ctx, viewer, ctx.user._id, args);
   },
 });
 
 /**
- * Closes an open dispute once it's settled over email: `approved` (in the
- * opener's favor), `denied`, or `withdrawn`, with an optional note. Anyone on
- * the opener's side can close it, and so can Tomoji; only the opener's side can
- * withdraw. Closing is final; Tomoji can still override the result.
+ * Counts the caller's company's open and resolved disputes (the Active and
+ * Past tabs), each capped at 100 with `capped` set past it.
+ */
+export const counts = companyQuery({
+  args: {},
+  returns: disputeCounts,
+  handler: async (ctx) => {
+    return await countCompanyDisputes(ctx, ctx.membership.companyId);
+  },
+});
+
+/**
+ * Makes the calling Tomoji admin the reviewer of an open dispute, replacing any
+ * earlier reviewer (this is also how a dispute changes hands). Once claimed,
+ * every side sees the reviewer's email; the company has to email the creator
+ * and the reviewer, and when the company opened it the creator is told to
+ * expect that email. Both sides are notified. Claiming a dispute you already
+ * review changes nothing and notifies no one.
  *
- * @throws `not_found` if the dispute doesn't exist or isn't the caller's.
- * @throws `forbidden` if the caller is on the other side, or a company user's
- * token names an org they don't belong to.
- * @throws `invalid_state` if it's already resolved, Tomoji tries to withdraw a
- * dispute it didn't open, or the note is too long.
+ * @throws `not_found` if the dispute doesn't exist.
+ * @throws `invalid_state` with reason `already_resolved` if it's resolved.
  * @returns the dispute as the caller sees it.
  */
-export const resolve = authedMutation({
+export const claim = operatorMutation({
+  args: { disputeId: v.id("disputes") },
+  returns: disputeView,
+  handler: async (ctx, { disputeId }) => {
+    return await claimDispute(ctx, ctx.user._id, disputeId);
+  },
+});
+
+/**
+ * Ends an open dispute once it's settled over email: `approved` (in the
+ * opener's favor), `denied`, or `closed` (settled with no ruling), with an
+ * optional note. Only the dispute's reviewer can, so claim it first. Ending a
+ * dispute is final and notifies both sides.
+ *
+ * @throws `not_found` if the dispute doesn't exist.
+ * @throws `forbidden` with reason `not_reviewer` if the caller isn't its reviewer.
+ * @throws `invalid_state` if it's already resolved (reason `already_resolved`)
+ * or the note is too long.
+ * @returns the dispute as the caller sees it.
+ */
+export const resolve = operatorMutation({
   args: { disputeId: v.id("disputes"), ...disputeResolution.fields },
   returns: disputeView,
   handler: async (ctx, { disputeId, ...resolution }) => {
-    const viewer = await requireCallerAdminViewer(ctx, ctx.user);
-    return await resolveDispute(ctx, viewer, ctx.user._id, disputeId, resolution);
-  },
-});
-
-/**
- * Replaces the result the opener's side reported with Tomoji's ruling
- * (`approved` or `denied`) and a required reason. The original result stays on
- * the dispute as `overriddenResolution`. Tomoji's own rulings and withdrawals
- * can't be overridden.
- *
- * @throws `not_found` if the dispute doesn't exist.
- * @throws `invalid_state` if it's still open, Tomoji already ruled on it, the
- * opener withdrew it, or the reason is blank or too long.
- * @returns the overridden dispute.
- */
-export const override = operatorMutation({
-  args: { disputeId: v.id("disputes"), ...disputeOverride.fields },
-  returns: schema.doc("disputes"),
-  handler: async (ctx, { disputeId, ...ruling }) => {
-    return await overrideDispute(ctx, ctx.user._id, disputeId, ruling);
+    return await resolveDispute(ctx, ctx.user._id, disputeId, resolution);
   },
 });

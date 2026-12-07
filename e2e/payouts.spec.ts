@@ -34,6 +34,12 @@ async function openPayouts(page: Page, scenario = "ready", query = "") {
   await page.goto(`http://payouts.test/payouts?scenario=${scenario}${query}`);
 }
 
+// A 1×1 PNG, so evidence previews render a real image.
+const TINY_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
 const calls = (page: Page) => page.evaluate(() => window.payoutsFixture.calls);
 const earningsTable = (page: Page) => page.getByRole("table", { name: "Earnings to pay" });
 
@@ -56,19 +62,68 @@ test("shows totals and what's waiting to be paid, but not the saved card", async
   await expect(table.getByRole("button", { name: "Pay", exact: true })).toHaveCount(3);
 });
 
-test("Held payments lists disputed payouts with why they're held", async ({ page }) => {
+test("Held payments lists disputed payouts with a way to the dispute", async ({ page }) => {
   await openPayouts(page);
   await page.getByRole("tab", { name: "Held payments" }).click();
   const held = page.getByRole("table", { name: "Held payments" });
   await expect(held.getByRole("row")).toHaveCount(2);
   await expect(held.getByText("Zahra Wibisana")).toBeVisible();
   await expect(held.getByRole("button", { name: "Pay", exact: true })).toHaveCount(0);
-  // The status sits where Pay would; it isn't a link.
+  // The status sits where Pay would; it isn't a link. The menu has View dispute,
+  // black (not destructive) with no divider.
   await expect(held.getByText("Dispute open").first()).toBeVisible();
   await expect(held.getByRole("link", { name: "Dispute open" })).toHaveCount(0);
   await held.getByRole("button", { name: "Payout actions" }).first().click();
-  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["View earnings"]);
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem")).toHaveText(["View earnings", "View dispute"]);
+  await expect(menu.getByRole("separator")).toHaveCount(0);
+  const viewDispute = menu.getByRole("menuitem", { name: "View dispute" });
+  await expect(viewDispute).toHaveAttribute("data-variant", "default");
+  // Opens that dispute's own modal, not the Disputes page.
+  await viewDispute.click();
+  const disputeModal = page.getByRole("dialog", { name: "Views look inflated" });
+  await expect(disputeModal.getByText("Creator")).toBeVisible();
+  await expect(disputeModal.getByText("Zahra Wibisana")).toBeVisible();
+  await expect(disputeModal.getByText("Nov 29, 2026")).toBeVisible();
+  await expect(disputeModal.getByText(/Views on this post jumped/)).toBeVisible();
+  // Image evidence shows in place; the whole tile opens the viewer, with an
+  // expand icon that appears on hover as the cue.
+  const tile = disputeModal.getByRole("button", { name: "Expand File 1" });
+  await expect(tile.getByRole("img", { name: "File 1" })).toBeVisible();
+  const cue = tile.locator("span[aria-hidden]");
+  await expect(cue).toHaveCSS("opacity", "0");
+  await tile.hover();
+  await expect(cue).toHaveCSS("opacity", "1");
+  await tile.click();
+  // Full screen, with arrows, the arrow keys, and a counter to step through.
+  // The dispute modal steps aside while a file is open.
+  await expect(page.getByRole("dialog", { name: "File 1, 1 of 3" })).toBeVisible();
+  await expect(disputeModal).toBeHidden();
+  await expect(page.getByText("1 / 3")).toBeVisible();
+  await page.getByRole("button", { name: "Next file" }).click();
+  await expect(page.getByRole("dialog", { name: "File 2, 2 of 3" })).toBeVisible();
+  await expect(page.getByText("2 / 3")).toBeVisible();
+  // PDFs open in the same viewer, in a frame, rather than a new tab.
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("dialog", { name: "File 3, 3 of 3" })).toBeVisible();
+  await expect(page.locator('iframe[title="File 3"]')).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("dialog", { name: "File 1, 1 of 3" })).toBeVisible();
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog", { name: /of 3/ })).toHaveCount(0);
+  await expect(disputeModal).toBeVisible();
+  // The PDF tile opens the viewer too.
+  await disputeModal.getByRole("button", { name: "Open File 3" }).click();
+  await expect(page.getByRole("dialog", { name: "File 3, 3 of 3" })).toBeVisible();
+  expect(page.url()).toContain("/payouts");
+  // Over a PDF, keys go to the PDF frame, so close with the button.
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog", { name: /of 3/ })).toHaveCount(0);
+  await expect(disputeModal).toBeVisible();
+  expect(page.url()).toContain("/payouts");
+  expect(await page.evaluate(() => window.payoutsFixture.openedDispute)).toBe("dispute-zahra");
   await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   // No banner: each row's info icon explains the hold on hover.
   await expect(page.getByRole("status").filter({ hasText: "on hold" })).toHaveCount(0);
   await held.getByRole("button", { name: "Why this payment is on hold" }).first().hover();
@@ -125,10 +180,16 @@ test("View earnings shows the split and nothing to act on", async ({ page }) => 
   await expect(modal.getByRole("button", { name: /Approve|Reject/ })).toHaveCount(0);
 });
 
-test("the row menu opens the week's earnings", async ({ page }) => {
+test("the row menu has View earnings, a divider, then a red Open dispute", async ({ page }) => {
   await openPayouts(page);
   await earningsTable(page).getByRole("button", { name: "Payout actions" }).first().click();
-  await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText(["View earnings"]);
+  const menu = page.getByRole("menu");
+  await expect(menu.getByRole("menuitem")).toHaveText(["View earnings", "Open dispute"]);
+  await expect(menu.getByRole("separator")).toHaveCount(1);
+  await expect(menu.getByRole("menuitem", { name: "Open dispute" })).toHaveAttribute(
+    "data-variant",
+    "destructive",
+  );
 });
 
 test("totals count to their new value when a payment is confirmed", async ({ page }) => {
@@ -232,6 +293,8 @@ test("members can see payouts but not pay or add a card", async ({ page }) => {
   await expect(earningsTable(page).getByRole("button", { name: "Pay", exact: true })).toHaveCount(
     0,
   );
+  await earningsTable(page).getByRole("button", { name: "Payout actions" }).first().click();
+  await expect(page.getByRole("menuitem", { name: "Open dispute" })).toHaveCount(0);
 });
 
 test("shows the spinning logo while payouts load", async ({ page }) => {
@@ -245,6 +308,98 @@ test("a refused payment explains why", async ({ page }) => {
   await earningsTable(page).getByRole("button", { name: "Pay", exact: true }).first().click();
   await page.getByRole("button", { name: "Release payment" }).click();
   await expect(page.getByText("Add a valid payment card before paying creators.")).toBeVisible();
+});
+
+test("Open dispute asks why, then holds the payment", async ({ page }) => {
+  await openPayouts(page);
+  await earningsTable(page).getByRole("button", { name: "Payout actions" }).nth(2).click();
+  await page.getByRole("menuitem", { name: "Open dispute" }).click();
+  const confirm = page.getByRole("dialog", { name: "Open a dispute?" });
+  await expect(
+    confirm.getByText("$250.00 for Abby S. won't be paid while the dispute is open."),
+  ).toBeVisible();
+  await confirm.getByRole("button", { name: "Open dispute" }).click();
+  await expect(confirm.getByText("Say what's wrong with these earnings.")).toBeVisible();
+  await expect(confirm.getByText("Upload at least one file as evidence.")).toBeVisible();
+  expect(await calls(page)).toEqual([]);
+
+  await page.evaluate(() => (window.payoutsFixture.holding = true));
+  await confirm.getByLabel("What's wrong with these earnings?").fill("The post was taken down.");
+  const chooser = page.waitForEvent("filechooser");
+  await confirm.getByRole("button", { name: "Upload files" }).click();
+  await (
+    await chooser
+  ).setFiles([
+    { name: "post-removed.png", mimeType: "image/png", buffer: TINY_PNG },
+    { name: "views-report.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") },
+  ]);
+  // Several files at once, each a preview tile, removable before submitting.
+  await expect(confirm.getByRole("button", { name: "Open views-report.pdf" })).toBeVisible();
+  await confirm.getByRole("button", { name: "Remove views-report.pdf" }).click();
+  await expect(confirm.getByRole("img", { name: "post-removed.png" })).toBeVisible();
+  await expect(confirm.getByRole("button", { name: "Remove post-removed.png" })).toBeVisible();
+  // Clicking the preview opens it in the same full-screen viewer.
+  await confirm.getByRole("button", { name: "Expand post-removed.png" }).click();
+  await expect(page.getByRole("dialog", { name: "post-removed.png" })).toBeVisible();
+  await expect(confirm).toBeHidden();
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog", { name: "post-removed.png" })).toHaveCount(0);
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole("button", { name: "Open dispute" }).click();
+  // The same processing state as paying, then a confirmation, then the Held payments tab.
+  await expect(page.getByText("Hang on a moment while we process your request.")).toBeVisible();
+  await page.evaluate(() => window.payoutsFixture.release());
+  await expect(page.getByText("Dispute opened for Abby S.")).toBeVisible();
+  await expect(page.getByText("Their payments are on hold until it's resolved.")).toBeVisible();
+  await expect(page.getByText("Dispute opened for Abby S.")).toBeHidden({ timeout: 5_000 });
+  // Then the same toast as the Disputes page, whose View opens the new dispute.
+  const toast = page.getByText("was successfully submitted");
+  await expect(toast).toContainText("Dispute for Abby Stevenson was successfully submitted");
+  await page.getByRole("button", { name: "View" }).click();
+  await expect(page.getByRole("dialog", { name: "Views look inflated" })).toBeVisible();
+  expect(await page.evaluate(() => window.payoutsFixture.openedDispute)).toBe("dispute-1");
+  await page
+    .getByRole("dialog", { name: "Views look inflated" })
+    .getByRole("button", { name: "Close" })
+    .click();
+  await expect(page.getByRole("tab", { name: "Held payments" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  // (Viewing the dispute afterwards loads its evidence; that's not part of opening it.)
+  const opening = (await calls(page)).filter((call) => call.name !== "media:getDisputeEvidence");
+  expect(opening).toEqual([
+    {
+      name: "media:requestUpload",
+      args: { kind: "dispute-evidence", contentType: "image/png", assignmentId: "k17assignment2" },
+    },
+    { name: "media:completeUpload", args: { uploadId: "upload-1" } },
+    {
+      name: "disputes:create",
+      args: {
+        assignmentId: "k17assignment2",
+        postId: "post-2",
+        reason: "other",
+        customReason: "Disputed weekly earnings of $250.00",
+        description: "The post was taken down.",
+        evidenceMediaIds: ["media-1"],
+      },
+    },
+  ]);
+  const held = page.getByRole("table", { name: "Held payments" });
+  await expect(held.getByText("Abby Stevenson")).toBeVisible();
+  await expect(held.getByText("Dispute open")).toHaveCount(2);
+});
+
+test("cancelling Open dispute closes it without opening one", async ({ page }) => {
+  await openPayouts(page);
+  await earningsTable(page).getByRole("button", { name: "Payout actions" }).first().click();
+  await page.getByRole("menuitem", { name: "Open dispute" }).click();
+  const confirm = page.getByRole("dialog", { name: "Open a dispute?" });
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirm).toBeHidden();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await calls(page)).toEqual([]);
 });
 
 test("a declined card is flagged, explained, and can be retried", async ({ page }) => {
@@ -296,6 +451,27 @@ test("rows don't open anything when clicked", async ({ page }) => {
   await openPayouts(page);
   await earningsTable(page).getByText("Julia Rowniewski").first().click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("closing the dispute confirmation moves on straight away", async ({ page }) => {
+  await openPayouts(page);
+  await earningsTable(page).getByRole("button", { name: "Payout actions" }).nth(2).click();
+  await page.getByRole("menuitem", { name: "Open dispute" }).click();
+  const confirm = page.getByRole("dialog", { name: "Open a dispute?" });
+  await confirm.getByLabel("What's wrong with these earnings?").fill("The post was taken down.");
+  const chooser = page.waitForEvent("filechooser");
+  await confirm.getByRole("button", { name: "Upload files" }).click();
+  await (
+    await chooser
+  ).setFiles({ name: "post-removed.png", mimeType: "image/png", buffer: TINY_PNG });
+  await confirm.getByRole("button", { name: "Open dispute" }).click();
+  await expect(page.getByText("Dispute opened for Abby S.")).toBeVisible({ timeout: 5_000 });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Held payments" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
 });
 
 test("Past payments opens a receipt", async ({ page }) => {

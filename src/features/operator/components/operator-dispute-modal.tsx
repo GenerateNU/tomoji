@@ -16,12 +16,17 @@ import { DisputeStatusTag } from "@/features/disputes/components/dispute-status-
 import { disputeTitle, formatDisputeDate } from "@/features/disputes/lib/dispute-labels";
 import { errorMessage, errorReason } from "@/lib/errors";
 
-type Outcome = "approved" | "denied";
+type Outcome = "approved" | "denied" | "closed";
 
 const OUTCOMES = [
   { value: "approved", label: "Approved — in the opener's favor" },
   { value: "denied", label: "Denied" },
+  { value: "closed", label: "Closed — settled with no ruling" },
 ];
+
+function isOutcome(value: string | null): value is Outcome {
+  return value === "approved" || value === "denied" || value === "closed";
+}
 
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -32,17 +37,14 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-const RULING_ERRORS: Record<string, string> = {
-  dispute_not_resolved: "This dispute is still open, so there is no result to override.",
-  operator_ruling_final: "Ohani already ruled on this one. That ruling is final.",
-  dispute_withdrawn: "The opener withdrew this dispute, so there is no result to overrule.",
-  dispute_already_resolved: "Someone closed this dispute while you had it open.",
+const DISPUTE_ERRORS: Record<string, string> = {
+  already_resolved: "This dispute was resolved while you had it open.",
+  not_reviewer: "Another admin took over this dispute. Claim it again to resolve it.",
 };
 
 /**
- * A dispute as Ohani sees it, with the ruling controls. An open dispute can be
- * closed; a dispute the two sides already closed can be overridden, which keeps
- * their result on the record as `overriddenResolution`.
+ * A dispute as Ohani sees it. Any admin can claim an open dispute, taking it
+ * over from whoever had it; only its reviewer can resolve it.
  */
 export function OperatorDisputeModal({
   disputeId,
@@ -52,26 +54,20 @@ export function OperatorDisputeModal({
   onClose: () => void;
 }) {
   const dispute = useQuery(api.disputes.get, disputeId === null ? "skip" : { disputeId });
+  const claim = useMutation(api.disputes.claim);
   const resolve = useMutation(api.disputes.resolve);
-  const override = useMutation(api.disputes.override);
 
   const [outcome, setOutcome] = useState<Outcome>("approved");
   const [note, setNote] = useState("");
-  const [noteError, setNoteError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   const open = dispute?.status === "open";
-  // Ohani's own rulings are final, and a withdrawal has no result to overrule.
-  const overridable =
-    dispute?.status === "resolved" &&
-    dispute.resolvedByRole !== "operator" &&
-    dispute.outcome !== "withdrawn";
-  const canRule = open || overridable;
+  // `actionNeeded` is true for an operator only while they review it.
+  const isReviewer = open && dispute.actionNeeded;
 
   function reset() {
     setOutcome("approved");
     setNote("");
-    setNoteError(null);
   }
 
   function close() {
@@ -80,34 +76,36 @@ export function OperatorDisputeModal({
     reset();
   }
 
-  async function submit() {
-    if (disputeId === null || pending) return;
-    const trimmed = note.trim();
-    if (overridable && trimmed === "") {
-      setNoteError("Say why you're changing the result.");
-      return;
-    }
+  async function run(action: () => Promise<unknown>, success: string, done: boolean) {
+    if (pending) return;
     setPending(true);
-    setNoteError(null);
     try {
-      if (open) {
-        await resolve({ disputeId, outcome, note: trimmed || undefined });
-        toast.success(`Dispute closed as ${outcome}.`);
-      } else {
-        await override({ disputeId, outcome, note: trimmed });
-        toast.success(`Result changed to ${outcome}.`);
+      await action();
+      toast.success(success);
+      if (done) {
+        onClose();
+        reset();
       }
-      onClose();
-      reset();
     } catch (error) {
       const reason = errorReason(error);
-      toast.error(
-        (reason && RULING_ERRORS[reason]) ??
-          errorMessage(error, { forbidden: "This dispute isn't yours to rule on." }),
-      );
+      toast.error((reason && DISPUTE_ERRORS[reason]) ?? errorMessage(error));
     } finally {
       setPending(false);
     }
+  }
+
+  function claimIt() {
+    if (disputeId === null) return;
+    void run(() => claim({ disputeId }), "You're now reviewing this dispute.", false);
+  }
+
+  function resolveIt() {
+    if (disputeId === null) return;
+    void run(
+      () => resolve({ disputeId, outcome, note: note.trim() || undefined }),
+      `Dispute ${outcome}.`,
+      true,
+    );
   }
 
   return (
@@ -121,14 +119,20 @@ export function OperatorDisputeModal({
       titleAddon={dispute ? <DisputeStatusTag dispute={dispute} /> : null}
       className="sm:max-w-[44rem]"
       footer={
-        canRule && (
+        open && (
           <>
             <Button variant="secondary-subtle" disabled={pending} onClick={close}>
               Cancel
             </Button>
-            <Button disabled={pending} onClick={() => void submit()}>
-              {pending ? "Saving…" : open ? "Close dispute" : "Override result"}
-            </Button>
+            {isReviewer ? (
+              <Button disabled={pending} onClick={resolveIt}>
+                {pending ? "Saving…" : "Resolve dispute"}
+              </Button>
+            ) : (
+              <Button disabled={pending} onClick={claimIt}>
+                {pending ? "Claiming…" : dispute.reviewerEmail ? "Take over" : "Claim dispute"}
+              </Button>
+            )}
           </>
         )
       }
@@ -159,6 +163,14 @@ export function OperatorDisputeModal({
             <Fact label="Date created">
               <Tag size="md">{formatDisputeDate(dispute._creationTime)}</Tag>
             </Fact>
+            <Fact label="Reviewer">
+              <Tag size="md">{dispute.reviewerEmail ?? "Unclaimed"}</Tag>
+            </Fact>
+            {dispute.creatorEmail && (
+              <Fact label="Creator email">
+                <Tag size="md">{dispute.creatorEmail}</Tag>
+              </Fact>
+            )}
           </dl>
           <Separator />
           <section className="flex flex-col gap-3">
@@ -173,48 +185,36 @@ export function OperatorDisputeModal({
             </section>
           )}
 
-          {dispute.status === "resolved" && dispute.overriddenResolution && (
-            <section className="flex flex-col gap-2 rounded bg-gray-25 p-4">
-              <h3 className="text-body font-medium text-gray-500">Original result</h3>
-              <p className="text-body-sm text-gray-950">
-                Closed as {dispute.overriddenResolution.outcome} by the{" "}
-                {dispute.overriddenResolution.resolvedByRole} on{" "}
-                {formatDisputeDate(dispute.overriddenResolution.resolvedAt)}.
-              </p>
-            </section>
+          {open && !isReviewer && (
+            <p className="text-body-sm text-gray-500">
+              {dispute.reviewerEmail
+                ? `${dispute.reviewerEmail} is reviewing this. Take it over to resolve it yourself.`
+                : "Claim this dispute to review it. Both sides see your email, and the company emails you and the creator."}
+            </p>
           )}
 
-          {canRule && (
+          {isReviewer && (
             <>
               <Separator />
               <section className="flex flex-col gap-4">
-                <h3 className="text-body font-medium text-gray-950">
-                  {open ? "Close this dispute" : "Override the result"}
-                </h3>
+                <h3 className="text-body font-medium text-gray-950">Resolve this dispute</h3>
                 <p className="text-body-sm text-gray-500">
-                  {open
-                    ? "Record the result the two sides settled on. Closing is final, though Ohani can still override it afterwards."
-                    : "Ohani's ruling replaces the result the two sides reported. The original stays on the record."}
+                  Record the result once the two sides settle it over email. Resolving is final.
                 </p>
                 <SelectField
                   label="Result"
                   options={OUTCOMES}
                   value={outcome}
-                  onValueChange={(value) => setOutcome(value === "denied" ? "denied" : "approved")}
+                  onValueChange={(value) => {
+                    if (isOutcome(value)) setOutcome(value);
+                  }}
                 />
                 <TextAreaField
                   label="Note"
-                  required={overridable}
                   rows={4}
-                  placeholder={
-                    overridable ? "Why the result is changing." : "Optional context for both sides."
-                  }
+                  placeholder="Optional context for both sides."
                   value={note}
-                  error={noteError ?? undefined}
-                  onChange={(event) => {
-                    setNote(event.target.value);
-                    setNoteError(null);
-                  }}
+                  onChange={(event) => setNote(event.target.value)}
                 />
               </section>
             </>

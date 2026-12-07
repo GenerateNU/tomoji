@@ -18,6 +18,7 @@ import { upsertXAccount, type XAccountLink } from "../models/xAccounts";
 import { encryptXTokens } from "../lib/xTokenEncryption";
 import { createCampaign } from "../models/campaigns";
 import { createPost, verifyPost } from "../models/posts";
+import { claimDispute, resolveDispute, type DisputeResolution } from "../models/disputes";
 import { recordPostViewSnapshot } from "../models/earningSources";
 import { createOpportunity, type OpportunityCreate } from "../models/opportunities";
 import { finalizeMediaUpload, reserveMediaUpload } from "../models/media";
@@ -123,7 +124,11 @@ export async function seedXAccount(
         });
   const link = await xAccountLinkArgs(creatorId, overrides);
   const account = await t.run(async (ctx) => await upsertXAccount(ctx, creatorId, link));
-  return { creatorId, account, asCreator: t.withIdentity(workosIdentity({ subject })) };
+  return {
+    creatorId,
+    account,
+    asCreator: t.withIdentity(workosIdentity({ subject })),
+  };
 }
 
 /** Produces a synthetic X token exchange response, never live credentials. */
@@ -201,7 +206,10 @@ export async function seedOpportunityHistory(t: TestConvex, opportunityId: Id<"o
         note: "Interested in the brief",
         status,
         ...(status !== "pending"
-          ? { statusLastUpdatedAt: Date.now(), offerExpiresAt: Date.now() + 172_800_000 }
+          ? {
+              statusLastUpdatedAt: Date.now(),
+              offerExpiresAt: Date.now() + 172_800_000,
+            }
           : {}),
         ...(status === "accepted" ? { offerAcceptedAt: Date.now() } : {}),
       });
@@ -219,7 +227,9 @@ export async function seedOpportunityHistory(t: TestConvex, opportunityId: Id<"o
           usesAiReview: false,
           status: "active",
         });
-        await ctx.db.patch("opportunities", opportunityId, { numFilledSlots: 1 });
+        await ctx.db.patch("opportunities", opportunityId, {
+          numFilledSlots: 1,
+        });
       }
     });
   }
@@ -603,7 +613,13 @@ export function submissionArgs(
   overrides: Partial<SubmissionDraft> = {},
 ): SubmissionDraft {
   const { assignmentId, deliverableId, mediaId } = fixture;
-  return { assignmentId, deliverableId, mediaId, ...submissionDraftFields, ...overrides };
+  return {
+    assignmentId,
+    deliverableId,
+    mediaId,
+    ...submissionDraftFields,
+    ...overrides,
+  };
 }
 
 // Subjects the assignment fixture seeds. Every test gets a fresh database and
@@ -628,7 +644,11 @@ export async function seedAssignmentFixture(
 ): Promise<AssignmentFixture> {
   const { asCompany, membership, opportunityId } = await seedOpportunity(
     t,
-    { subject: FIXTURE_COMPANY, orgId: "org_fixture", role: companyRoleForFixture },
+    {
+      subject: FIXTURE_COMPANY,
+      orgId: "org_fixture",
+      role: companyRoleForFixture,
+    },
     options.opportunity,
   );
   if (options.savedCard === false) await removeSavedCard(t, membership.companyId);
@@ -790,7 +810,11 @@ export async function seedSubmission(
       reviewedAt: Date.now(),
     };
     if (status === "approved") {
-      return await ctx.db.insert("submissions", { ...draft, ...review, status });
+      return await ctx.db.insert("submissions", {
+        ...draft,
+        ...review,
+        status,
+      });
     }
     return await ctx.db.insert("submissions", {
       ...draft,
@@ -826,10 +850,17 @@ export async function seedPost(t: TestConvex, assignmentId: Id<"assignments">) {
     if (creator === null) throw new Error("expected seeded creator");
     return { assignment, deliverable, creator };
   });
-  const mediaId = await seedSubmissionVideo(t, { assignmentId, creatorUserId: creator.userId });
+  const mediaId = await seedSubmissionVideo(t, {
+    assignmentId,
+    creatorUserId: creator.userId,
+  });
   return await t.run(async (ctx) => {
     const submissionId = await ctx.db.insert("submissions", {
-      ...submissionArgs({ assignmentId, deliverableId: deliverable._id, mediaId }),
+      ...submissionArgs({
+        assignmentId,
+        deliverableId: deliverable._id,
+        mediaId,
+      }),
       usesAiReview: true,
       status: "approved",
       reviewerType: "ai",
@@ -917,6 +948,22 @@ export async function seedDispute(
   });
 }
 
+/**
+ * Ends a dispute the way Tomoji does: a fresh operator claims it, then
+ * resolves it. Defaults to "closed", as when the two sides settle over email.
+ */
+export async function resolveAsTomoji(
+  t: TestConvex,
+  disputeId: Id<"disputes">,
+  outcome: DisputeResolution["outcome"] = "closed",
+): Promise<void> {
+  const reviewerId = await seedOperatorId(t, `reviewer-${disputeId}`);
+  await t.run(async (ctx) => {
+    await claimDispute(ctx, reviewerId, disputeId);
+    await resolveDispute(ctx, reviewerId, disputeId, { outcome });
+  });
+}
+
 /** Seeds a submission an operator overrode after a dispute, with every reviewer-identity field set. */
 export async function seedOverriddenSubmission(t: TestConvex) {
   const fixture = await seedAssignmentFixture(t);
@@ -927,7 +974,6 @@ export async function seedOverriddenSubmission(t: TestConvex) {
     {},
     {
       resolvedBy: operatorId,
-      resolvedByRole: "operator",
       resolvedAt: Date.now(),
       outcome: "approved",
       note: "The brief allows the deploy log; approved as submitted.",
@@ -968,7 +1014,9 @@ export function withoutReviewerIdentity(view: object): object {
   delete copy.reviewedBy;
   delete copy.reviewedByOperator;
   if (copy.overriddenReview !== undefined) {
-    const overriddenReview = { ...(copy.overriddenReview as Record<string, unknown>) };
+    const overriddenReview = {
+      ...(copy.overriddenReview as Record<string, unknown>),
+    };
     delete overriddenReview.reviewedBy;
     copy.overriddenReview = overriddenReview;
   }
@@ -1086,7 +1134,11 @@ export const EARNINGS_TEST_START = Date.UTC(2026, 10, 11, 12);
 /** Real verification creates the agreement and schedule; metric evidence is supplied explicitly. */
 export async function seedScheduledEarnings(
   t: TestConvex,
-  terms: { fixedFeeCents?: number; cpmRateCents?: number; paymentCapCents?: number } = {},
+  terms: {
+    fixedFeeCents?: number;
+    cpmRateCents?: number;
+    paymentCapCents?: number;
+  } = {},
 ) {
   const fixture = await seedAssignmentFixture(t);
   const startedAt = Date.now();

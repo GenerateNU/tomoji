@@ -18,6 +18,8 @@ import {
   assignmentListFilters,
   cancelPendingAssignment,
   claimAssignment,
+  companyAssignmentOption,
+  companyAssignmentSearch,
   completeAssignment,
   creatorAssignment,
   creatorAssignmentListFilters,
@@ -29,6 +31,7 @@ import {
   listCreatorAssignments,
   markAssignmentProductAccessDelivered,
   requireAssignment,
+  searchCompanyAssignments,
   searchCreatorAssignments,
   toCreatorAssignment,
 } from "./models/assignments";
@@ -165,6 +168,19 @@ export const searchMine = creatorQuery({
   handler: async (ctx, args) => {
     const creatorId = await requireCallerCreatorId(ctx, ctx.user);
     return await searchCreatorAssignments(ctx, creatorId, args.companyName);
+  },
+});
+
+/**
+ * Searches the caller's company's assignments, in any status, by creator name
+ * (substring, ignoring case; blank lists all). Returns up to 20, newest first,
+ * from the company's newest 200. Used to pick what a dispute is about.
+ */
+export const searchForCompany = companyQuery({
+  args: companyAssignmentSearch.fields,
+  returns: v.array(companyAssignmentOption),
+  handler: async (ctx, args) => {
+    return await searchCompanyAssignments(ctx, ctx.membership.companyId, args.creatorName);
   },
 });
 

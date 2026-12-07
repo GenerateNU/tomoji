@@ -113,6 +113,16 @@ The Performance total is the lifetime view count of the company's posts, labeled
 “All time.” Its sparkline shows observations recorded during the current week, not
 views gained that week.
 
+### Signing up
+
+`/signup` is one route with three screens: the role picker, a company's name (companies only),
+then `SignUpForm`, the same for creators and companies. That form has two steps kept in client
+state, so the email never goes in the URL. The first takes Google or an email, and
+`signUpEmailAction` says up front when WorkOS already has an account for it. The second
+collects names, a password of at least 8 characters, and its confirmation, then calls
+`signUpAction`. Back returns to the email with it filled in. If `signUpAction` still refuses
+the email (someone took it in between), the form goes back to the email step and shows why.
+
 ### Creator profile and settings
 
 The creator account menu opens Profile in a dialog over the current page; `/profile`

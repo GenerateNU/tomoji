@@ -25,20 +25,15 @@ test("log in, sign up and forgot password link to each other", async ({ page }) 
   await expect(page.getByRole("heading", { name: "Reset your password" })).toBeVisible();
 });
 
-test("an empty sign-up shows every required field and focuses the first", async ({ page }) => {
-  await page.goto("/signup");
-  await page.getByRole("button", { name: "Get started" }).click();
+test("sign-up asks for the email first and won't continue without one", async ({ page }) => {
+  await page.goto("/signup?role=creator");
+  await expect(page.getByRole("heading", { name: "Welcome to Ohani" })).toBeVisible();
+  await expect(page.getByLabel("First name")).toHaveCount(0);
 
-  for (const message of [
-    "First name required",
-    "Last name required",
-    "Email required",
-    "Password required",
-  ]) {
-    await expect(page.getByText(message)).toBeVisible();
-  }
-  await expect(page.getByLabel("First name")).toBeFocused();
-  await expect(page.getByLabel("First name")).toHaveAttribute("aria-invalid", "true");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText("Email required")).toBeVisible();
+  await expect(page.getByLabel("Email")).toBeFocused();
+  await expect(page.getByLabel("Email")).toHaveAttribute("aria-invalid", "true");
 });
 
 test("fixing a field clears its error as the user types", async ({ page }) => {

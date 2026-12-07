@@ -31,12 +31,14 @@ import {
   resetPasswordRules,
   isAccountType,
   MAX_COMPANY_NAME,
+  signUpEmailRules,
   signUpRules,
   verifyEmailRules,
   type CompanyNameField,
   type ForgotPasswordField,
   type LogInField,
   type ResetPasswordField,
+  type SignUpEmailField,
   type SignUpField,
   type VerifyEmailField,
 } from "@/features/auth/lib/rules";
@@ -98,6 +100,39 @@ export async function companyNameAction(
 
   await savePendingCompany(companyName);
   redirect(detailsPath(safeNext(formData.get("next"))));
+}
+
+export type SignUpEmailState = FormState<SignUpEmailField> & {
+  /** The email, once it's free to use. */
+  available: string | null;
+};
+
+/**
+ * Signup's email step: flags a taken email early. Best effort; `signUpAction`
+ * still refuses a taken email.
+ */
+export async function signUpEmailAction(
+  _previous: SignUpEmailState,
+  formData: FormData,
+): Promise<SignUpEmailState> {
+  const parsed = parseForm(formData, signUpEmailRules);
+  if (!parsed.ok) return { ...parsed.state, available: null };
+  const { email } = parsed.data;
+
+  if (await emailTaken(email)) {
+    return {
+      values: { email },
+      fieldErrors: { email: EMAIL_TAKEN.message },
+      formError: null,
+      available: null,
+    };
+  }
+  return {
+    values: { email },
+    fieldErrors: {},
+    formError: null,
+    available: email,
+  };
 }
 
 export async function signUpAction(

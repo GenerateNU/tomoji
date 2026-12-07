@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import type { FollowerRange } from "@convex/models/followerRanges";
 
 /**
  * What the creator has typed so far, shared between the form on the left and
@@ -16,6 +17,7 @@ export type OnboardingDraft = {
   languages: string[];
   niches: string[];
   skills: string[];
+  followerRange: FollowerRange | "";
   githubLink: string;
   linkedinLink: string;
   additionalLinks: string[];
@@ -27,6 +29,7 @@ const EMPTY: OnboardingDraft = {
   languages: [],
   niches: [],
   skills: [],
+  followerRange: "",
   githubLink: "",
   linkedinLink: "",
   additionalLinks: [],

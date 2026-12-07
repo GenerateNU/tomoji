@@ -4,16 +4,14 @@ import type { Infer } from "convex/values";
 import { WorkOS } from "@workos-inc/node";
 import { expect, vi } from "vitest";
 import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx } from "../_generated/server";
 import type { DeliverableCreate } from "../models/deliverableDrafts";
 import { createSubmission, type SubmissionDraft } from "../models/submissions";
 import type { ApiErrorCode } from "../lib/errors";
-import {
-  claimAiReviewAttempt,
-  recordAiTranscriptionJob,
-  saveAiTranscription,
-} from "../models/aiReviewAttempts";
+import { claimAiReviewAttempt, adoptMediaTranscript } from "../models/aiReviewAttempts";
 import type { aiReviewResult } from "../lib/ai/validation";
 import type { Transcription } from "../lib/ai/assemblyAi";
+import { completeMediaTranscript } from "../models/mediaTranscripts";
 import { companyContext } from "../lib/functions";
 import { getCreatorByUserId } from "../models/creators";
 import { upsertXAccount, type XAccountLink } from "../models/xAccounts";
@@ -842,7 +840,7 @@ export async function seedPost(t: TestConvex, assignmentId: Id<"assignments">) {
   });
 }
 
-/** Inserts a payout with a post, copying historical ownership from its assignment. */
+/** Inserts a payout with a post, copying historical ownership from its assignment. Inserts an active post unless `postId` is given. */
 export async function seedPayout(
   t: TestConvex,
   assignmentId: Id<"assignments">,
@@ -1046,15 +1044,31 @@ export function aiReviewResultArgs(
   };
 }
 
+/** Records a completed transcript for a video without running the transcription workflow. */
+export async function seedMediaTranscript(
+  ctx: MutationCtx,
+  mediaId: Id<"mediaUploads">,
+  overrides: Partial<Extract<Transcription, { status: "completed" }>> = {},
+): Promise<Id<"mediaTranscripts">> {
+  const transcription = aiTranscriptionArgs(overrides);
+  const transcriptId = await ctx.db.insert("mediaTranscripts", {
+    mediaId,
+    status: "transcribing",
+    jobId: transcription.id,
+  });
+  await completeMediaTranscript(ctx, transcriptId, transcription);
+  return transcriptId;
+}
+
 /** Moves an existing fixture through the normal model operations to evaluation. */
 export async function prepareAiReviewEvaluation(
   t: TestConvex,
   attemptId: Id<"aiReviewAttempts">,
 ): Promise<void> {
   await t.run(async (ctx) => {
-    await claimAiReviewAttempt(ctx, attemptId);
-    await recordAiTranscriptionJob(ctx, attemptId, "job-1");
-    await saveAiTranscription(ctx, attemptId, aiTranscriptionArgs());
+    const attempt = await claimAiReviewAttempt(ctx, attemptId);
+    if (!attempt.mediaId) throw new Error("expected a fixture video");
+    await adoptMediaTranscript(ctx, attemptId, await seedMediaTranscript(ctx, attempt.mediaId));
   });
 }
 

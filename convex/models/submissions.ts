@@ -12,6 +12,7 @@ import { requireSubmissionVideo } from "./media";
 import { criterionResult, reviewCriterion, type aiReviewResult } from "../lib/ai/validation";
 import { decideAiReview, AI_REVIEW_MAX_DURATION_SECONDS } from "../lib/ai/reviewPolicy";
 import { env } from "../_generated/server";
+import { ensureMediaTranscript } from "./mediaTranscripts";
 import {
   createAiReviewAttempt,
   enqueueAiReview,
@@ -244,6 +245,9 @@ export async function createSubmission(
     status: "pending",
     usesAiReview: assignment.usesAiReview,
   });
+  // Fingerprints the file whatever review path it takes, so a published post can be matched to it.
+  if (draft.mediaId && env.VIDEO_FINGERPRINT_ENABLED === "true")
+    await ensureMediaTranscript(ctx, draft.mediaId);
   let automated = false;
   if (assignment.usesAiReview) {
     const attemptId = await createAiReviewAttempt(ctx, submissionId);

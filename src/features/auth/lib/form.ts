@@ -12,8 +12,8 @@ export type FormState<Field extends string> = {
   redirectTo?: string;
 };
 
-/** A check returns an error message, or null when the value passes. */
-export type Rule = (value: string) => string | null;
+/** A check returns an error message, or null. `other` reads another field of the form. */
+export type Rule = (value: string, other: (field: string) => string) => string | null;
 
 export type Rules<Field extends string> = Record<Field, Rule[]>;
 
@@ -21,7 +21,7 @@ type ParseResult<Field extends string> =
   | { ok: true; data: Record<Field, string> }
   | { ok: false; state: FormState<Field> };
 
-const SECRET_FIELDS: ReadonlySet<string> = new Set(["password"]);
+const SECRET_FIELDS: ReadonlySet<string> = new Set(["password", "confirmPassword"]);
 
 export function emptyFormState<Field extends string>(): FormState<Field> {
   return { values: {}, fieldErrors: {}, formError: null };
@@ -36,6 +36,15 @@ export function required(message: string): Rule {
 const EMAIL_FORMAT =
   /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*$/;
 
+export function minLength(length: number, message: string): Rule {
+  return (value) => (value.length < length ? message : null);
+}
+
+/** Passes when the value equals `field`'s value. */
+export function matches(field: string, message: string): Rule {
+  return (value, other) => (value === other(field) ? null : message);
+}
+
 export function email(): Rule {
   return (value) => {
     // The spec allows a dot-less domain like `localhost`; real addresses need one.
@@ -47,11 +56,27 @@ export function email(): Rule {
   };
 }
 
+/** Trims a field, unless it's a secret. */
+function normalize(field: string, raw: FormDataEntryValue | null): string {
+  const text = typeof raw === "string" ? raw : "";
+  // Leading or trailing spaces can be part of a password.
+  return SECRET_FIELDS.has(field) ? text : text.trim();
+}
+
+export function fieldReader(form: FormData | null): (field: string) => string {
+  return (field) => normalize(field, form?.get(field) ?? null);
+}
+
 /** The first failing rule's message for one field, or null. Used while the user types. */
-export function validateField(field: string, value: string, rules: Rule[]): string | null {
-  const normalized = SECRET_FIELDS.has(field) ? value : value.trim();
+export function validateField(
+  field: string,
+  value: string,
+  rules: Rule[],
+  other: (field: string) => string = () => "",
+): string | null {
+  const normalized = normalize(field, value);
   for (const rule of rules) {
-    const error = rule(normalized);
+    const error = rule(normalized, other);
     if (error !== null) return error;
   }
   return null;
@@ -66,18 +91,19 @@ export function parseForm<Field extends string>(
   const data = {} as Record<Field, string>;
   const fieldErrors: Partial<Record<Field, string>> = {};
 
+  const other = fieldReader(formData);
   for (const field of fields) {
-    const raw = formData.get(field);
-    const text = typeof raw === "string" ? raw : "";
-    // Leading or trailing spaces can be part of a password.
-    const value = SECRET_FIELDS.has(field) ? text : text.trim();
+    const value = normalize(field, formData.get(field));
     data[field] = value;
-    const error = validateField(field, value, rules[field]);
+    const error = validateField(field, value, rules[field], other);
     if (error !== null) fieldErrors[field] = error;
   }
 
   if (Object.keys(fieldErrors).length === 0) return { ok: true, data };
-  return { ok: false, state: { values: echoable(data), fieldErrors, formError: null } };
+  return {
+    ok: false,
+    state: { values: echoable(data), fieldErrors, formError: null },
+  };
 }
 
 /** The submitted values that are safe to send back to the browser. */

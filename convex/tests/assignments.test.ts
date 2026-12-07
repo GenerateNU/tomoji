@@ -1063,6 +1063,12 @@ describe("creator assignment workspace", () => {
         title: expect.any(String),
       }),
     ]);
+    const filtered = await asCreator.query(api.assignments.listMineSummaries, {
+      phase: "past",
+      opportunityIds: [owner.opportunityId],
+      paginationOpts: { numItems: 12, cursor: null },
+    });
+    expect(filtered.page.map((row) => row._id)).toEqual([assignmentId]);
     expect(details).toMatchObject({
       assignment: { _id: assignmentId, status: "completed" },
       brief: { description: expect.any(String) },

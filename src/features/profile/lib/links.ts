@@ -17,6 +17,12 @@ function parseHttpsUrl(input: string): URL | null {
   }
 }
 
+/** Adds `https://` to a typed link that has no scheme, e.g. "github.com/me". */
+export function withHttps(input: string): string {
+  const value = input.trim();
+  return value === "" || /^[a-z][a-z\d+.-]*:/i.test(value) ? value : `https://${value}`;
+}
+
 export function parseLinkedinLink(input: string): LinkResult {
   const value = input.trim();
   if (!value) return { ok: true, value: null };

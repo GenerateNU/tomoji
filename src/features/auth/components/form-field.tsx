@@ -9,10 +9,20 @@ type FormFieldProps = ComponentProps<typeof Input> & {
   hint?: string;
   /** Shown beside the label, e.g. a "Forgot password?" link. */
   labelAction?: ReactNode;
+  /** Adds a visual asterisk to the label. */
+  markRequired?: boolean;
 };
 
 /** A labelled input whose error is announced with it by screen readers. */
-export function FormField({ label, error, hint, labelAction, id, ...inputProps }: FormFieldProps) {
+export function FormField({
+  label,
+  error,
+  hint,
+  labelAction,
+  markRequired = false,
+  id,
+  ...inputProps
+}: FormFieldProps) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
   const messageId = `${inputId}-message`;
@@ -21,7 +31,14 @@ export function FormField({ label, error, hint, labelAction, id, ...inputProps }
   return (
     <div className="group grid gap-2">
       <div className="flex items-center justify-between gap-2">
-        <Label htmlFor={inputId}>{label}</Label>
+        <Label htmlFor={inputId}>
+          {label}
+          {markRequired && (
+            <span aria-hidden className="-ml-1 text-destructive">
+              *
+            </span>
+          )}
+        </Label>
         {labelAction}
       </div>
       <Input

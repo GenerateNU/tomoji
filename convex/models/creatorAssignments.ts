@@ -23,7 +23,7 @@ export const creatorAssignmentSummaryFilters = creatorAssignmentListFilters.exte
   queue: v.optional(assignmentQueue),
   search: v.optional(v.string()),
   companyId: v.optional(v.id("companies")),
-  opportunityId: v.optional(v.id("opportunities")),
+  opportunityIds: v.optional(v.array(v.id("opportunities"))),
   order: v.optional(v.union(v.literal("asc"), v.literal("desc"))),
 });
 
@@ -139,7 +139,12 @@ export async function listCreatorAssignmentSummaries(
   return await creatorAssignmentsByTime(ctx, creatorId, statuses, options.order ?? "desc")
     .map(async (assignment) => {
       if (options.companyId && assignment.companyId !== options.companyId) return null;
-      if (options.opportunityId && assignment.opportunityId !== options.opportunityId) return null;
+      if (
+        options.opportunityIds?.length &&
+        !options.opportunityIds.includes(assignment.opportunityId)
+      ) {
+        return null;
+      }
       const [opportunity, company] = await Promise.all([
         ctx.db.get("opportunities", assignment.opportunityId),
         ctx.db.get("companies", assignment.companyId),

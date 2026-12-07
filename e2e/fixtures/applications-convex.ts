@@ -36,6 +36,14 @@ const APPLICATIONS = [
     status: "pending",
     title: "Owala Pastels",
     companyName: "Owala",
+    note: "I film pastel flat-lays for 30k followers every week.",
+  },
+  // Its opportunity closed after the creator applied; the creator can still open it.
+  {
+    id: "application-closed",
+    status: "opportunityClosed",
+    title: "Figma Make",
+    companyName: "Figma",
   },
   {
     id: "application-offer",
@@ -109,7 +117,11 @@ function getMineDetail(applicationId: string) {
       submittedAt: now - 72 * HOUR,
       offerExpiresAt: offered ? now + 30 * HOUR : undefined,
       offerAcceptedAt: application.status === "accepted" ? now - 24 * HOUR : undefined,
-      opportunity: opportunity(application.title, application.companyName),
+      ...("note" in application ? { note: application.note } : {}),
+      opportunity: {
+        ...opportunity(application.title, application.companyName),
+        ...(application.status === "opportunityClosed" ? { status: "closed" } : {}),
+      },
       canAccept: offered,
       canDecline: offered,
       termsRequired: false,

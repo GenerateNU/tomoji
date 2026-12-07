@@ -61,7 +61,7 @@ function brief(
   };
 }
 
-const FEED = [
+export const FEED = [
   brief(0, {
     title: "Claude Opus 5.5",
     companyName: "Anthropic",
@@ -170,6 +170,21 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
       // Like the server: a missing or hidden opportunity reads as not found.
       if (!found) throw new ConvexError({ code: "not_found", reason: "opportunity" });
       return found;
+    }
+    // The pending application behind the first brief's "View application".
+    case "applications:getMineDetail": {
+      if (args === "skip") return undefined;
+      const { companyName, ...opportunity } = FEED[0];
+      return {
+        applicationId: "application0",
+        status: "pending",
+        submittedAt: Date.UTC(2026, 8, 28, 12),
+        note: "I post weekly Claude walkthroughs to 40k followers.",
+        canAccept: false,
+        canDecline: false,
+        termsRequired: true,
+        opportunity: { ...opportunity, companyName },
+      };
     }
     case "niches:list":
       return [

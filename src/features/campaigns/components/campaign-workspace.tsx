@@ -28,9 +28,14 @@ type Section = {
   label: string;
   icon: IconComponent;
   activeIcon?: IconComponent;
-  path?: "opportunities" | "analytics";
+  path?: ActiveSection;
 };
-type ActiveSection = "opportunities" | "analytics";
+type ActiveSection = "opportunities" | "creators" | "analytics";
+
+/** Each section's URL; opportunities is the campaign's own page. */
+function sectionHref(campaignId: string, section: ActiveSection) {
+  return `/campaigns/${campaignId}${section === "opportunities" ? "" : `/${section}`}`;
+}
 
 const SECTIONS: Section[] = [
   {
@@ -39,7 +44,7 @@ const SECTIONS: Section[] = [
     activeIcon: RiBriefcaseFill,
     path: "opportunities",
   },
-  { label: "Creators", icon: RiGroupLine },
+  { label: "Creators", icon: RiGroupLine, path: "creators" },
   {
     label: "Analytics",
     icon: RiLineChartLine,
@@ -86,7 +91,7 @@ function CampaignNav({
             <li key={label} className="shrink-0">
               {path ? (
                 <Link
-                  href={`/campaigns/${campaignId}${path === "analytics" ? "/analytics" : ""}`}
+                  href={sectionHref(campaignId, path)}
                   aria-current={section === path ? "page" : undefined}
                   className={cn(
                     "group relative flex min-h-9.25 items-center gap-2 rounded-sm px-3 py-2 text-body leading-[normal]",
@@ -197,7 +202,7 @@ function CampaignUnavailable({ missing, onRetry }: { missing: boolean; onRetry: 
 }
 
 /**
- * One campaign's workspace shared by opportunities and analytics.
+ * One campaign's workspace shared by opportunities, creators and analytics.
  * A bad or foreign id shows a not-found message
  * instead of taking the page down.
  */
@@ -205,7 +210,7 @@ export function CampaignWorkspace({ campaignId, section, children }: WorkspacePr
   return (
     <RequireAccount
       role="company"
-      next={`/campaigns/${campaignId}${section === "analytics" ? "/analytics" : ""}`}
+      next={sectionHref(campaignId, section)}
       wrongRole="A company account is required to view campaigns."
       loading="Loading campaign…"
       unsynced="We’re finishing setting up your account."

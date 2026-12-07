@@ -8,6 +8,7 @@ import {
   authedQuery,
   creatorMutation,
   creatorContext,
+  creatorQuery,
   operatorMutation,
   operatorAction,
   requireCallerViewer,
@@ -36,6 +37,7 @@ import {
   updatePostViews,
   verifyPost,
 } from "./models/posts";
+import { getPostSummary, postSummary, postSummaryRange } from "./models/postSummaries";
 import { requireCallerCreatorId } from "./models/users";
 import schema from "./schema";
 import { getXPostForCaptionCheck, getXPostText, normalizeCaption } from "./lib/xApi";
@@ -94,6 +96,21 @@ export const list = authedQuery({
     const result = await listPosts(ctx, await requireCallerViewer(ctx, ctx.user), args);
     return { ...result, page: result.page.map(toPostView) };
   },
+});
+
+/**
+ * The calling creator's average views and likes per verified post that went
+ * live since `from`, for Home's posts card. With `previousFrom`, also the
+ * averages for posts from then until `from`, for the percentage change. What
+ * posts earned comes from `payouts.summary`.
+ *
+ * @throws `invalid_state` with `summary_range_invalid` if `previousFrom` isn't before `from`.
+ */
+export const summary = creatorQuery({
+  args: postSummaryRange.fields,
+  returns: postSummary,
+  handler: async (ctx, args) =>
+    await getPostSummary(ctx, await requireCallerCreatorId(ctx, ctx.user), args),
 });
 
 /**
@@ -189,6 +206,18 @@ export const checkCaption = operatorAction({
   },
 });
 
+/** What one X read tells us about the live version of a creator's published post. */
+const publishedPost = v.object({
+  text: v.string(),
+  authorId: v.string(),
+  postedAt: v.number(),
+  latestEditId: v.string(),
+  hasExtraContent: v.boolean(),
+  video: v.optional(v.object({ durationMs: v.number(), url: v.string() })),
+  views: v.optional(v.number()),
+  engagement: v.optional(postEngagement),
+});
+
 /** Reserves a lookup after proving the caller owns the current active post. */
 export const beginCaptionCheck = internalMutation({
   args: { postId: v.id("posts") },
@@ -204,14 +233,7 @@ export const saveCaptionCheck = internalMutation({
   args: {
     postId: v.id("posts"),
     startedAt: v.number(),
-    published: v.object({
-      text: v.string(),
-      authorId: v.string(),
-      postedAt: v.number(),
-      hasExtraContent: v.boolean(),
-      views: v.optional(v.number()),
-      engagement: v.optional(postEngagement),
-    }),
+    published: publishedPost,
   },
   returns: creatorCaptionCheck,
   handler: async (ctx, { postId, startedAt, published }) => {

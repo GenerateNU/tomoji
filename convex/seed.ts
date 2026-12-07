@@ -139,6 +139,9 @@ async function fillDemoProfile(ctx: MutationCtx, creatorId: Id<"creators">, now:
     countryOfResidence: "US",
     followerRange: "10k-50k",
     dateOfBirth: Date.UTC(1998, 4, 16),
+    githubLink: "https://example.com/github/tomoji-demo",
+    linkedinLink: "https://example.com/linkedin/tomoji-demo",
+    additionalLinks: ["https://example.com/tomoji-demo"],
     onboardingCompletedAt: now,
   });
   return { niches, skills, followerRange: "10k-50k" as const };

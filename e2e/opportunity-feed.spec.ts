@@ -59,6 +59,24 @@ test("cards show the creator's progress and the next action", async ({ page }) =
   await expect(page.getByText("Claimed spot")).toBeVisible();
 });
 
+test("View application opens the creator's own application with their note", async ({ page }) => {
+  await openFeed(page);
+  const trigger = page.getByRole("button", { name: "View application: Claude Opus 5.5" });
+  await trigger.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "Claude Opus 5.5" })).toBeVisible();
+  await expect(dialog.getByText("Your application", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Applied September 28", { exact: true })).toBeVisible();
+  await expect(
+    dialog.getByText("I post weekly Claude walkthroughs to 40k followers.", { exact: true }),
+  ).toBeVisible();
+  // A pending application has nothing to accept.
+  await expect(dialog.getByRole("button", { name: "Accept", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
 test("switches between grid and list views", async ({ page }) => {
   await openFeed(page);
   await page.getByRole("radio", { name: "List view" }).click();

@@ -119,7 +119,10 @@ test("account menu links to Settings and missing routes are not exposed as worki
     "href",
     "/assignments",
   );
-  await expect(page.getByRole("link", { name: "Earnings", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Earnings", exact: true })).toHaveAttribute(
+    "href",
+    "/earnings",
+  );
 });
 
 test("account query failure preserves fallback navigation and recovers", async ({ page }) => {
@@ -154,6 +157,42 @@ test("company accounts use their sidebar without loading creator profile data", 
   ).toEqual([]);
   expect(await page.evaluate(() => window.shellFixture.calls)).toEqual([]);
 });
+
+for (const section of ["analytics", "creators"]) {
+  test(`company ${section} uses compact branding without changing the saved sidebar preference`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 1512, height: 982 });
+    await page.addInitScript(() => localStorage.setItem("sidebar-collapsed", "false"));
+    await openShell(page, `campaigns/campaign-fixture/${section}?role=company`);
+
+    const sidebar = page.locator("aside[data-sidebar]");
+    await expect(sidebar).toHaveAttribute("data-collapsed", "true");
+    await expect(sidebar.getByRole("link", { name: "Company home", exact: true })).toBeVisible();
+    await expect(sidebar.getByText("Fixture company", { exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem("sidebar-collapsed"))).toBe("false");
+    await page.screenshot({
+      path: testInfo.outputPath(`company-${section}-rail-desktop.png`),
+      fullPage: true,
+      animations: "disabled",
+    });
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(
+      page.getByRole("link", { name: "Company home", exact: true }).first(),
+    ).toContainText("Fixture company");
+    await page.screenshot({
+      path: testInfo.outputPath(`company-${section}-rail-mobile.png`),
+      fullPage: true,
+      animations: "disabled",
+    });
+
+    await page.setViewportSize({ width: 1512, height: 982 });
+    await page.goto("http://shell.test/?role=company");
+    await expect(sidebar).not.toHaveAttribute("data-collapsed", "true");
+    await expect(sidebar.getByText("Fixture company", { exact: true })).toBeVisible();
+  });
+}
 
 test("mobile account menu and profile dialog fit the viewport", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 375, height: 812 });

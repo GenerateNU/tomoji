@@ -12,6 +12,7 @@ import {
 } from "@remixicon/react";
 import { useState } from "react";
 import { FilterChip } from "@/components/filter-chip";
+import { ApplicationModal } from "@/features/applications/components/application-modal";
 import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
 import { Segment, SegmentedControl } from "@/components/ui/segmented-control";
@@ -20,6 +21,7 @@ import { useLoadOnScroll } from "@/hooks/use-load-on-scroll";
 import { cn } from "@/lib/utils";
 import { useLinkedItem } from "@/hooks/use-linked-item";
 import { useOpportunityFeed } from "../hooks/use-opportunity-feed";
+import { feedAction } from "../lib/feed-status";
 import { NO_FEED_FILTERS, type FeedFilters, type FeedView } from "../lib/types";
 import { FeedSkeleton } from "./feed-skeleton";
 import { FiltersDrawer } from "./filters-drawer";
@@ -38,6 +40,8 @@ export function CreatorFeed({ linkedOpportunityId }: { linkedOpportunityId?: str
   // Kept after closing so the dialog keeps its content while it animates out.
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [applicationId, setApplicationId] = useState<string | null>(null);
+  const [applicationOpen, setApplicationOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   // Read once per render so every row's "posted N days ago" agrees.
   const [now] = useState(() => Date.now());
@@ -61,6 +65,15 @@ export function CreatorFeed({ linkedOpportunityId }: { linkedOpportunityId?: str
   }
 
   function openOpportunity(opportunityId: string) {
+    const opportunity = feed.results.find((result) => result._id === opportunityId);
+    // "View application" shows the creator's own application, note and all,
+    // rather than the brief alone. Decided on click so a live update can't swap
+    // one pop-up for the other while it is open.
+    if (opportunity?.application && feedAction(opportunity).kind === "view-application") {
+      setApplicationId(opportunity.application._id);
+      setApplicationOpen(true);
+      return;
+    }
     setSelectedId(opportunityId);
     setModalOpen(true);
   }
@@ -192,6 +205,11 @@ export function CreatorFeed({ linkedOpportunityId }: { linkedOpportunityId?: str
           onOpenChange={changeModalOpen}
         />
       )}
+      <ApplicationModal
+        applicationId={applicationId}
+        open={applicationOpen}
+        onOpenChange={setApplicationOpen}
+      />
     </div>
   );
 }

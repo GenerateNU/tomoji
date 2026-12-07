@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { errorMessage, errorReason } from "@/lib/errors";
+import { FOLLOWER_RANGE_OPTIONS, toFollowerRange, type FollowerRange } from "@/lib/follower-range";
 import { parseBirthdate, toDateInputValue } from "../lib/birthdate";
 import { parseGithubLink } from "../lib/github-link";
 import {
@@ -23,6 +24,7 @@ import {
   duplicateLinks,
   parseAdditionalLinks,
   parseLinkedinLink,
+  withHttps,
 } from "../lib/links";
 import { PREVIEW_CONTENT_TYPES } from "../lib/profile-preview";
 import { useProfilePhotoDraft } from "../hooks/use-profile-photo-draft";
@@ -32,6 +34,15 @@ import { ProfileXConnection } from "./profile-x-connection";
 
 function sameValues(left: string[], right: string[]) {
   return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
+/** Why this date of birth can't be saved, or null if it can. Leaving the field and Save share it. */
+function birthdateProblem(value: string, saved: number | undefined): string | null {
+  const result = parseBirthdate(value);
+  if (!result.ok) return result.error;
+  if (result.value === null && saved !== undefined)
+    return "Your date of birth can't be removed, only corrected.";
+  return null;
 }
 
 export function CreatorProfileForm({
@@ -56,6 +67,9 @@ export function CreatorProfileForm({
   const [languages, setLanguages] = useState(profile.languages);
   const [niches, setNiches] = useState(profile.niches);
   const [skills, setSkills] = useState(profile.skills);
+  const [followerRange, setFollowerRange] = useState<FollowerRange | "">(
+    profile.followerRange ?? "",
+  );
   const [github, setGithub] = useState(profile.githubLink ?? "");
   const [linkedin, setLinkedin] = useState(profile.linkedinLink ?? "");
   const [links, setLinks] = useState(profile.additionalLinks);
@@ -81,6 +95,7 @@ export function CreatorProfileForm({
     sameValues(languages, initial.languages) &&
     sameValues(niches, initial.niches) &&
     sameValues(skills, initial.skills) &&
+    followerRange === (initial.followerRange ?? "") &&
     github === (initial.githubLink ?? "") &&
     linkedin === (initial.linkedinLink ?? "") &&
     sameValues(links, initial.additionalLinks);
@@ -132,9 +147,8 @@ export function CreatorProfileForm({
     const birthdateResult = parseBirthdate(birthdate);
     const linksResult = parseAdditionalLinks(links, otherLinks);
     const invalid: Record<string, string> = {};
-    if (!birthdateResult.ok) invalid.dateOfBirth = birthdateResult.error;
-    else if (birthdateResult.value === null && initial.dateOfBirth !== undefined)
-      invalid.dateOfBirth = "Your date of birth can't be removed, only corrected.";
+    const birthdateIssue = birthdateProblem(birthdate, initial.dateOfBirth);
+    if (birthdateIssue) invalid.dateOfBirth = birthdateIssue;
     if (!githubResult.ok) invalid.github = githubResult.error;
     if (!linkedinResult.ok) invalid.linkedin = linkedinResult.error;
     if (!linksResult.ok) invalid[`link-${linksResult.index ?? 0}`] = linksResult.error;
@@ -157,6 +171,8 @@ export function CreatorProfileForm({
     if (!sameValues(languages, initial.languages)) changes.languages = languages;
     if (!sameValues(niches, initial.niches)) changes.niches = niches;
     if (!sameValues(skills, initial.skills)) changes.skills = skills;
+    if (followerRange !== (initial.followerRange ?? ""))
+      changes.followerRange = followerRange || null;
     if (github !== (initial.githubLink ?? "")) changes.githubLink = githubResult.value;
     if (linkedin !== (initial.linkedinLink ?? "")) changes.linkedinLink = linkedinResult.value;
     if (!sameValues(links, initial.additionalLinks)) changes.additionalLinks = linksResult.value;
@@ -239,6 +255,11 @@ export function CreatorProfileForm({
                 setBirthdate(value);
                 clearError("dateOfBirth");
               }}
+              // Say what's wrong as soon as the creator moves on, not only on Save.
+              onBlur={() => {
+                const issue = birthdateProblem(birthdate, initial.dateOfBirth);
+                if (issue) setErrors((current) => ({ ...current, dateOfBirth: issue }));
+              }}
             />
             <SelectField
               label="Country of residence"
@@ -306,6 +327,17 @@ export function CreatorProfileForm({
                 setSaveError("");
               }}
             />
+            <SelectField
+              label="Follower range"
+              value={followerRange}
+              options={[{ value: "", label: "Not selected" }, ...FOLLOWER_RANGE_OPTIONS]}
+              placeholder="Select follower range"
+              disabled={pending}
+              onValueChange={(value) => {
+                setFollowerRange(toFollowerRange(value));
+                setSaveError("");
+              }}
+            />
             <MultiSelectField
               label="Content type"
               value={contentTypes}
@@ -336,7 +368,10 @@ export function CreatorProfileForm({
                 placeholder="https://github.com/username"
                 aria-invalid={!!errors.github}
                 aria-describedby={errors.github ? `${id}-github-error` : undefined}
-                onBlur={() => setShowDuplicates(true)}
+                onBlur={() => {
+                  setGithub(withHttps);
+                  setShowDuplicates(true);
+                }}
                 onChange={(event) => {
                   setGithub(event.target.value);
                   setShowDuplicates(false);
@@ -361,7 +396,10 @@ export function CreatorProfileForm({
                 placeholder="https://linkedin.com/in/username"
                 aria-invalid={!!errors.linkedin}
                 aria-describedby={errors.linkedin ? `${id}-linkedin-error` : undefined}
-                onBlur={() => setShowDuplicates(true)}
+                onBlur={() => {
+                  setLinkedin(withHttps);
+                  setShowDuplicates(true);
+                }}
                 onChange={(event) => {
                   setLinkedin(event.target.value);
                   setShowDuplicates(false);
@@ -389,7 +427,12 @@ export function CreatorProfileForm({
                   placeholder="https://example.com"
                   aria-invalid={!!linkError(index)}
                   aria-describedby={linkError(index) ? `${id}-link-${index}-error` : undefined}
-                  onBlur={() => setShowDuplicates(true)}
+                  onBlur={() => {
+                    setLinks((current) =>
+                      current.map((link, item) => (item === index ? withHttps(link) : link)),
+                    );
+                    setShowDuplicates(true);
+                  }}
                   onChange={(event) => {
                     setLinks((current) =>
                       current.map((link, item) => (item === index ? event.target.value : link)),

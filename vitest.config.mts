@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
@@ -37,8 +38,9 @@ export default defineConfig({
         // climbing out of the folder with ../../.
         resolve: {
           alias: {
-            "@/": new URL("./src/", import.meta.url).pathname,
-            "@convex/": new URL("./convex/", import.meta.url).pathname,
+            // .pathname would percent-encode spaces in the path.
+            "@/": fileURLToPath(new URL("./src/", import.meta.url)),
+            "@convex/": fileURLToPath(new URL("./convex/", import.meta.url)),
           },
         },
         test: {

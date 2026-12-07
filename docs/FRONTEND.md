@@ -41,6 +41,22 @@ separate team page. Creators and operators keep the `/settings` link.
 Notifications open in the bell popover on the desktop home page or mobile top bar.
 The standalone `/notifications` page and its account-menu entry have been removed.
 
+The company panel shows an earnings reminder while approvals are outstanding, using
+the same `companyHome.earnings` summary as Home. It displays actual approval deadlines
+and dispute holds rather than a fixed autopay date. Review payouts opens the shared
+earnings dialog; only the existing server-authorized approval controls can change a
+payout. Opening the reminder does not mark activity read. Activity follows the shared
+notification-type routing, and each company row menu can mark an update read in place.
+An empty company inbox shows “Nothing new”; creator notifications keep their existing
+destinations and timestamp format. At viewport heights of 640px or less, the reminder,
+filter and rows share the popup's scroll area so activity stays reachable in landscape.
+Loaded results remain visible during refresh, and an earnings-query failure can be
+retried without losing the activity list.
+
+Each campaign page (opportunities, creators, analytics) wraps its content in `CampaignWorkspace` (`features/campaigns/components/campaign-workspace.tsx`) with its `section`; the workspace renders the campaign nav, the title row's "…" actions menu (`CampaignActions`), and the not-found and retry states. Nav items without a `path` show as "Coming soon".
+
+The Creators page lists one row per creator, with their first opportunity and "+N more". A search box and an opportunity filter share one row; the filter changes posts and earnings to that opportunity's. Each row's "…" menu has "View profile", which opens `CreatorProfileModal` (profile from `creators.get`, with campaign-wide posts and average likes from the row), and "Copy email", which reads the email from `creators.get`.
+
 ### Where should new files go?
 
 When adding a new file, use these guidelines to decide where it belongs:
@@ -67,9 +83,10 @@ Our routes should describe the resource being accessed rather than the role of t
 
 Pages that show items in a modal open one from a query parameter, so notifications and shared
 links land on the item rather than the list: `/opportunities?opportunity=<id>` and
-`/applications?application=<id>` (the offer, switched to the tab that lists it). An item opens over
-the page that lists it: a creator's rejected, full or closed application has no modal of its own,
-so `/applications?opportunity=<id>` opens the opportunity over the Applications tab. The page reads the
+`/applications?application=<id>` (the creator's application in any status, switched to the tab
+that lists it; it reads the application, so it opens even after the opportunity closes). An item
+opens over the page that lists it: `/applications?opportunity=<id>` opens an opportunity over the
+Applications tab, though no notification links there any more. The page reads the
 parameter from `searchParams` and passes it down; `useLinkedItem` (`hooks/use-linked-item.ts`)
 opens it and drops that parameter, leaving the rest of the query string, when the modal closes. The modal loads the item by ID, so it works
 when the item isn't on the loaded page, and an ID that's gone, malformed or not the viewer's shows
@@ -82,6 +99,29 @@ company notification links to `/assignments`, a creator page: a creator acceptin
 claiming a spot or answering its terms opens `/applications`, and a failed payment opens
 `/payouts`. The payout alerts sent to operators (charged twice, card dispute closed, refunded;
 the seed also shows them to the demo company admin) open `/payouts` too.
+
+### Company Home
+
+Companies with no campaigns see the first-company welcome tasks. The company-scoped
+`campaigns.list` read checks one campaign across all statuses, so an existing company
+with only draft or closed campaigns retains its dashboard. Admins can open company settings
+on the Team tab to invite teammates, or the campaign builder; members see guidance to ask an admin.
+Sidebar logos use `useCompanyLogo` and company-media access, rather than the creator
+profile-picture operation.
+
+The Performance total is the lifetime view count of the company's posts, labeled
+“All time.” Its sparkline shows observations recorded during the current week, not
+views gained that week.
+
+### Signing up
+
+`/signup` is one route with three screens: the role picker, a company's name (companies only),
+then `SignUpForm`, the same for creators and companies. That form has two steps kept in client
+state, so the email never goes in the URL. The first takes Google or an email, and
+`signUpEmailAction` says up front when WorkOS already has an account for it. The second
+collects names, a password of at least 8 characters, and its confirmation, then calls
+`signUpAction`. Back returns to the email with it filled in. If `signUpAction` still refuses
+the email (someone took it in between), the form goes back to the email step and shows why.
 
 ### Creator profile and settings
 
@@ -99,8 +139,9 @@ birth uses separate month, day, and year inputs with fixed slash separators and
 text-sized widths, including placeholders. A calendar control on the left offers
 native date selection and stays in sync with manual entry. Two
 digits advance to the next segment; clicking or tabbing away preserves incomplete
-segments without adding leading zeroes. Save rejects incomplete formats, impossible
-dates, future dates, and underage dates.
+segments without adding leading zeroes. Incomplete formats, impossible dates, future
+dates, and underage dates show their error as soon as focus leaves the field (moving
+between its parts doesn't count), and Save rejects them.
 
 `/settings` separates Payment and General. General displays the account email and
 uses the existing WorkOS server actions to request a password-reset email or sign
@@ -131,6 +172,48 @@ The campaign workspace keeps the normal **End campaign** confirmation. It calls
 or warning. A recent or unknown verification time does not disable confirmation;
 the dialog still handles an in-flight close and server errors. Closing preserves
 accepted assignments and their ability to finish work and verify posts.
+
+### The creator home
+
+`/` gives creators `CreatorHome` (`features/users/components/creator-home.tsx`). Until
+the profile is complete, a card shows `creators.completion` as a ring and opens the
+Profile dialog straight in the editor (`startEditing`). Eight items count equally: photo,
+linked X account, any one portfolio link, date of birth, country, languages, niches,
+and skills. Name and email are always set, so they don't count. Banner and follower
+range are left out until the editor can set them; otherwise no one could reach 100%.
+The rule lives in `convex/models/profileCompletion.ts`, so every caller gets the same
+percentage. At 100% the card disappears.
+
+Below it, from `xl` up, Home has two columns (about 713px and 444px at 1512px, as in the
+design); below `xl` they stack. Each card is a shared `Panel` (`components/panel.tsx`) in
+its own error boundary, so one failed read shows Retry in that card only.
+
+- **Earnings** (left, top) is the Earnings page's total for a range, its change from the
+  previous one as a tag, and the same chart (`EarningsChart`), all from `payouts.summary`.
+  When the creator is ahead of last week or month, a dismissible "Way to go!" banner says
+  so (hidden for all time, and per range once dismissed). "View all earnings" opens
+  `/earnings`.
+- **Posts** (left) shows average views and likes per verified post that went live in the
+  last 30 days, from `posts.summary`, and what the best post earned in that time, from
+  `payouts.summary`'s top post, each against the 30 days before. Posts without counts from
+  X yet are left out of the averages. There's no "View all posts" button until a Posts page
+  exists; the sidebar's Posts item is still "coming soon".
+- **Opportunities for you** (left) shows the first page of `opportunities.discover`, which
+  lists the creator's best-scored matches first. Cards are a third of the row and at least
+  300px, so the column shows two and part of the next; it scrolls sideways with
+  previous/next buttons. Cards open the same opportunity modal as the feed.
+- **Notifications** (right) shows the newest four from `notifications.list`, titles only,
+  with the unread count. Rows behave as in the bell's panel (`NotificationItem`). "View all
+  notifications" opens the bell's panel on its Unreads filter through
+  `notificationsPanel.open`, and closing it returns focus to the button. If the page is
+  scrolled past the bell, the panel still lines up with the bell but stays on screen,
+  then follows the bell back as the page scrolls up.
+- **Assignments** (right) lists up to five current assignments from
+  `assignments.listMineSummaries`, newest first, each linking to its workspace page. The
+  count says "5+" when there are more. Assignments have no due date yet, so each row's tag
+  names its stage with the workspace tab's wording ("Not started", "Changes needed",
+  "In review", "Approved") instead of the design's "Due in N days". "Changes needed" is
+  the one the creator must act on, so its icon and tag are red.
 
 ### Campaign analytics
 

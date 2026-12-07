@@ -1,4 +1,4 @@
-import { email, required, type Rules } from "./form";
+import { email, matches, minLength, required, type Rules } from "./form";
 
 /**
  * Field rules for each auth form. The forms check them as the user types and
@@ -28,15 +28,35 @@ export const companyNameRules: Rules<CompanyNameField> = {
   companyName: [required("Company name required")],
 };
 
-export type SignUpField = "firstName" | "lastName" | "email" | "password" | "accountType";
+/** Checked before WorkOS, whose password policy still has the final say. */
+export const MIN_PASSWORD = 8;
+
+export type SignUpEmailField = "email";
+export const signUpEmailRules: Rules<SignUpEmailField> = {
+  email: [required("Email required"), email()],
+};
+
+/** The email rides along in a hidden field, so it's validated again. */
+export type SignUpField =
+  | "firstName"
+  | "lastName"
+  | "email"
+  | "password"
+  | "confirmPassword"
+  | "accountType";
 export const signUpRules: Rules<SignUpField> = {
   firstName: [required("First name required")],
   lastName: [required("Last name required")],
   email: [required("Email required"), email()],
   accountType: [required("Choose what you're signing up as")],
-  // No strength rules here: WorkOS's password policy decides, and its
-  // rejection shows on the field as "Choose a stronger password."
-  password: [required("Password required")],
+  password: [
+    required("Password required"),
+    minLength(MIN_PASSWORD, `Password must be at least ${MIN_PASSWORD} characters`),
+  ],
+  confirmPassword: [
+    required("Confirm your password"),
+    matches("password", "Passwords don't match"),
+  ],
 };
 
 export type LogInField = "email" | "password";

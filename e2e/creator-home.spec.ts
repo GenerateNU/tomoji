@@ -237,6 +237,47 @@ test("View all notifications opens the panel on Unreads and returns focus on clo
   await expect(viewAll).toBeFocused();
 });
 
+// The bell sits at the top of the page. Opened from Home's card once the page is
+// scrolled down, the panel still lines up with the bell, held on screen until the
+// bell scrolls back into view, and then hangs off the bell again.
+for (const [name, size] of [
+  ["desktop", { width: 1512, height: 982 }],
+  ["short desktop", { width: 1280, height: 720 }],
+  ["mobile", { width: 390, height: 844 }],
+] as const) {
+  test(`View all notifications opens the bell's panel fully on screen (${name})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await openHome(page, "?notifications=sample");
+    const bell = page.getByRole("button", { name: /^Notifications/ });
+    const panel = page.getByRole("dialog", { name: "Notifications", exact: true });
+    const viewAll = page.getByRole("button", { name: "View all notifications", exact: true });
+    await viewAll.scrollIntoViewIfNeeded();
+    await viewAll.click();
+    await expect(panel).toBeVisible();
+    await expect(panel).toBeInViewport({ ratio: 1 });
+    await page.screenshot({
+      path: test.info().outputPath(`view-all-notifications-${name.replace(" ", "-")}.png`),
+    });
+    // Lined up with the bell's right edge, kept 16px inside the window, as the bell
+    // itself places it, and 8px below the bell once the bell is back in view.
+    async function expectUnderBell({ belowBell }: { belowBell: boolean }) {
+      const [box, bellBox] = [await panel.boundingBox(), await bell.boundingBox()];
+      if (!box || !bellBox) throw new Error("panel or bell has no box");
+      const bellRight = Math.min(bellBox.x + bellBox.width, size.width - 16);
+      expect(box.x).toBeCloseTo(Math.max(16, bellRight - box.width), 0);
+      if (belowBell)
+        expect(Math.abs(box.y - (bellBox.y + bellBox.height) - 8)).toBeLessThanOrEqual(1);
+    }
+    await expectUnderBell({ belowBell: false });
+
+    // Scrolled back to the top, it hangs off the bell again.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(async () => expectUnderBell({ belowBell: true })).toPass();
+  });
+}
+
 test("assignments list each current assignment's stage and link to it", async ({ page }) => {
   await openHome(page);
   const card = page.getByRole("region", { name: "Assignments" });

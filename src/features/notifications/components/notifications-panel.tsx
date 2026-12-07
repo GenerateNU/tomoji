@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Popover } from "@base-ui/react/popover";
 import { RiCloseLine, RiNotification2Line, RiMoreLine } from "@remixicon/react";
@@ -43,6 +43,24 @@ export function NotificationBell({ company = false }: { company?: boolean }) {
   const containScroll = useContainScroll<HTMLDivElement>();
   const hasUnread = (unreadCount ?? 0) > 0;
 
+  // Opened from elsewhere, e.g. Home's "View all notifications", the page may be
+  // scrolled past the bell. The panel still lines up with the bell, but the bell's
+  // stand-in stops at the top of the screen, so the panel stays in view until the
+  // bell scrolls back and it hangs off the bell again.
+  const bellInView = useMemo(
+    () => ({
+      getBoundingClientRect() {
+        const bell = trigger.current?.getBoundingClientRect() ?? new DOMRect();
+        return new DOMRect(bell.x, Math.max(bell.y, 0), bell.width, bell.height);
+      },
+      // Where to listen for scrolling, so the panel follows the bell back.
+      get contextElement() {
+        return trigger.current ?? undefined;
+      },
+    }),
+    [],
+  );
+
   return (
     <>
       <Popover.Root open={open} onOpenChange={notificationsPanel.setOpen}>
@@ -68,10 +86,14 @@ export function NotificationBell({ company = false }: { company?: boolean }) {
         </Popover.Trigger>
         {/* Kept mounted while closed, so reopening shows the list at once instead of a skeleton. */}
         <Popover.Portal keepMounted>
-          {/* Fixed to the viewport where it opened, so the page scrolls beneath it instead of carrying it away. */}
+          {/*
+            Fixed to the viewport where it opened, so the page scrolls beneath it instead of
+            carrying it away. Opened from elsewhere it follows the bell's stand-in instead.
+          */}
           <Popover.Positioner
+            anchor={opener ? bellInView : undefined}
             positionMethod="fixed"
-            disableAnchorTracking
+            disableAnchorTracking={!opener}
             side="bottom"
             align="end"
             sideOffset={company ? 4 : 8}

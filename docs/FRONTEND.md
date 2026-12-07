@@ -177,7 +177,9 @@ its own error boundary, so one failed read shows Retry in that card only.
 - **Notifications** (right) shows the newest four from `notifications.list`, titles only,
   with the unread count. Rows behave as in the bell's panel (`NotificationItem`). "View all
   notifications" opens the bell's panel on its Unreads filter through
-  `notificationsPanel.open`, and closing it returns focus to the button.
+  `notificationsPanel.open`, and closing it returns focus to the button. If the page is
+  scrolled past the bell, the panel still lines up with the bell but stays on screen,
+  then follows the bell back as the page scrolls up.
 - **Assignments** (right) lists up to five current assignments from
   `assignments.listMineSummaries`, newest first, each linking to its workspace page. The
   count says "5+" when there are more. Assignments have no due date yet, so each row's tag

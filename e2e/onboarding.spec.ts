@@ -145,6 +145,28 @@ test("saving basic info sends the date as a timestamp and moves on", async ({ pa
   ]);
 });
 
+test("required onboarding fields are marked and optional ones are not", async ({ page }) => {
+  // The marker is aria-hidden, so it is not in any accessible name. Reading the
+  // label elements is the only way to see what a creator actually sees.
+  await openStep(page, "basic-info");
+  await expect(page.locator("label")).toHaveText([
+    "Date of birth*",
+    "Country of residence*",
+    "Languages*",
+  ]);
+
+  await openStep(page, "content");
+  await expect(page.locator("label")).toHaveText([
+    "Niches*",
+    "Skills*",
+    "How many followers do you have on X?*",
+  ]);
+
+  // Every portfolio link is optional, so none of them carry a marker.
+  await openStep(page, "portfolio");
+  await expect(page.locator("label")).toHaveText(["GitHub Profile", "LinkedIn Profile"]);
+});
+
 test("an empty content step reports every selection", async ({ page }) => {
   await openStep(page, "content");
 
@@ -167,7 +189,7 @@ test("the content step saves the follower range alongside niches and skills", as
   await page.getByRole("checkbox", { name: "Python" }).click();
   await page.keyboard.press("Escape");
 
-  await page.getByRole("combobox", { name: "Follower range" }).click();
+  await page.getByRole("combobox", { name: "How many followers do you have on X?" }).click();
   await page.getByRole("option", { name: "10K–50K" }).click();
   await page.getByRole("button", { name: "Continue" }).click();
 

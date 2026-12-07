@@ -115,10 +115,9 @@ export function ContentStep({
             }}
           />
           <SelectField
-            label="Follower range"
+            label="How many followers do you have on X?"
             required
             placeholder="Select a range"
-            helper="Your total following on X. Companies match briefs against it."
             options={FOLLOWER_RANGE_OPTIONS}
             value={draft.followerRange}
             error={errors.followerRange}

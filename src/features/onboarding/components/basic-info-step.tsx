@@ -92,6 +92,7 @@ export function BasicInfoStep({
         <div className="flex flex-col gap-6">
           <BirthdateField
             id={`${id}-birthdate`}
+            required
             value={draft.birthdate}
             error={errors.birthdate}
             onValueChange={(value) => {
@@ -109,6 +110,7 @@ export function BasicInfoStep({
           />
           <SelectField
             label="Country of residence"
+            required
             placeholder="Select country"
             options={(countries ?? []).map((entry) => ({
               value: entry.code,
@@ -124,6 +126,7 @@ export function BasicInfoStep({
           />
           <MultiSelectField
             label="Languages"
+            required
             placeholder="Select one or more languages"
             searchPlaceholder="Search languages"
             options={(languages ?? []).map((entry) => ({

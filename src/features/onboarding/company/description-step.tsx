@@ -103,6 +103,7 @@ export function DescriptionStep({ company }: { company: Company }) {
           />
           <TextAreaField
             label="Company description"
+            required
             placeholder="Write a message..."
             rows={5}
             maxLength={MAX_DESCRIPTION}

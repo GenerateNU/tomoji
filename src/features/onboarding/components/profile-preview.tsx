@@ -8,6 +8,7 @@ import {
   RiExternalLinkLine,
   RiFlagLine,
   RiGithubFill,
+  RiGroupLine,
   RiLinkedinBoxFill,
   RiTranslate2,
   RiTwitterXLine,
@@ -17,6 +18,7 @@ import { useRef } from "react";
 import { Avatar, getInitials } from "@/components/ui/avatar";
 import { useProfilePicture } from "@/features/profile/hooks/use-profile-picture";
 import { useOverflowCount } from "@/hooks/use-overflow-count";
+import { followerRangeLabel } from "@/lib/follower-range";
 import { focusRing } from "@/lib/styles";
 import { iconProps, type IconComponent } from "@/lib/icons";
 import { cn } from "@/lib/utils";
@@ -181,6 +183,7 @@ export function ProfilePreview({
   const age = ageFrom(draft.birthdate);
   const country = countries?.find((entry) => entry.code === draft.countryOfResidence);
   const languages = labelsOf(draft.languages, allLanguages);
+  const followers = followerRangeLabel(draft.followerRange);
   const github = normalizeLink(draft.githubLink);
   const linkedin = normalizeLink(draft.linkedinLink);
   const extraLinks = draft.additionalLinks
@@ -228,6 +231,13 @@ export function ProfilePreview({
             icon={RiTranslate2}
             value={languages.length === 0 ? null : languages.join(", ")}
             placeholderWidth="w-32"
+          />
+          {/* Reads "10K–50K followers": the icon is decorative, so the range
+              alone would be a bare number to a screen reader. */}
+          <Fact
+            icon={RiGroupLine}
+            value={followers === null ? null : `${followers} followers`}
+            placeholderWidth="w-24"
           />
         </div>
 

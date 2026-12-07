@@ -180,6 +180,19 @@ test("an empty content step reports every selection", async ({ page }) => {
   expect(await page.evaluate(() => window.onboardingFixture.pushes)).toEqual([]);
 });
 
+test("the preview shows the follower range as soon as it is chosen", async ({ page }) => {
+  await openStep(page, "content");
+  const preview = page.getByRole("article", { name: "Profile preview" });
+  await expect(preview.getByText(/followers/)).toHaveCount(0);
+
+  await page.getByRole("combobox", { name: "How many followers do you have on X?" }).click();
+  await page.getByRole("option", { name: "10K–50K" }).click();
+
+  // The range reads as a sentence, not a bare number: the preview's icons are
+  // decorative, so "10K–50K" on its own would say nothing to a screen reader.
+  await expect(preview.getByText("10K–50K followers")).toBeVisible();
+});
+
 test("the content step saves the follower range alongside niches and skills", async ({ page }) => {
   await openStep(page, "content");
   await page.getByRole("combobox", { name: "Niches", exact: true }).click();

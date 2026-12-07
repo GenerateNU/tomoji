@@ -133,7 +133,7 @@ function OpportunityModalContent({
   );
   const now = useNow();
   const [view, setView] = useState<View>({ kind: "list" });
-  const [tab, setTab] = useState("assignments");
+  const [tab, setTab] = useState<string>(initialTab);
   const [previewing, setPreviewing] = useState(false);
   // Same subscription as the Submissions tab, so the count costs no extra read.
   const queue = useQuery(api.submissions.listCompanyQueue);

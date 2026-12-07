@@ -17,6 +17,7 @@ import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { errorMessage, errorReason } from "@/lib/errors";
+import { PAYMENT_CARD_REQUIRED } from "@/features/payouts/lib/payout-errors";
 import { formatMoney } from "@/lib/money";
 import { onMoneyInput } from "@/lib/money-input";
 import { focusRing } from "@/lib/styles";
@@ -565,7 +566,9 @@ export function CreateOpportunityModal({
             invalid_state:
               reason === "campaign_not_open"
                 ? "This campaign isn’t live, so the opportunity can only be saved as a draft."
-                : "Check the opportunity’s details, then try again.",
+                : reason === "payment_method_required"
+                  ? `${PAYMENT_CARD_REQUIRED} You can save it as a draft for now.`
+                  : "Check the opportunity’s details, then try again.",
             not_found: "This campaign is no longer available.",
           }),
         );

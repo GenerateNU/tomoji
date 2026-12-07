@@ -240,24 +240,45 @@ async function requirePostAccess(
 }
 
 /**
- * The post, for an operator changing its verification. Verification can only
+ * The post, for a reviewer changing its verification. Verification can only
  * change while the assignment is active, since payouts are settled from it;
- * later fixes go through disputes.
+ * later fixes go through disputes. The viewer decides which posts are reachable
+ * at all: a company user only ever sees their own company's.
  *
- * @throws `not_found` if the post doesn't exist.
+ * @throws `not_found` if the post doesn't exist or the viewer may not see it.
  * @throws `invalid_state` if the post was replaced (`post_inactive`) or the
  * assignment ended (`assignment_not_active`).
  */
-async function requireOperatorEditablePost(
-  ctx: MutationCtx,
+async function requireEditablePost(
+  ctx: QueryCtx | MutationCtx,
+  viewer: PostViewer,
   postId: Id<"posts">,
 ): Promise<Doc<"posts">> {
-  const { post, assignment } = await requirePostAccess(ctx, { role: "operator" }, postId);
+  const { post, assignment } = await requirePostAccess(ctx, viewer, postId);
   requireActive(post);
   if (assignment.status !== "active") {
     throw apiError("invalid_state", { reason: "assignment_not_active" });
   }
   return post;
+}
+
+/**
+ * Authorizes a reviewer and names the post to read from X. Nothing is written:
+ * the publish time is read first so it is never typed by hand.
+ *
+ * @throws `not_found` if the post doesn't exist or the viewer may not see it.
+ * @throws `invalid_state` if the post was replaced, the assignment ended, or
+ * the post is already verified.
+ */
+export async function startPostVerificationRead(
+  ctx: QueryCtx | MutationCtx,
+  viewer: PostViewer,
+  postId: Id<"posts">,
+): Promise<{ xPostId: string }> {
+  const post = await requireEditablePost(ctx, viewer, postId);
+  if (post.isVerified) throw apiError("invalid_state", { reason: "post_already_verified" });
+  if (post.removedAt !== undefined) throw apiError("invalid_state", { reason: "post_removed" });
+  return { xPostId: post.xPostId };
 }
 
 /** The new link for a creator's post. */
@@ -312,18 +333,18 @@ export async function replacePost(
   return (await ctx.db.get("posts", newPostId))!;
 }
 
-/** What the operator reads off the post on X when verifying it. */
-export const postVerification = v.object({
-  postedAt: v.number(), // Unix milliseconds.
-});
-export type PostVerification = Infer<typeof postVerification>;
+/** When the post went live, read off X rather than typed by whoever verifies it. */
+export type PostVerification = { postedAt: number }; // Unix milliseconds.
 
 /**
  * Marks an unverified post verified and records when it went live on X.
- * Operators do this by hand for now; automatic verification through the X API
- * is a separate ticket.
  *
- * @throws `not_found` if the post doesn't exist.
+ * `viewer` defaults to the operator scope for the automatic paths, which act
+ * for the system rather than for a signed-in user. A route verifying on
+ * someone's behalf passes that caller's own scope instead, so a company user
+ * can only ever reach their own company's posts.
+ *
+ * @throws `not_found` if the post doesn't exist or the viewer may not see it.
  * @throws `invalid_state` if the assignment isn't active, the post is already
  * verified, or `postedAt` isn't a past Unix time in whole milliseconds.
  */
@@ -331,8 +352,9 @@ export async function verifyPost(
   ctx: MutationCtx,
   postId: Id<"posts">,
   { postedAt }: PostVerification,
+  viewer: PostViewer = { role: "operator" },
 ): Promise<Doc<"posts">> {
-  const post = await requireOperatorEditablePost(ctx, postId);
+  const post = await requireEditablePost(ctx, viewer, postId);
   if (post.isVerified) {
     throw apiError("invalid_state", { reason: "post_already_verified" });
   }
@@ -417,8 +439,12 @@ async function scheduleEarningsReads(
  * @throws `not_found` if the post doesn't exist.
  * @throws `invalid_state` if the assignment isn't active or the post isn't verified.
  */
-export async function unverifyPost(ctx: MutationCtx, postId: Id<"posts">): Promise<Doc<"posts">> {
-  const post = await requireOperatorEditablePost(ctx, postId);
+export async function unverifyPost(
+  ctx: MutationCtx,
+  postId: Id<"posts">,
+  viewer: PostViewer = { role: "operator" },
+): Promise<Doc<"posts">> {
+  const post = await requireEditablePost(ctx, viewer, postId);
   if (!post.isVerified) {
     throw apiError("invalid_state", { reason: "post_not_verified" });
   }
@@ -695,8 +721,7 @@ export async function finishCreatorCaptionCheck(
   }
 
   if (submission.mediaId) return status;
-  await verifyPost(ctx, postId, { postedAt: published.postedAt });
-  await recordPublishedCounts(ctx, postId, published);
+  await verifyPostFromX(ctx, postId, published);
   return status;
 }
 
@@ -720,6 +745,34 @@ async function recordPublishedCounts(
 // final total is stored.
 const SYNC_MARGIN_DAYS = 2;
 const SYNC_WINDOW_MS = EARNING_WINDOW_MS + SYNC_MARGIN_DAYS * DAY_MS;
+
+/** A verification reading of the post on X, taken at the moment it is confirmed. */
+export const publishedVerification = v.object({
+  postedAt: v.number(),
+  views: v.optional(v.number()),
+  engagement: v.optional(postEngagement),
+});
+export type PublishedVerification = Infer<typeof publishedVerification>;
+
+/**
+ * Verifies a post from a reading of the live X post. The reading at
+ * verification gives analytics day-zero counts and is the baseline earnings
+ * measure later views against.
+ *
+ * @throws everything `verifyPost` throws.
+ */
+export async function verifyPostFromX(
+  ctx: MutationCtx,
+  postId: Id<"posts">,
+  published: PublishedVerification,
+  viewer: PostViewer = { role: "operator" },
+): Promise<Doc<"posts">> {
+  await verifyPost(ctx, postId, { postedAt: published.postedAt }, viewer);
+  if (published.views !== undefined) await updatePostViews(ctx, postId, published.views);
+  if (published.engagement !== undefined)
+    await updatePostEngagement(ctx, postId, published.engagement);
+  return (await ctx.db.get("posts", postId))!;
+}
 
 /** What the daily X sync needs to fetch a post's counts and store them. */
 export const earningPost = v.object({ postId: v.id("posts"), xPostId: v.string() });

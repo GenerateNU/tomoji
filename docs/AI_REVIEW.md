@@ -57,7 +57,7 @@ consistent line endings, and trimmed outer whitespace. When X identifies an
 appended media link in its URL metadata, the check omits that link. For
 creator-authored links, it uses X’s expanded destinations when available.
 Case, punctuation, and internal spacing remain significant. The check returns
-`match`, `mismatch`, or `no_caption` and leaves verification with the operator.
+`match`, `mismatch`, or `no_caption` and leaves verification with a reviewer.
 It uses the existing app-only `X_BEARER_TOKEN`. The authenticated lookup still
 needs a live test.
 
@@ -128,6 +128,13 @@ alongside `captionCheck`, so the creator's dialog can tell "the caption matched,
 we are comparing the video" apart from "a reviewer will finish this". With the flag
 off, a video draft behaves exactly as before: the caption match is recorded and the
 post waits for a person.
+
+`posts.verify` is that fallback queue's action. Operators and the owning
+company's users may both call it; a creator is refused, since confirming their
+own post would be confirming their own payout. The action reads the live post
+to take `postedAt` and the day-zero counts from X, so nobody types a publish
+time. It needs `X_BEARER_TOKEN` and fails with `misconfigured` without it.
+`posts.unverify` is the undo and is open to the same callers.
 
 ## Recovery and limits
 

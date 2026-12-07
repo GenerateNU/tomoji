@@ -30,6 +30,32 @@ export function classifyRefreshFailure(error: unknown): RefreshFailure {
     : "unreachable";
 }
 
+/**
+ * Refreshes that may fail in a row while the browser is online before the page
+ * reloads. A failure that persists online is usually not the network: after a
+ * deploy, Next.js changes server action IDs, so an open tab's AuthKit refresh
+ * gets "Failed to find Server Action" until the page loads the new code.
+ */
+export const MAX_ONLINE_FAILURES = 3;
+
+/** What to do about a failed refresh. */
+export type RecoveryStep = "sign-in" | "wait" | "reload";
+
+/**
+ * `failuresOnline` counts the unreachable failures in a row while online,
+ * this one included. Offline failures wait for the connection, however many
+ * there are. A reload picks up the current deployment and lets the proxy keep
+ * the user signed in or send them to /login.
+ */
+export function recoveryStep(
+  error: unknown,
+  { online, failuresOnline }: { online: boolean; failuresOnline: number },
+): RecoveryStep {
+  if (classifyRefreshFailure(error) === "ended") return "sign-in";
+  if (online && failuresOnline >= MAX_ONLINE_FAILURES) return "reload";
+  return "wait";
+}
+
 /** The login page, set to bring the user back to where they were. */
 export function signInAgainPath(location: { pathname: string; search: string }): string {
   return withNext("/login", safeNext(location.pathname + location.search));

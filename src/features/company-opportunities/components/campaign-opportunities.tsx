@@ -1,10 +1,10 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import type { Id } from "@convex/_generated/dataModel";
+import type { Doc, Id } from "@convex/_generated/dataModel";
 import { RiAddLine, RiArrowRightSLine, RiLayoutGridLine, RiListUnordered } from "@remixicon/react";
 import { usePaginatedQuery, useQuery } from "convex/react";
-import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +31,7 @@ import {
   type OpportunityTab,
 } from "../lib/opportunity-status";
 import { CompanyOpportunityModal } from "../modal/opportunity-modal";
+import { CreateOpportunityModal } from "./create-opportunity-modal";
 import { EditOpportunityModal } from "./edit-opportunity-modal";
 import { OpportunityCard } from "./opportunity-card";
 
@@ -93,12 +94,15 @@ function OpportunityRow({
  */
 export function CampaignOpportunities({
   campaignId,
-  canCreate,
+  campaign,
 }: {
   campaignId: Id<"campaigns">;
-  /** False while the campaign loads, and once it has ended. */
-  canCreate: boolean;
+  /** Undefined while it loads. */
+  campaign: Doc<"campaigns"> | undefined;
 }) {
+  // Opportunities can only be added while the campaign takes them.
+  const canCreate = campaign !== undefined && campaign.status !== "closed";
+  const [creating, setCreating] = useState(useSearchParams().get("create") === "opportunity");
   const [tab, setTab] = useState<OpportunityTab>("open");
   const [view, setView] = useState<"grid" | "list">("grid");
   // Read once so every card's "began N days ago" agrees.
@@ -113,7 +117,6 @@ export function CampaignOpportunities({
   const tabs = OPPORTUNITY_TABS.filter(
     ({ value }) => value !== "paused" || tab === "paused" || (counts?.paused.value ?? 0) > 0,
   );
-  const newHref = `/campaigns/${campaignId}/opportunities/new`;
   const [editing, setEditing] = useState<Id<"opportunities"> | null>(null);
   const edit = (opportunityId: Id<"opportunities">) => setEditing(opportunityId);
   const editingTitle = results.find((opportunity) => opportunity._id === editing)?.title ?? "";
@@ -130,7 +133,7 @@ export function CampaignOpportunities({
       <header className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-heading-lg font-medium text-gray-950">Opportunities</h1>
         {canCreate && (
-          <Button render={<Link href={newHref} />} nativeButton={false}>
+          <Button onClick={() => setCreating(true)}>
             <RiAddLine aria-hidden />
             Create New Opportunity
           </Button>
@@ -232,6 +235,14 @@ export function CampaignOpportunities({
           setEditing(viewing);
         }}
       />
+      {campaign && canCreate && (
+        <CreateOpportunityModal
+          campaign={campaign}
+          open={creating}
+          onOpenChange={setCreating}
+          onView={onOpen}
+        />
+      )}
       <EditOpportunityModal
         opportunityId={editing}
         title={editingTitle}

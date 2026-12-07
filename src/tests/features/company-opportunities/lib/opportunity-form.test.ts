@@ -4,6 +4,7 @@ import {
   opportunityFormValues,
   parseOpportunityForm,
   parseOpportunityUpdate,
+  paymentExample,
   validateOpportunityStep,
   type OpportunityFormValues,
 } from "@/features/company-opportunities/lib/opportunity-form";
@@ -72,6 +73,12 @@ describe("parseOpportunityForm", () => {
     });
   });
 
+  it("won't save a draft whose cap is below the base payment", () => {
+    const result = parseOpportunityForm({ ...filled, fixedFee: "300", paymentCap: "100" }, { now });
+    expect(result.input).toBeUndefined();
+    expect(result.errors).toHaveProperty("paymentCap");
+  });
+
   it("turns criteria lines into ids the backend accepts", () => {
     const { input } = parseOpportunityForm(
       {
@@ -91,20 +98,35 @@ describe("parseOpportunityForm", () => {
 });
 
 describe("validateOpportunityStep", () => {
-  it("names the details that are missing", () => {
-    const errors = validateOpportunityStep(EMPTY_OPPORTUNITY_FORM, "details", { now });
-    expect(Object.keys(errors).sort()).toEqual(["deadlineDate", "description", "title"]);
+  it("names the basics that are missing", () => {
+    const errors = validateOpportunityStep(EMPTY_OPPORTUNITY_FORM, "basics", { now });
+    expect(Object.keys(errors).sort()).toEqual(["description", "title"]);
+  });
+
+  it("requires the niches, skills and follower count creators are judged on", () => {
+    const errors = validateOpportunityStep(
+      { ...filled, niches: [], skills: [], minFollowerRange: "" },
+      "application",
+      { now },
+    );
+    expect(errors.niches).toBeDefined();
+    expect(errors.skills).toBeDefined();
+    expect(errors.minFollowerRange).toBeDefined();
   });
 
   it("rejects a deadline that has passed", () => {
-    const errors = validateOpportunityStep({ ...filled, deadlineDate: "2026-11-13" }, "details", {
-      now,
-    });
+    const errors = validateOpportunityStep(
+      { ...filled, deadlineDate: "2026-11-13" },
+      "application",
+      {
+        now,
+      },
+    );
     expect(errors.deadlineDate).toBeDefined();
   });
 
   it("rejects a deadline after the campaign ends", () => {
-    const errors = validateOpportunityStep(filled, "details", {
+    const errors = validateOpportunityStep(filled, "application", {
       now,
       campaignEndsAt: new Date(2026, 10, 30).getTime(),
     });
@@ -114,7 +136,7 @@ describe("validateOpportunityStep", () => {
   it("requires a deliverable with a title and description", () => {
     const errors = validateOpportunityStep(
       { ...filled, deliverables: [{ title: "", description: "", criteria: "" }] },
-      "requirements",
+      "assignments",
       { now },
     );
     expect(errors["deliverables.0.title"]).toBeDefined();
@@ -124,24 +146,48 @@ describe("validateOpportunityStep", () => {
   it("rejects pay that isn't dollars and cents", () => {
     const errors = validateOpportunityStep(
       { ...filled, fixedFee: "abc", cpmRate: "1.234" },
-      "compensation",
+      "payment",
       { now },
     );
     expect(Object.keys(errors).sort()).toEqual(["cpmRate", "fixedFee"]);
   });
 
+  it("rejects a cap below the base payment", () => {
+    const errors = validateOpportunityStep(
+      { ...filled, fixedFee: "300", paymentCap: "100" },
+      "payment",
+      {
+        now,
+      },
+    );
+    expect(Object.keys(errors)).toEqual(["paymentCap"]);
+  });
+
+  it("accepts a cap above the base payment", () => {
+    const errors = validateOpportunityStep(
+      { ...filled, fixedFee: "300", paymentCap: "500" },
+      "payment",
+      {
+        now,
+      },
+    );
+    expect(errors).toEqual({});
+  });
+
   it("rejects a product link that isn't a web address", () => {
     const errors = validateOpportunityStep(
       { ...filled, productAccessLink: "not a link" },
-      "requirements",
+      "application",
       { now },
     );
     expect(errors.productAccessLink).toBeDefined();
   });
 
   it("asks for criteria on every deliverable before AI review is on", () => {
-    const errors = validateOpportunityStep({ ...filled, usesAiReview: true }, "policy", { now });
-    expect(errors.usesAiReview).toBeDefined();
+    const errors = validateOpportunityStep({ ...filled, usesAiReview: true }, "assignments", {
+      now,
+    });
+    expect(errors["deliverables.0.criteria"]).toBeDefined();
   });
 });
 
@@ -173,13 +219,21 @@ describe("parseOpportunityUpdate", () => {
     expect(result.updates).toEqual({ title: "Renamed", niches: ["technology", "education"] });
   });
 
-  it("clears an emptied link and follower minimum with null", () => {
+  it("clears an emptied link with null", () => {
+    const result = parseOpportunityUpdate({ ...original, productAccessLink: "" }, original, {
+      now,
+    });
+    expect(result.updates).toEqual({ productAccessLink: null });
+  });
+
+  it("refuses to strip the niches, skills or follower minimum", () => {
     const result = parseOpportunityUpdate(
-      { ...original, productAccessLink: "", minFollowerRange: "" },
+      { ...original, niches: [], skills: [], minFollowerRange: "" },
       original,
       { now },
     );
-    expect(result.updates).toEqual({ productAccessLink: null, minFollowerRange: null });
+    expect(result.updates).toBeUndefined();
+    expect(Object.keys(result.errors!).sort()).toEqual(["minFollowerRange", "niches", "skills"]);
   });
 
   it("doesn't ask for deliverables, which change elsewhere", () => {
@@ -191,5 +245,32 @@ describe("parseOpportunityUpdate", () => {
   it("returns field errors instead of updates", () => {
     const result = parseOpportunityUpdate({ ...original, title: " " }, original, { now });
     expect(result.errors).toEqual({ title: expect.any(String) });
+  });
+});
+
+describe("paymentExample", () => {
+  const amounts = { fixedFee: "300", cpmRate: "3.50", paymentCap: "" };
+
+  it("works the example through at 200K views", () => {
+    expect(paymentExample({ ...amounts, paymentCap: "2,000" })).toBe(
+      "Example: 200K views pays $300 + $700 CPM = $1,000, capped at $2,000.",
+    );
+  });
+
+  it("still names a cap too high to bite", () => {
+    expect(paymentExample({ ...amounts, paymentCap: "10,000" })).toContain("capped at $10,000");
+  });
+
+  it("names a cap that does bite", () => {
+    expect(paymentExample({ ...amounts, paymentCap: "500" })).toContain("capped at $500");
+  });
+
+  it("says nothing without a base and a CPM", () => {
+    expect(paymentExample({ fixedFee: "", cpmRate: "3", paymentCap: "500" })).toBeNull();
+    expect(paymentExample({ fixedFee: "300", cpmRate: "x", paymentCap: "500" })).toBeNull();
+  });
+
+  it("leaves the cap out when there isn't one", () => {
+    expect(paymentExample(amounts)).toBe("Example: 200K views pays $300 + $700 CPM = $1,000.");
   });
 });

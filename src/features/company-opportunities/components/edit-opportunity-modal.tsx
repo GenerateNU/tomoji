@@ -120,10 +120,7 @@ function EditForm({
       className="flex flex-col gap-10"
     >
       <DetailsFields {...props} />
-      <RequirementsFields
-        {...props}
-        only={["contentRequirements", "productAccessLink", "maxSlots"]}
-      />
+      <RequirementsFields {...props} only={["productAccessLink", "maxSlots"]} />
       <FormSection title="Eligibility" description="Who this opportunity is for">
         <EligibilityFields {...props} catalog={catalog} />
       </FormSection>

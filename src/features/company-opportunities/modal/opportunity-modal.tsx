@@ -10,6 +10,10 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { Modal } from "@/components/modal";
 import { Tag } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { OpportunityActions } from "../components/opportunity-actions";
+import { OpportunityPreview } from "../components/opportunity-preview";
+import { useCatalogOptions } from "../hooks/use-catalog-options";
+import type { OpportunityInput } from "../lib/opportunity-form";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsCount, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useNow } from "@/hooks/use-now";
@@ -23,8 +27,10 @@ import { DeliverableForm } from "./deliverable-form";
 import { DeliverablesTab } from "./deliverables-tab";
 import { deliverableRules, type DeliverableRules } from "./lib/deliverable-rules";
 import { countLabel } from "./lib/status-labels";
-import { PAGE_SIZE, TabMessage } from "./paginated-table";
-import { SettingsTab } from "./settings-tab";
+import { PAGE_SIZE } from "./paginated-table";
+import { SubmissionsTab } from "./submissions-tab";
+
+const created = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 
 export type CompanyOpportunityModalProps = {
   /** The opportunity to show. Null renders nothing and reads nothing. */
@@ -128,6 +134,10 @@ function OpportunityModalContent({
   const now = useNow();
   const [view, setView] = useState<View>({ kind: "list" });
   const [tab, setTab] = useState<string>(initialTab);
+  const [previewing, setPreviewing] = useState(false);
+  // Same subscription as the Submissions tab, so the count costs no extra read.
+  const queue = useQuery(api.submissions.listOpportunityQueue, { opportunityId });
+  const catalog = useCatalogOptions();
 
   const common = { open, onOpenChange, className: MODAL_CLASS, titleSize: "lg" } as const;
 
@@ -270,21 +280,28 @@ function OpportunityModalContent({
       title={opportunity.title}
       titleAddon={<Tag tone={status.tone}>{status.label}</Tag>}
       actions={
-        onEdit ? (
-          <Button variant="secondary-subtle" size="sm" icon={RiPencilLine} onClick={onEdit}>
-            <span className="max-sm:sr-only">Edit opportunity</span>
-          </Button>
-        ) : undefined
+        <OpportunityActions
+          opportunity={opportunity}
+          now={now}
+          onEdit={() => onEdit?.()}
+          onPreview={() => setPreviewing(true)}
+        />
       }
     >
       <div className="flex h-full flex-col gap-4">
+        <p className="text-body-sm text-gray-500">
+          Created {created.format(opportunity._creationTime)}
+        </p>
         <ExpandableText text={opportunity.description} />
         <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
           <TabsList className="shrink-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
             <TabsTrigger value="assignments">
               Assignments <TabsCount>{deliverables.length}</TabsCount>
             </TabsTrigger>
-            <TabsTrigger value="posting">Posting</TabsTrigger>
+            <TabsTrigger value="submissions">
+              Submissions
+              {queue ? <TabsCount>{queue.rows.length}</TabsCount> : null}
+            </TabsTrigger>
             <TabsTrigger value="applications">
               Applications
               {applicationCount !== undefined ? <TabsCount>{applicationCount}</TabsCount> : null}
@@ -293,7 +310,6 @@ function OpportunityModalContent({
               Creators
               {creatorCount !== undefined ? <TabsCount>{creatorCount}</TabsCount> : null}
             </TabsTrigger>
-            <TabsTrigger value="settings">Settings</TabsTrigger>
           </TabsList>
           <TabPanel value="assignments">
             <DeliverablesTab
@@ -307,12 +323,8 @@ function OpportunityModalContent({
               onEdit={(deliverableId) => setView({ kind: "edit", deliverableId, from: "list" })}
             />
           </TabPanel>
-          <TabPanel value="posting">
-            {/* Posts are listed per creator assignment or per campaign; there's no
-                per-opportunity list to show yet. */}
-            <TabMessage title="Posting is coming soon">
-              Posts from creators on this opportunity will show up here.
-            </TabMessage>
+          <TabPanel value="submissions">
+            <SubmissionsTab opportunityId={opportunityId} now={now} />
           </TabPanel>
           <TabPanel value="applications">
             <ApplicationsTab
@@ -330,16 +342,19 @@ function OpportunityModalContent({
               loadMore={() => creators.loadMore(PAGE_SIZE)}
             />
           </TabPanel>
-          <TabPanel value="settings">
-            <SettingsTab
-              opportunity={opportunity}
-              campaignStatus={campaign.status}
-              onEdit={onEdit}
-              onRemoved={() => onOpenChange(false)}
-            />
-          </TabPanel>
         </Tabs>
       </div>
+      <OpportunityPreview
+        open={previewing}
+        onOpenChange={setPreviewing}
+        input={
+          {
+            ...opportunity,
+            deliverables: deliverables.map(({ title, description }) => ({ title, description })),
+          } as OpportunityInput
+        }
+        catalog={catalog}
+      />
     </Modal>
   );
 }
@@ -348,11 +363,7 @@ function OpportunityModalContent({
 function TabPanel({ className, ...props }: ComponentProps<typeof TabsContent>) {
   return (
     <TabsContent
-      className={cn(
-        "min-h-0 overflow-y-auto rounded-b-lg bg-gray-25 p-3 sm:p-4 md:p-6",
-        focusRing,
-        className,
-      )}
+      className={cn("min-h-0 overflow-y-auto py-4 md:py-6", focusRing, className)}
       {...props}
     />
   );

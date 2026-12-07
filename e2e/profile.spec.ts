@@ -134,6 +134,32 @@ test("creators see saved profile details and statistics without private email", 
   expect(await page.evaluate(() => window.profileFixture.calls)).toEqual([]);
 });
 
+test("the follower range can be set and cleared from the profile", async ({ page }) => {
+  await openProfile(page);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+
+  const field = page.getByRole("combobox", { name: "Follower range", exact: true });
+  await expect(field).toContainText("Select follower range");
+  await field.click();
+  await page.getByRole("option", { name: "50K–100K", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+
+  // Clearing it sends null, not an empty string, so the server unsets the field
+  // rather than rejecting a value outside the range list.
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await expect(field).toContainText("50K–100K");
+  await field.click();
+  await page.getByRole("option", { name: "Not selected", exact: true }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+
+  expect(await page.evaluate(() => window.profileFixture.calls)).toEqual([
+    { name: "creators:update", args: { followerRange: "50k-100k" } },
+    { name: "creators:update", args: { followerRange: null } },
+  ]);
+});
+
 test("content type preview can be saved locally and cancelling discards its draft", async ({
   page,
 }) => {

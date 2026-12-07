@@ -18,6 +18,7 @@ export function BirthdateField({
   disabled,
   error,
   autoFocus,
+  required,
   onBlur,
 }: {
   id: string;
@@ -26,6 +27,8 @@ export function BirthdateField({
   disabled?: boolean;
   error?: string;
   autoFocus?: boolean;
+  /** Adds a red asterisk after the label. */
+  required?: boolean;
   /** Called when focus leaves the whole field, not when it moves between its parts. */
   onBlur?: () => void;
 }) {
@@ -49,8 +52,13 @@ export function BirthdateField({
 
   return (
     <div className="group space-y-2" data-disabled={disabled || undefined}>
-      <Label id={`${id}-label`} htmlFor={`${id}-0`}>
+      <Label id={`${id}-label`} htmlFor={`${id}-0`} className="gap-0.5">
         Date of birth
+        {required && (
+          <span aria-hidden className="text-red-600">
+            *
+          </span>
+        )}
       </Label>
       <div
         role="group"

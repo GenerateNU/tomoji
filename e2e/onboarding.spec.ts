@@ -145,13 +145,63 @@ test("saving basic info sends the date as a timestamp and moves on", async ({ pa
   ]);
 });
 
-test("an empty content step reports both selections", async ({ page }) => {
+test("required onboarding fields are marked and optional ones are not", async ({ page }) => {
+  // The marker is aria-hidden, so it is not in any accessible name. Reading the
+  // label elements is the only way to see what a creator actually sees.
+  await openStep(page, "basic-info");
+  await expect(page.locator("label")).toHaveText([
+    "Date of birth*",
+    "Country of residence*",
+    "Languages*",
+  ]);
+
+  await openStep(page, "content");
+  await expect(page.locator("label")).toHaveText([
+    "Niches*",
+    "Skills*",
+    "How many followers do you have on X?*",
+  ]);
+
+  // Every portfolio link is optional, so none of them carry a marker.
+  await openStep(page, "portfolio");
+  await expect(page.locator("label")).toHaveText(["GitHub Profile", "LinkedIn Profile"]);
+});
+
+test("an empty content step reports every selection", async ({ page }) => {
   await openStep(page, "content");
 
   await page.getByRole("button", { name: "Continue" }).click();
 
   await expect(page.getByText("Select at least one niche")).toBeVisible();
   await expect(page.getByText("Select at least one skill")).toBeVisible();
+  await expect(page.getByText("Select your follower range")).toBeVisible();
+  // Nothing was saved, so a half-filled step cannot move on.
+  expect(await page.evaluate(() => window.onboardingFixture.calls)).toEqual([]);
+  expect(await page.evaluate(() => window.onboardingFixture.pushes)).toEqual([]);
+});
+
+test("the content step saves the follower range alongside niches and skills", async ({ page }) => {
+  await openStep(page, "content");
+  await page.getByRole("combobox", { name: "Niches", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Generative AI & LLMs" }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("combobox", { name: "Skills", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Python" }).click();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("combobox", { name: "How many followers do you have on X?" }).click();
+  await page.getByRole("option", { name: "10K–50K" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  expect(await page.evaluate(() => window.onboardingFixture.calls)).toEqual([
+    {
+      name: "creators:update",
+      args: { niches: ["generative-ai"], skills: ["python"], followerRange: "10k-50k" },
+    },
+  ]);
+  expect(await page.evaluate(() => window.onboardingFixture.pushes)).toEqual([
+    "/onboarding/portfolio",
+  ]);
 });
 
 test("a portfolio link that isn't a URL blocks the save", async ({ page }) => {

@@ -72,6 +72,7 @@ export function OnboardingFlow({ slug }: { slug: OnboardingSlug }) {
         languages: profile.languages,
         niches: profile.niches,
         skills: profile.skills,
+        followerRange: profile.followerRange ?? "",
         githubLink: profile.githubLink ?? "",
         linkedinLink: profile.linkedinLink ?? "",
         additionalLinks: profile.additionalLinks,

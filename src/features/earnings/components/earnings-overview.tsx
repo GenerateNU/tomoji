@@ -1,8 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { LineChart } from "@/components/charts/line-chart";
-import { LegendItem } from "@/components/charts/legend";
 import { SelectField } from "@/components/select-field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatMoney } from "@/lib/money";
@@ -14,8 +12,8 @@ import {
   percentChange,
   type EarningsRange,
 } from "../lib/earnings-range";
-import { earningsSeries } from "../lib/earnings-series";
 import { useCachedSummary } from "../hooks/use-cached-summary";
+import { EarningsChart } from "./earnings-chart";
 import { TopEarningPosts } from "./top-earning-posts";
 
 /**
@@ -39,7 +37,6 @@ function EarningsTotal() {
   const { summary, isStale, starts } = useCachedSummary(range, now);
 
   const change = summary ? percentChange(summary.total, summary.previousTotal) : null;
-  const series = summary ? earningsSeries(summary.earnings, starts.from, now) : null;
 
   return (
     <section aria-labelledby="total-earnings" className="flex flex-col gap-6">
@@ -78,28 +75,14 @@ function EarningsTotal() {
         />
       </div>
 
-      {series === null ? (
-        <Skeleton className="h-52 w-full" />
-      ) : (
-        <LineChart
-          aria-label={`Earnings ${RANGE_CAPTIONS[range]}`}
-          values={series.values}
-          labels={series.labels}
-          pointLabels={series.pointLabels}
-          yLabels={series.yLabels}
-          min={0}
-          max={series.max}
-          legend={<LegendItem>Earnings</LegendItem>}
-          seriesLabel="Earnings"
-          format={formatMoney}
-          className={cn("p-0 shadow-none", isStale && "opacity-60 transition-opacity")}
-        />
-      )}
-      {summary?.isPartial && (
-        <p className="text-body-xs text-gray-500">
-          Showing your most recent 2,000 payouts. Pick a shorter range to see all of them.
-        </p>
-      )}
+      <EarningsChart
+        summary={summary}
+        isStale={isStale}
+        from={starts.from}
+        now={now}
+        range={range}
+        className="p-0 shadow-none"
+      />
     </section>
   );
 }

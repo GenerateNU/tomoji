@@ -7,7 +7,7 @@ import { iconProps } from "@/lib/icons";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 
-type AssignmentStatus = "todo" | "submitted" | "overdue";
+type AssignmentStatus = "todo" | "submitted" | "overdue" | "changesNeeded";
 
 const STATUS = {
   todo: { Icon: RiCircleLine, color: "text-gray-500", tone: "neutral", name: "To do" },
@@ -22,6 +22,12 @@ const STATUS = {
     color: "text-red-600",
     tone: "destructive",
     name: "Overdue",
+  },
+  changesNeeded: {
+    Icon: RiErrorWarningFill,
+    color: "text-red-600",
+    tone: "destructive",
+    name: "Needs your attention",
   },
 } as const;
 

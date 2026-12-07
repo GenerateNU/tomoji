@@ -3,6 +3,7 @@
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import { usePaginatedQuery, useQuery } from "convex-helpers/react/cache/hooks";
+import { RiArrowDownSLine } from "@remixicon/react";
 import type { FunctionReturnType } from "convex/server";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -147,6 +148,10 @@ export function DeliverableSubmissions({
             onClick={() => setShowHistory(!showHistory)}
           >
             {showHistory ? "Hide submission history" : "Submission history"}
+            <RiArrowDownSLine
+              aria-hidden
+              className={`size-4 transition-transform ${showHistory ? "rotate-180" : ""}`}
+            />
           </Button>
           {showHistory && (
             <SubmissionHistory assignmentId={assignmentId} deliverableId={deliverableId} />

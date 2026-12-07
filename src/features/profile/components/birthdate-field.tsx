@@ -26,7 +26,7 @@ export function BirthdateField({
   disabled?: boolean;
   error?: string;
   autoFocus?: boolean;
-  /** Called when focus leaves the whole field, not when moving between its parts. */
+  /** Called when focus leaves the whole field, not when it moves between its parts. */
   onBlur?: () => void;
 }) {
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
@@ -63,7 +63,7 @@ export function BirthdateField({
           if (event.target === event.currentTarget) focusSegment(0);
         }}
         onBlur={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) onBlur?.();
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onBlur?.();
         }}
       >
         <span className="relative mr-2 size-7 shrink-0">

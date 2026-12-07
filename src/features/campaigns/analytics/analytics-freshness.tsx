@@ -15,7 +15,7 @@ export function AnalyticsFreshness({
   trackingEndsAt: number | null;
   now: number;
 }) {
-  const stopped = trackingStopped || (trackingEndsAt !== null && trackingEndsAt <= now);
+  const stopped = trackingStopped || (trackingEndsAt !== null && trackingEndsAt < now);
   const label =
     updatedAt === null && postCount > 0
       ? "Update time unavailable"

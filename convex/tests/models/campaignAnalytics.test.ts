@@ -50,27 +50,53 @@ async function snapshot(
 
 describe("campaign Analytics overview", () => {
   test.each([
-    { status: "open", endsAt: undefined, closedAt: undefined, stopped: false, end: null },
+    { status: "open", endsAt: undefined, closedAt: undefined },
     {
       status: "paused",
       endsAt: START + DAY,
       closedAt: undefined,
-      stopped: false,
-      end: null,
     },
-    { status: "open", endsAt: START - DAY, closedAt: undefined, stopped: false, end: null },
-    { status: "closed", endsAt: START + DAY, closedAt: START, stopped: true, end: START },
-    { status: "closed", endsAt: START, closedAt: START + DAY, stopped: true, end: START + DAY },
-    { status: "closed", endsAt: undefined, closedAt: undefined, stopped: true, end: null },
+    { status: "open", endsAt: START - DAY, closedAt: undefined },
+    { status: "closed", endsAt: START + DAY, closedAt: START },
+    { status: "closed", endsAt: START, closedAt: START + DAY },
+    { status: "closed", endsAt: undefined, closedAt: undefined },
   ] as const)(
-    "returns persisted tracking metadata for $status campaigns ending at $end",
-    async ({ status, endsAt, closedAt, stopped, end }) => {
+    "uses post verification windows for $status campaigns regardless of campaign dates",
+    async ({ status, endsAt, closedAt }) => {
       const { t, fixture, campaignId } = await setup();
       await t.run((ctx) => ctx.db.patch("campaigns", campaignId, { status, endsAt, closedAt }));
       const result = await fixture.asCompany.query(api.campaignAnalytics.overview, { campaignId });
-      expect(result).toMatchObject({ trackingStopped: stopped, trackingEndsAt: end });
+      expect(result).toMatchObject({ trackingStopped: false, trackingEndsAt: START + 31 * DAY });
     },
   );
+
+  test("uses the latest eligible post window without extending other posts", async () => {
+    const { t, fixture, campaignId, postId } = await setup();
+    const laterPostId = await seedPost(t, fixture.assignmentId);
+    await t.run(async (ctx) => {
+      await ctx.db.patch("campaigns", campaignId, { status: "closed", closedAt: START });
+      await ctx.db.patch("posts", laterPostId, { firstVerifiedAt: START + 10 * DAY });
+    });
+    expect(
+      await fixture.asCompany.query(api.campaignAnalytics.overview, { campaignId }),
+    ).toMatchObject({
+      trackingStopped: false,
+      trackingEndsAt: START + 42 * DAY,
+    });
+    for (const [id, end] of [
+      [postId, START + 31 * DAY],
+      [laterPostId, START + 42 * DAY],
+    ] as const) {
+      expect(
+        await fixture.asCompany.query(api.campaignAnalytics.getPost, {
+          campaignId,
+          postId: id,
+          from: START,
+          to: START + DAY,
+        }),
+      ).toMatchObject({ trackingStopped: false, trackingEndsAt: end });
+    }
+  });
 
   test("keeps successful historical payments while only current verified posts contribute metrics", async () => {
     const t = convexTest(schema, modules);
@@ -479,7 +505,7 @@ describe("campaign Analytics observations", () => {
         closedAt: START - DAY,
       });
     });
-    await snapshot(t, postId, START - DAY - 1, { views: 100 });
+    await snapshot(t, postId, START - 8 * DAY, { views: 100 });
     const history = await fixture.asCompany.query(api.campaignAnalytics.performanceHistory, {
       campaignId,
       from: START,
@@ -496,11 +522,12 @@ describe("campaign Analytics observations", () => {
       from: START,
       to: START + DAY,
     });
-    expect(detail.trackingEndsAt).toBe(START - DAY);
-    expect(detail.trackingStopped).toBe(true);
+    expect(detail.trackingEndsAt).toBe(START - 8 * DAY);
+    // The client compares this persisted deadline with its current clock.
+    expect(detail.trackingStopped).toBe(false);
   });
 
-  test("manual campaign close excludes later legacy financial-only history, including pre-range baselines", async () => {
+  test("post windows retain post-close history and exclude later readings, including pre-range baselines", async () => {
     const { t, fixture, postId, campaignId } = await setup();
     await t.run(async (ctx) => {
       await ctx.db.patch("campaigns", campaignId, {
@@ -508,10 +535,12 @@ describe("campaign Analytics observations", () => {
         closedAt: START + DAY,
         endsAt: START + 10 * DAY,
       });
+      await ctx.db.patch("posts", postId, { firstVerifiedAt: START - 30 * DAY });
       for (const [observedAt, views] of [
         [START - 1, 100],
         [START + DAY - 1, 120],
-        [START + 2 * DAY, 999],
+        [START + 2 * DAY, 150],
+        [START + 2 * DAY + 1, 999],
       ])
         await ctx.db.insert("postViewSnapshots", {
           postId,
@@ -522,29 +551,31 @@ describe("campaign Analytics observations", () => {
         });
     });
     await snapshot(t, postId, START - 1, { views: 100, likes: 10 });
-    await snapshot(t, postId, START + 2 * DAY, { views: 999, likes: 99 });
+    await snapshot(t, postId, START + 2 * DAY, { views: 150, likes: 15 });
+    await snapshot(t, postId, START + 2 * DAY + 1, { views: 999, likes: 99 });
     const initial = await fixture.asCompany.query(api.campaignAnalytics.performanceHistory, {
       campaignId,
       from: START,
       to: START + 4 * DAY,
     });
-    expect(initial.points.map((point) => point.metrics.views)).toEqual([120, 120, 120, 120]);
-    expect(initial.points.map((point) => point.metrics.likes)).toEqual([10, 10, 10, 10]);
+    expect(initial.points.map((point) => point.metrics.views)).toEqual([120, 120, 150, 150]);
+    expect(initial.points.map((point) => point.metrics.likes)).toEqual([10, 10, 15, 15]);
     const later = { campaignId, from: START + 3 * DAY, to: START + 5 * DAY };
     const history = await fixture.asCompany.query(api.campaignAnalytics.performanceHistory, later);
-    expect(history.points.map((point) => point.metrics.views)).toEqual([120, 120]);
+    expect(history.points.map((point) => point.metrics.views)).toEqual([150, 150]);
     const detail = await fixture.asCompany.query(api.campaignAnalytics.getPost, {
       ...later,
       postId,
     });
-    expect(detail.history.every((point) => point.at < START + DAY)).toBe(true);
-    expect(detail.history.at(-1)?.metrics.views).toBe(120);
+    expect(detail.history.every((point) => point.at <= START + 2 * DAY)).toBe(true);
+    expect(detail.history.at(-1)?.metrics.views).toBe(150);
   });
 
-  test("unknown legacy closure retains analytics readings without importing financial-only history", async () => {
+  test("unknown verification timing retains analytics readings without inventing a financial history window", async () => {
     const { t, fixture, postId, campaignId } = await setup();
     await t.run(async (ctx) => {
       await ctx.db.patch("campaigns", campaignId, { status: "closed", endsAt: undefined });
+      await ctx.db.patch("posts", postId, { firstVerifiedAt: undefined });
       await ctx.db.insert("postViewSnapshots", {
         postId,
         observedAt: START,
@@ -565,17 +596,17 @@ describe("campaign Analytics observations", () => {
     expect(detail.history.map((point) => point.metrics.views)).toEqual([100]);
   });
 
-  test("open-ended and paused campaigns report ongoing tracking independently of post age", async () => {
+  test("open-ended and paused campaigns retain the expired post deadline", async () => {
     const { t, fixture, postId, campaignId } = await setup();
     await t.run((ctx) => ctx.db.patch("posts", postId, { firstVerifiedAt: START - 60 * DAY }));
     const args = { campaignId, postId, from: START, to: START + DAY };
     expect(await fixture.asCompany.query(api.campaignAnalytics.getPost, args)).toMatchObject({
-      trackingEndsAt: null,
+      trackingEndsAt: START - 28 * DAY,
       trackingStopped: false,
     });
     await t.run((ctx) => ctx.db.patch("campaigns", campaignId, { status: "paused" }));
     expect(await fixture.asCompany.query(api.campaignAnalytics.getPost, args)).toMatchObject({
-      trackingEndsAt: null,
+      trackingEndsAt: START - 28 * DAY,
       trackingStopped: false,
     });
   });

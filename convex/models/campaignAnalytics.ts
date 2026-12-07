@@ -1,7 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { apiError } from "../lib/errors";
-import { campaignMetricsEnd } from "../lib/metricCollection";
+import { postMetricsEnd } from "../lib/metricCollection";
 import { requireCampaign } from "./campaigns";
 import {
   metricNames,
@@ -376,6 +376,7 @@ export async function getCampaignAnalyticsOverview(
   const times: (number | null)[] = [];
   let missingMetricPosts = 0;
   let postCount = 0;
+  let trackingEndsAt: number | null = null;
   for (const post of current.posts) {
     // Overview needs neither deliverable details nor X handles. At the full
     // caps, payout joins use at most 3,000 index ranges and these joins 1,000,
@@ -384,6 +385,15 @@ export async function getCampaignAnalyticsOverview(
     const assignment = submission ? await joins.assignment(submission.assignmentId) : null;
     const parent = assignment ? await joins.opportunity(assignment.opportunityId) : null;
     const creator = assignment ? await joins.creatorSummary(assignment.creatorId) : null;
+    const postEnd = postMetricsEnd(post);
+    if (
+      postEnd !== null &&
+      post.removedAt === undefined &&
+      assignment !== null &&
+      assignment.status !== "cancelled"
+    ) {
+      trackingEndsAt = Math.max(trackingEndsAt ?? postEnd, postEnd);
+    }
     const postMetrics = readMetrics(post);
     addMetrics(metrics, postMetrics);
     const opportunity = group(
@@ -407,8 +417,10 @@ export async function getCampaignAnalyticsOverview(
     postCount,
     creatorCount: creatorIds.size,
     metrics,
-    trackingStopped: campaign.status === "closed",
-    trackingEndsAt: campaignMetricsEnd(campaign),
+    // The client compares the latest post deadline with its ticking clock. A
+    // truncated post list cannot establish when the whole campaign stops tracking.
+    trackingStopped: !current.isPartial && trackingEndsAt === null,
+    trackingEndsAt: current.isPartial ? null : trackingEndsAt,
     // A single fresh post must not make an older campaign-wide snapshot look fresh.
     updatedAt:
       times.length === 0 || times.some((time) => time === null)

@@ -201,19 +201,20 @@ verification baseline and period/cutoff timestamps, and retain delayed evidence 
 to settle earlier earnings. See [Earnings rules](EARNINGS.md) for the calculation and
 evidence contract.
 
-Analytics follows the campaign's lifetime rather than the earnings clock. The daily
-00:00 UTC collector reads current verified active posts until the campaign is closed.
-Paused campaigns continue tracking. Campaigns have no scheduled dates. Closure is
-blocked until 32 days after the most recent original post verification, covering
-the 30-day earnings period and two-day collection margin. Earlier posts continue
-Analytics collection after their own earnings period while the campaign remains open.
-Verified legacy posts without a recorded first verification can still collect
-Analytics; this does not establish an earnings clock for them and their unknown
-history prevents campaign closure until reconciled.
+Analytics collects each current verified active post for 32 elapsed days from its
+original `firstVerifiedAt`, including the exact boundary: the 30-day earnings period
+plus a two-day collection margin. The daily collector runs at 00:00 UTC and selects
+posts by that indexed window. Campaign status does not shorten or extend collection;
+older posts stop updating even in open campaigns, while posts verified after closure
+receive their own full window. Campaigns have no scheduled dates or closure waiting
+period. Reverification and replacement retain the original clock. Legacy posts with
+unknown original verification timing do not collect or acquire an invented window;
+their stored totals remain visible and their history does not block campaign closure.
 
 `posts.listEarning` (internal) pages through eligible posts once, without duplicate
-provider lookups. Both daily and scheduled cutoff reads stop when the campaign
-closes. If a run fails, the previous stored observations remain unchanged.
+provider lookups. Daily and scheduled reads check each post's eligibility and window,
+independently of campaign closure. If a run fails, the previous stored observations
+remain unchanged.
 
 While Analytics is collecting, metric writes append a separate `postMetricSnapshots` observation containing only
 the counters actually returned. A combined X lookup writes one snapshot for all five
@@ -221,15 +222,18 @@ available counters; a views-only reading does not fabricate engagement. Observat
 retain their real source time and are idempotent by post/source key. Company Analytics
 uses this history going forward; older views can still come from earnings evidence,
 but historical engagement is not backfilled from current totals. History reads exclude
-financial evidence after the Analytics cutoff, including baseline readings.
+observations after each post's known collection cutoff, including financial evidence
+and baseline readings. Unknown original verification timing preserves existing
+Analytics snapshots without importing ambiguous financial views.
 
 The daily sync keeps `posts` current while Analytics is collecting, and every views
 save is also recorded as an earnings snapshot (`updatePostViews` → `postViewSnapshots`).
-After the campaign closes, no new provider reads are started and existing earnings
-evidence remains available for settlement. A count lower
-than an earlier one in the earnings window holds that post's variable earnings for
-reconciliation. The ingestion boundary rechecks eligibility, including a campaign that
-closes while an X request is in flight; its late response is discarded.
+After a post's collection window ends, regular provider reads stop and existing
+earnings evidence remains available for settlement. A count lower than an earlier
+one in the earnings window holds that post's variable earnings for reconciliation.
+The ingestion boundary rechecks eligibility; a response arriving after that post's
+window expires cannot refresh Analytics totals. Campaign closure during an X request
+does not discard an otherwise eligible response.
 
 Earnings also need readings near the start and end of each window, so a post's first
 verification schedules extra reads through the same helper, but only while
@@ -261,14 +265,17 @@ until every page is done. Posts X leaves out keep their stored counts and are lo
 reason. A page X can't answer, or whose counts can't be saved, is logged and skipped so
 it can't block later pages. A rate limit is logged and stops the run, since it applies to
 every page. Nothing is retried, since each read is billed; the next day's run reads the
-same posts again. With
+posts that remain eligible again. With
 `X_METRICS_SYNC_ENABLED` off, the cron does nothing and calls nothing.
 
 Company Analytics has no manual refresh operation. Its header displays the saved
-observation time as relative text while the campaign is collecting Analytics, then
-as a fixed date when the campaign closes. Opening the page
-or allowing its relative-time label to age makes no X request. The daily collector
-and Convex subscriptions keep the metrics current during the campaign's lifetime.
+observation time as relative text while posts remain within their collection windows,
+then as a fixed date once all known eligible windows have ended. The overview supplies
+the latest eligible post deadline and the client compares it with its ticking clock;
+a truncated post set cannot establish that all collection has stopped. A closed
+campaign can still display relative freshness while its posts collect. Opening the
+page or allowing its relative-time label to age makes no X request. The daily collector
+and Convex subscriptions keep the metrics current during each post's window.
 
 `getXPostMetrics` looks up at most 100 post IDs per call through `GET /2/tweets` with
 `tweet.fields=public_metrics`. Each post's counts come back in two parts, stored

@@ -480,28 +480,13 @@ columns remain in the storage schema solely so existing deployments can retain
 old documents safely; they are ignored by all lifecycle, opportunity, and Analytics
 rules. Opportunity application deadlines and offer expiries still apply normally.
 
-`campaigns.close` checks ownership and requires 32 elapsed days after the latest
-original `posts.firstVerifiedAt` across the campaign. The threshold includes retained
-inactive, replaced, removed, and unverified post history. Reverification does not
-restart the clock. With no verified history, a campaign can close immediately.
-Closure records server time in `closedAt`; repeating a close returns the existing
-record without changing its timestamp. New verification is rejected after closure.
-The close check and state change run in one mutation, so a concurrent first
-verification cannot bypass the waiting period.
-
-`campaigns.closeEligibility({ campaignId })` is a company-scoped query returning
-`{ closeAvailableAt: number | null, hasUnknownVerificationTime: boolean }`. It uses
-indexed bounded reads and returns no post identities. The client compares the
-threshold with its clock; the mutation remains authoritative. An early attempt
-returns `invalid_state` / `campaign_close_too_early` with `closeAvailableAt`.
-Retained verification history with unknown timing blocks closure with
-`campaign_verification_time_unknown`; operators must reconcile that history without
-inventing a timestamp. Already-closed legacy campaigns are not reopened.
-
-The 32-day hold covers the unchanged 30-day earnings window plus a two-day
-collection margin. It does not extend payout accrual or require pending payments
-to have completed. Existing obligations can finish their review and transfer after
-closure using stored evidence.
+`campaigns.close` checks ownership and closes immediately, recording server time in
+`closedAt`. Repeating a close returns the existing record without changing its
+timestamp. Recent posts or unknown historical verification times do not block
+closure. Closing preserves accepted assignments and does not prevent their posts
+from being verified afterward. Each post keeps its own collection and earnings
+clock; campaign closure does not cancel earned obligations or wait for payment
+approval or transfer. There is no close-eligibility query or waiting-period warning.
 
 ## Campaign analytics
 
@@ -517,15 +502,20 @@ the company UI. The public functions are:
 | `listPosts`          | `paginationOpts`, optional `search`, `creatorId`, `sort`, `direction` | Current verified active post rows and matching count; joins/filtering/sorting happen before pagination                                  |
 | `getPost`            | `postId`, same date range                                             | Saved submission content/media, current counters, historical readings, earnings terms, campaign tracking status, and allowed UI actions |
 
-The overview also returns `trackingStopped` (persisted closed status) and
-`trackingEndsAt` (recorded `closedAt`, or null for unknown legacy closure time).
-Old scheduled dates never stop collection or switch the display to a fixed date.
-Closed legacy campaigns remain stopped even when no cutoff timestamp was recorded.
+The overview also returns `trackingStopped` and `trackingEndsAt` from its current
+posts. For a complete post set, `trackingEndsAt` is the latest known 32-day deadline
+among posts eligible for collection; `trackingStopped` is true when no eligible
+post has a known window. The client compares the deadline with its clock so the
+label changes as time advances without a database write. A truncated post set
+returns no campaign-wide deadline and cannot claim that all tracking has stopped.
+Campaign status, `closedAt`, and legacy scheduled dates do not determine tracking.
 
 Analytics exposes no manual metric-refresh action or cooldown/status query. The
-header displays the saved observation timestamp. While collection is active it
-uses relative time; after closure it uses the fixed last-observed date. Scheduled
-collection remains responsible for provider reads; viewing Analytics never calls X.
+header displays the saved observation timestamp. While posts remain eligible for
+collection it uses relative time; after their windows end it uses the fixed
+last-observed date. A closed campaign can still have posts collecting metrics.
+Scheduled collection remains responsible for provider reads; viewing Analytics
+never calls X.
 
 **Money semantics.** Spent sums `payouts.amount` only where
 `paymentStatus === "transferred"`, grouped by `transferredAt` for history. It does
@@ -568,21 +558,28 @@ values, including corrections. The earnings regression hold and payment rules ar
 unchanged. Changes in which posts are currently active can also change campaign
 totals across requests.
 
-**Collection lifetime.** Analytics continues until a company closes the campaign,
-independently of each post's 30-day earnings window. Paused campaigns continue
-collecting. Draft and closed campaigns do not collect. Removal or assignment
-cancellation also stops that post's updates. The campaign's 32-day closure guard
-keeps its latest post eligible through the earnings window and collection margin;
-earlier posts continue contributing Analytics while the campaign remains active.
+**Collection lifetime.** Each post collects for 32 elapsed days from its original
+`firstVerifiedAt`, including the exact 32-day boundary. This is the unchanged
+30-day earnings window plus a two-day collection margin, not 32 days of earnings.
+Campaign status does not shorten or extend that window: older posts stop updating
+even in open campaigns, and posts first verified after closure get their own full
+window. Reverification and replacement retain the original clock. Removed,
+inactive, or unverified posts and cancelled assignments do not collect. Missing or
+invalid original verification timing never starts an invented window. Stored
+counters remain visible after regular collection ends.
 
-The daily collector and scheduled cutoff reads both stop after closure, and a
-response arriving after closure is discarded. Stored financial evidence and earned
-obligations remain available. Analytics history excludes legacy evidence after its
-known cutoff, including the baseline used for a selected range. For older closed
-campaigns without a recorded closure time, it retains Analytics snapshots without
-importing ambiguous financial history. Tracking details return `trackingStopped`
-separately from nullable `trackingEndsAt`. Earnings agreements, settlement cutoffs,
-and their 30-day calculation window are unchanged.
+Daily selection uses the indexed verification cutoff. Scheduled reads and saving
+provider responses also enforce the post's eligibility and window, so a response
+arriving after its window expires cannot refresh Analytics totals. Reads near the
+30-day earnings cutoff remain scheduled independently of campaign closure.
+Stored financial evidence and earned obligations remain available. Analytics
+history excludes observations beyond each post's known collection cutoff,
+including legacy views and the baseline used for a selected range. For posts with
+unknown original verification timing, it retains existing Analytics snapshots
+without importing ambiguous financial views. Tracking details return
+`trackingStopped` for persisted ineligibility separately from the nullable
+`trackingEndsAt`; the client handles elapsed time. Earnings agreements, settlement
+cutoffs, and their 30-day calculation window are unchanged.
 
 **Bounded reads.** The initial read model caps current posts at 200, successful
 payouts at 1,000, opportunities at 200, assignments at 500, and in-range history

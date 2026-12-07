@@ -1,7 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { apiError } from "../lib/errors";
-import { analyticsCollectionEndsAt } from "../lib/metricCollection";
+import { analyticsCollectionEndsAt, postMetricsEnd } from "../lib/metricCollection";
 import { requireCampaign } from "./campaigns";
 import {
   ANALYTICS_PAYOUT_LIMIT,
@@ -108,11 +108,9 @@ export function analyticsHistoryWindow(
 ) {
   return {
     endsAt: analyticsCollectionEndsAt(post, assignment, campaign),
-    // Old closed rows do not prove whether a view-only observation preceded
-    // manual closure. Preserve analytics snapshots without guessing that time.
-    allowLegacyViews:
-      campaign.status !== "draft" &&
-      (campaign.status !== "closed" || campaign.closedAt !== undefined),
+    // A known original verification time bounds financial-only history even
+    // after campaign closure. Unknown legacy timing must not invent a window.
+    allowLegacyViews: postMetricsEnd(post) !== null,
   };
 }
 type HistoryWindow = ReturnType<typeof analyticsHistoryWindow>;
@@ -125,7 +123,8 @@ async function observationsForPost(
   budget: HistoryBudget,
   window: HistoryWindow,
 ) {
-  const to = Math.min(range.to, window.endsAt ?? range.to);
+  // Collection includes the exact 32-day boundary; range.to remains exclusive.
+  const to = Math.min(range.to, window.endsAt === null ? range.to : window.endsAt + 1);
   const baselineEnd = Math.min(range.from, to);
   const baselineRows = await ctx.db
     .query("postMetricSnapshots")

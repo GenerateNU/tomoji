@@ -30,24 +30,13 @@ const update = () => {
   version++;
   listeners.forEach((listener) => listener());
 };
-type CloseEligibility = {
-  closeAvailableAt: number | null;
-  hasUnknownVerificationTime: boolean;
-};
 export const fixture = {
   mode: new URLSearchParams(location.search).get("scenario") ?? "company",
   queries: [] as { name: string; args: unknown }[],
+  queryCalls: [] as string[],
   writes: [] as Record<string, unknown>[],
   navigations: [] as string[],
   operations: [] as { name: string; args: unknown }[],
-  closeEligibility: { closeAvailableAt: null, hasUnknownVerificationTime: false } as
-    | CloseEligibility
-    | undefined,
-  closeFailure: null as { reason: string; closeAvailableAt?: number } | null,
-  setCloseEligibility(value: CloseEligibility | undefined) {
-    this.closeEligibility = value;
-    update();
-  },
   fail: false,
   hold: false,
   release: null as (() => void) | null,
@@ -93,7 +82,7 @@ export function useQuery(
 ):
   | FunctionReturnType<typeof api.users.me>
   | FunctionReturnType<typeof api.campaigns.counts>
-  | typeof fixture.closeEligibility {
+  | undefined {
   useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
@@ -105,8 +94,8 @@ export function useQuery(
   );
   if (args === "skip" || fixture.mode === "loading") return undefined;
   const name = getFunctionName(reference);
+  fixture.queryCalls.push(name);
   if (name === "campaigns:counts") return counts();
-  if (name === "campaigns:closeEligibility") return fixture.closeEligibility;
   if (name !== "users:me") throw new Error("Unexpected query");
   if (fixture.mode === "unsynced") return { synced: false };
   const base = {
@@ -135,8 +124,6 @@ export function useMutation(reference: FunctionReference<"mutation">) {
   return async (args: Record<string, unknown>) => {
     fixture.writes.push(args);
     fixture.operations.push({ name, args });
-    if (name === "campaigns:close" && fixture.closeFailure)
-      throw new ConvexError({ code: "invalid_state", ...fixture.closeFailure });
     if (fixture.hold)
       await new Promise<void>((resolve) => {
         fixture.release = resolve;

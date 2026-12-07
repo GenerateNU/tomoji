@@ -126,12 +126,11 @@ start/end fields appear in forms, review steps, or tables. Card subtitles use
 recorded creation/closure timestamps. Opportunity deadlines are independent of
 campaign dates.
 
-The campaign workspace's **End campaign** confirmation reads `campaigns.closeEligibility`.
-It disables confirmation while eligibility is loading, when verification history is
-unknown, or until 32 elapsed days after the latest first verification. The dialog
-shows the earliest date/time with the local timezone, updates while open, and handles
-a newer verification racing with confirmation using the server's returned deadline.
-The backend enforces the same rule independently of the UI.
+The campaign workspace keeps the normal **End campaign** confirmation. It calls
+`campaigns.close` without a verification-age eligibility query, waiting period,
+or warning. A recent or unknown verification time does not disable confirmation;
+the dialog still handles an in-flight close and server errors. Closing preserves
+accepted assignments and their ability to finish work and verify posts.
 
 ### Campaign analytics
 
@@ -177,18 +176,22 @@ days until 7 days, weeks until 30 days, months until 365 days, and years after t
 Months use 30 days and years use 365 days, matching the app's relative-time convention.
 The timestamp is plain text with no refresh button or reload icon. Viewing Analytics
 does not call X. Convex subscriptions update the saved totals, timestamp, and charts
-after scheduled collection. Once the campaign closes, the
-label becomes a fixed UTC date, for example **Updated last at January 12th 2026**.
-This is the last recorded Analytics observation, not the campaign's closing date.
-The overview supplies the persisted `trackingStopped` and `trackingEndsAt` values;
-the subscription switches the display when the campaign closes. Missing
-observations retain their unavailable/empty state instead of inventing a date.
-Scheduled Analytics collection stops when the campaign closes; pausing a
-campaign does not stop collection. Projections remain absent from the current
-sandbox design.
+after scheduled collection. Each post collects for 32 elapsed days from its first
+verification, even when its campaign is closed. The overview supplies
+`trackingStopped` for persisted ineligibility and `trackingEndsAt` for the latest
+eligible post deadline. The client uses its ticking clock to switch the label to
+a fixed UTC date once all those windows have ended, for example **Updated last at
+January 12th 2026**. This is the saved Analytics observation date, not the campaign's
+closing date. A truncated overview cannot establish that every post has stopped
+tracking. Missing observations retain their unavailable/empty state instead of
+inventing a date. Pausing or closing a campaign does not shorten a post's window;
+older posts can finish collection while the campaign remains open. Projections
+remain absent from the current sandbox design.
 
-Post details show **Tracking until campaign ends** for an ongoing campaign, or
-**Tracking ended** after collection stops. This does not change the separate 30-day earnings calculation window.
+Post details show the time remaining in that post's own 32-day collection window,
+or **Tracking ended** after collection stops. Unknown original verification times
+remain unavailable rather than starting a new countdown. This does not change
+the separate 30-day earnings calculation window.
 
 Posts have server-backed search, creator filtering, sorting, and pagination. Opening
 a row fetches its current detail separately. Saved submission media uses the existing

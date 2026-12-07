@@ -22,7 +22,6 @@ import {
 import { companyAdminMutation, companyMutation, companyQuery } from "./lib/functions";
 import schema from "./schema";
 import { campaignStatus } from "./schemas/campaigns.schema";
-import { campaignCloseEligibility, getCampaignCloseEligibility } from "./models/campaignClosure";
 
 /**
  * Gets a campaign in any status from the caller's company.
@@ -34,16 +33,6 @@ export const get = companyQuery({
   returns: schema.doc("campaigns"),
   handler: async (ctx, args) => {
     return await requireCampaign(ctx, args.campaignId, ctx.membership.companyId);
-  },
-});
-
-/** Returns the original verification deadline; clients compare it with their own clock. */
-export const closeEligibility = companyQuery({
-  args: { campaignId: v.id("campaigns") },
-  returns: campaignCloseEligibility,
-  handler: async (ctx, args) => {
-    await requireCampaign(ctx, args.campaignId, ctx.membership.companyId);
-    return await getCampaignCloseEligibility(ctx, args.campaignId);
   },
 });
 
@@ -176,8 +165,6 @@ export const resume = companyMutation({
  * Open to any company member until the company-admin builder is available.
  *
  * @throws `not_found` if the campaign is missing or belongs to another company.
- * @throws `invalid_state` if fewer than 32 days have elapsed since the latest original
- * verification, or legacy verification timing is unknown.
  * @returns the closed campaign document, including for an already-closed campaign.
  */
 export const close = companyMutation({

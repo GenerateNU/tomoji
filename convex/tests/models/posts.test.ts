@@ -783,19 +783,26 @@ describe("replacePost", () => {
 });
 
 describe("verifyPost", () => {
-  test("refuses verification after the campaign closes without starting earnings", async () => {
+  test("verification after campaign closure starts the accepted post's own earnings window", async () => {
     const t = convexTest(schema, modules);
     const { postId, campaignId } = await seedFixturePost(t);
     await t.run((ctx) =>
       ctx.db.patch("campaigns", campaignId, { status: "closed", closedAt: Date.now() }),
     );
-    const before = await storedPosts(t);
+    vi.setSystemTime(Date.now() + 10 * 86_400_000);
+    const verifiedAt = Date.now();
 
-    await expect(
-      t.run((ctx) => verifyPost(ctx, postId, { postedAt: POSTED_AT })),
-    ).rejects.toMatchObject({ data: { code: "invalid_state", reason: "campaign_closed" } });
-    expect(await storedPosts(t)).toEqual(before);
-    expect(await t.run((ctx) => ctx.db.query("deliverableEarnings").take(1))).toEqual([]);
+    const post = await t.run((ctx) => verifyPost(ctx, postId, { postedAt: POSTED_AT }));
+
+    expect(post).toMatchObject({ isVerified: true, firstVerifiedAt: verifiedAt });
+    expect(await t.run((ctx) => ctx.db.query("deliverableEarnings").take(1))).toMatchObject([
+      { postId, startedAt: verifiedAt, endsAt: verifiedAt + 30 * 86_400_000 },
+    ]);
+    expect(
+      await t.run((ctx) =>
+        listEarningPosts(ctx, verifiedAt + 31 * 86_400_000, { numItems: 10, cursor: null }),
+      ),
+    ).toMatchObject({ page: [{ postId }] });
   });
 
   /** The X reads scheduled so far, by function, time, and arguments. */
@@ -966,7 +973,7 @@ describe("updatePostViews", () => {
   test("stores the views and when they were fetched, leaving engagement alone", async () => {
     const t = convexTest(schema, modules);
     const { postId } = await seedFixturePost(t);
-    await t.run((ctx) => ctx.db.patch("posts", postId, { isVerified: true }));
+    await t.run((ctx) => verifyPost(ctx, postId, { postedAt: POSTED_AT }));
     await t.run(async (ctx) => await updatePostEngagement(ctx, postId, ENGAGEMENT));
 
     const result = await t.run(async (ctx) => await updatePostViews(ctx, postId, VIEWS));
@@ -1019,7 +1026,7 @@ describe("updatePostEngagement", () => {
   test("stores the counts without touching views or when they were fetched", async () => {
     const t = convexTest(schema, modules);
     const { postId } = await seedFixturePost(t);
-    await t.run((ctx) => ctx.db.patch("posts", postId, { isVerified: true }));
+    await t.run((ctx) => verifyPost(ctx, postId, { postedAt: POSTED_AT }));
     await t.run(async (ctx) => await updatePostViews(ctx, postId, VIEWS));
     const before = await t.run(async (ctx) => await ctx.db.get("posts", postId));
     vi.setSystemTime(Date.now() + 1000);
@@ -1043,7 +1050,7 @@ describe("updatePostEngagement", () => {
   test("saves only the counts it is given, keeping the others", async () => {
     const t = convexTest(schema, modules);
     const { postId } = await seedFixturePost(t);
-    await t.run((ctx) => ctx.db.patch("posts", postId, { isVerified: true }));
+    await t.run((ctx) => verifyPost(ctx, postId, { postedAt: POSTED_AT }));
     await t.run(async (ctx) => await updatePostEngagement(ctx, postId, ENGAGEMENT));
 
     await t.run(async (ctx) => await updatePostEngagement(ctx, postId, { likes: 150 }));
@@ -1207,7 +1214,7 @@ describe("listEarningPosts", () => {
     return { postId, xPostId: post!.xPostId };
   }
 
-  test("collects ongoing campaign posts beyond 32 days while excluding inactive and unverified posts", async () => {
+  test("collects only the 32-day post window while excluding inactive and unverified posts", async () => {
     const t = convexTest(schema, modules);
     const { fixture, postId: recent } = await seedFixturePost(t);
     const atCutoff = await addPost(t, fixture, "cutoff_creator");
@@ -1227,11 +1234,7 @@ describe("listEarningPosts", () => {
     );
 
     expect(result.isDone).toBe(true);
-    expect(result.page).toEqual([
-      await earning(t, tooOld),
-      await earning(t, atCutoff),
-      await earning(t, recent),
-    ]);
+    expect(result.page).toEqual([await earning(t, atCutoff), await earning(t, recent)]);
   });
 
   test("a post verified late is synced for its full window, not cut short by postedAt", async () => {
@@ -1248,7 +1251,7 @@ describe("listEarningPosts", () => {
     expect(result.page).toEqual([await earning(t, postId)]);
   });
 
-  test("collects legacy verified posts without inventing a first verification", async () => {
+  test("skips legacy verified posts whose original collection window is unknown", async () => {
     const t = convexTest(schema, modules);
     const { postId } = await seedFixturePost(t);
     const now = Date.now();
@@ -1266,7 +1269,7 @@ describe("listEarningPosts", () => {
       async (ctx) => await listEarningPosts(ctx, now, { numItems: 10, cursor: null }),
     );
 
-    expect(result.page).toEqual([await earning(t, postId)]);
+    expect(result.page).toEqual([]);
   });
 
   test("skips posts with a recorded removal", async () => {
@@ -1327,11 +1330,40 @@ describe("listEarningPosts", () => {
       await ctx.db.patch("campaigns", post.campaignId, { status: "closed" });
     });
 
+    const current = await t.run((ctx) =>
+      listEarningPosts(ctx, now, { numItems: 10, cursor: null }),
+    );
+    expect(current.page).toEqual([await earning(t, postId)]);
+
     const later = await t.run(
       async (ctx) => await listEarningPosts(ctx, now + 23 * day, { numItems: 10, cursor: null }),
     );
 
     expect(later.page).toEqual([]);
+  });
+
+  test("replacement and reverification after closure cannot restart an expired collection window", async () => {
+    const t = convexTest(schema, modules);
+    const { fixture, postId, campaignId } = await seedFixturePost(t);
+    const firstVerifiedAt = Date.now() - 33 * day;
+    await verifyAt(t, postId, firstVerifiedAt);
+    await t.run((ctx) =>
+      ctx.db.patch("campaigns", campaignId, { status: "closed", closedAt: Date.now() }),
+    );
+    await t.run((ctx) => unverifyPost(ctx, postId));
+    const replacementId = await replaceFixturePost(t, fixture, postId);
+
+    const replacement = await t.run((ctx) =>
+      verifyPost(ctx, replacementId, { postedAt: Date.now() }),
+    );
+    expect(replacement.firstVerifiedAt).toBe(firstVerifiedAt);
+    expect(await t.run((ctx) => ctx.db.query("deliverableEarnings").take(10))).toMatchObject([
+      { postId, startedAt: firstVerifiedAt, endsAt: firstVerifiedAt + 30 * day },
+    ]);
+    const result = await t.run((ctx) =>
+      listEarningPosts(ctx, Date.now(), { numItems: 10, cursor: null }),
+    );
+    expect(result.page).toEqual([]);
   });
 
   test("pages through every post in the window exactly once", async () => {

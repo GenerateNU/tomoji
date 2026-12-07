@@ -29,7 +29,10 @@ async function seedPost(t: TestConvex) {
       url: "https://x.com/creator/status/1843000000000000001",
     }),
   );
-  await t.run((ctx) => ctx.db.patch("posts", postId, { isVerified: true }));
+  // All readings, including delayed observations, follow the original verification.
+  await t.run((ctx) =>
+    ctx.db.patch("posts", postId, { isVerified: true, firstVerifiedAt: NOW - 60_000 }),
+  );
   return postId;
 }
 

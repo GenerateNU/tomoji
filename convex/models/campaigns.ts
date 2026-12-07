@@ -5,7 +5,6 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { apiError } from "../lib/errors";
 import { requireNonBlank } from "../lib/validation";
 import schema from "../schema";
-import { assertCampaignCloseEligible } from "./campaignClosure";
 import { applyOpportunityPause } from "./opportunities";
 
 export const campaignUpdate = schema
@@ -263,7 +262,6 @@ export async function closeCampaign(
   }
 
   const closedAt = Date.now();
-  await assertCampaignCloseEligible(ctx, campaignId, closedAt);
   await ctx.db.patch("campaigns", campaignId, { status: "closed", closedAt });
   return { ...campaign, status: "closed", closedAt };
 }

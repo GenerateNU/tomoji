@@ -171,7 +171,6 @@ function postRows(): PostRow[] {
 function overview(): Overview {
   const empty = fixture.mode === "empty" || fixture.mode === "closed-empty";
   const totals = summarizePosts(empty ? [] : sampleAnalytics.posts);
-  const current = currentCampaign();
   return {
     ...totals,
     currency: "usd",
@@ -189,8 +188,8 @@ function overview(): Overview {
     paidPostCount: empty ? 0 : 4,
     postCount: postRows().length,
     updatedAt: fixture.mode === "missing" || empty ? null : (observedAt ?? fixtureNow - 7_200_000),
-    trackingStopped: current.status === "closed",
-    trackingEndsAt: current.closedAt ?? null,
+    trackingStopped: empty,
+    trackingEndsAt: empty ? null : trackingEnd(),
     missingMetricPosts: fixture.mode === "missing" ? 3 : 0,
     isPartial: fixture.mode === "partial",
     opportunities: groupOpportunities(
@@ -204,6 +203,13 @@ function overview(): Overview {
           name: post.creator.name,
         })),
   };
+}
+
+/** Fixture posts are newly verified unless the scenario explicitly expires their windows. */
+function trackingEnd() {
+  return fixture.mode === "tracking-expired" || fixture.mode === "tracking-post-removed"
+    ? fixtureNow - ANALYTICS_DAY
+    : fixtureNow + 32 * ANALYTICS_DAY;
 }
 function history(from: number, to: number): MetricPoint[] {
   const days = Math.ceil((to - from) / ANALYTICS_DAY);
@@ -353,13 +359,9 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
       fixedFeeAmount: original.baseAmount,
       cpmRateAmount: original.cpmRateAmount,
       paymentCapAmount: original.paymentCapAmount,
-      trackingStartedAt: post.postedAt,
-      trackingEndsAt:
-        fixture.mode === "tracking-post-removed"
-          ? fixtureNow - ANALYTICS_DAY
-          : (currentCampaign().closedAt ?? null),
-      trackingStopped:
-        fixture.mode === "tracking-post-removed" || currentCampaign().status === "closed",
+      trackingStartedAt: trackingEnd() - 32 * ANALYTICS_DAY,
+      trackingEndsAt: trackingEnd(),
+      trackingStopped: fixture.mode === "tracking-post-removed",
       canOpenDispute: true,
       canViewAssignment: true,
       history: original.history

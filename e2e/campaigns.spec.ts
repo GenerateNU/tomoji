@@ -309,31 +309,13 @@ async function openEndCampaign(page: Page) {
   return page.getByRole("dialog");
 }
 
-test("ending a campaign is blocked while eligibility loads or verification history is unknown", async ({
-  page,
-}) => {
-  await openCampaigns(page, "company", "/actions");
-  await page.evaluate(() => window.campaignsFixture.setCloseEligibility(undefined));
-  const dialog = await openEndCampaign(page);
-  await expect(dialog.getByRole("status")).toHaveText("Checking when this campaign can end…");
-  await expect(dialog.getByRole("button", { name: "Yes", exact: true })).toBeDisabled();
-  await page.evaluate(() =>
-    window.campaignsFixture.setCloseEligibility({
-      closeAvailableAt: null,
-      hasUnknownVerificationTime: true,
-    }),
-  );
-  await expect(dialog.getByRole("status")).toContainText("Contact support");
-  await expect(dialog.getByRole("button", { name: "Yes", exact: true })).toBeDisabled();
-  expect(await page.evaluate(() => window.campaignsFixture.operations)).toEqual([]);
-  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(dialog).toBeHidden();
-});
-
-test("a campaign without verified posts can end immediately", async ({ page }) => {
+test("ending a campaign does not load post verification eligibility", async ({ page }) => {
   await openCampaigns(page, "company", "/actions");
   const dialog = await openEndCampaign(page);
+  await expect(dialog).toBeVisible();
+  expect(await page.evaluate(() => window.campaignsFixture.queryCalls)).toEqual([]);
   await expect(dialog.getByRole("button", { name: "Yes", exact: true })).toBeEnabled();
+  await expect(dialog.getByRole("status")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Yes", exact: true }).click();
   await expect(dialog).toBeHidden();
   expect(await page.evaluate(() => window.campaignsFixture.operations)).toEqual([
@@ -341,72 +323,62 @@ test("a campaign without verified posts can end immediately", async ({ page }) =
   ]);
 });
 
-test("a newly verified post reactively moves the closing deadline in the open dialog", async ({
+test("ending a campaign keeps a cancellable confirmation on desktop and mobile", async ({
   page,
 }) => {
-  await page.clock.setFixedTime(Date.parse("2026-12-05T12:00:00Z"));
   await openCampaigns(page, "company", "/actions");
   const dialog = await openEndCampaign(page);
+  await expect(dialog).toContainText("Existing assignments keep their terms.");
   await expect(dialog.getByRole("button", { name: "Yes", exact: true })).toBeEnabled();
-  await page.evaluate(() =>
-    window.campaignsFixture.setCloseEligibility({
-      closeAvailableAt: Date.parse("2027-01-06T12:00:00Z"),
-      hasUnknownVerificationTime: false,
-    }),
-  );
-  await expect(dialog.getByRole("button", { name: "Yes", exact: true })).toBeDisabled();
-  await expect(dialog.locator("time")).toHaveText("January 6, 2027 at 7:00:00 AM EST");
+  await expect(dialog.getByText(/32 days|Earliest end|Contact support/)).toHaveCount(0);
+  await page.evaluate(() => document.fonts.ready);
   await page.screenshot({
-    path: test.info().outputPath("campaign-close-deadline-desktop.png"),
+    path: test.info().outputPath("campaign-close-confirmation-desktop.png"),
     fullPage: true,
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({
-    path: test.info().outputPath("campaign-close-deadline-mobile.png"),
+    path: test.info().outputPath("campaign-close-confirmation-mobile.png"),
     fullPage: true,
   });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dialog).toBeHidden();
   expect(await page.evaluate(() => window.campaignsFixture.operations)).toEqual([]);
 });
 
-test("a close rejected after a concurrent verification displays the new date and prevents retrying early", async ({
-  page,
-}) => {
-  await page.clock.setFixedTime(Date.parse("2026-12-05T12:00:00Z"));
+test("ending a campaign prevents duplicate requests while closing", async ({ page }) => {
   await openCampaigns(page, "company", "/actions");
   const dialog = await openEndCampaign(page);
   await page.evaluate(() => {
-    window.campaignsFixture.closeFailure = {
-      reason: "campaign_close_too_early",
-      closeAvailableAt: Date.parse("2027-01-06T12:00:00Z"),
-    };
+    window.campaignsFixture.hold = true;
   });
   await dialog.getByRole("button", { name: "Yes", exact: true }).click();
-  await expect(dialog.getByRole("alert")).toContainText("A post was verified more recently.");
-  await expect(dialog.getByRole("alert")).toContainText("January 6, 2027 at 7:00:00 AM EST");
-  await expect(dialog.getByRole("button", { name: "Yes", exact: true })).toBeDisabled();
-  expect(await page.evaluate(() => window.campaignsFixture.operations)).toHaveLength(1);
-});
-
-test("ending a campaign waits for its latest verified post's 32-day deadline", async ({ page }) => {
-  const now = Date.parse("2026-12-05T12:00:00Z");
-  await page.clock.setFixedTime(now);
-  await openCampaigns(page, "company", "/actions");
-  await page.evaluate((closeAvailableAt) => {
-    window.campaignsFixture.setCloseEligibility({
-      closeAvailableAt,
-      hasUnknownVerificationTime: false,
-    });
-  }, now + 1_000);
-  const dialog = await openEndCampaign(page);
-  await expect(dialog.getByRole("button", { name: "Yes", exact: true })).toBeDisabled();
-  await expect(dialog.getByText(/32 days after/)).toBeVisible();
-  await expect(dialog.locator("time")).toHaveAttribute("dateTime", "2026-12-05T12:00:01.000Z");
-  await page.clock.setFixedTime(now + 1_000);
-  await expect(dialog.getByRole("button", { name: "Yes", exact: true })).toBeEnabled();
-  await dialog.getByRole("button", { name: "Yes", exact: true }).click();
-  await expect(dialog).toBeHidden();
+  await expect(dialog.getByRole("button", { name: "Working…", exact: true })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
   expect(await page.evaluate(() => window.campaignsFixture.operations)).toEqual([
     { name: "campaigns:close", args: { campaignId: "campaign-1" } },
   ]);
+  await page.evaluate(() => window.campaignsFixture.release?.());
+  await expect(dialog).toBeHidden();
+});
+
+test("ending a campaign displays a failure and lets the company retry", async ({ page }) => {
+  await openCampaigns(page, "company", "/actions");
+  const dialog = await openEndCampaign(page);
+  await page.evaluate(() => {
+    window.campaignsFixture.fail = true;
+  });
+  await dialog.getByRole("button", { name: "Yes", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Something went wrong. Try again.");
+  await expect(dialog.getByRole("button", { name: "Yes", exact: true })).toBeEnabled();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await openEndCampaign(page);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Yes", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate(() => window.campaignsFixture.operations)).toHaveLength(2);
 });

@@ -23,8 +23,9 @@ import {
 const PAGE_SIZE = 100;
 
 /**
- * Daily sync refreshes campaign Analytics and required earnings evidence in one
- * bounded union, then schedules the next page with the same selection time. Does
+ * Daily sync refreshes each post within 32 days of its original verification,
+ * then schedules the next page with the same selection time. Campaign closure
+ * does not end collection for an eligible post. Does
  * nothing unless `X_METRICS_SYNC_ENABLED` is "true". A page that fails is skipped
  * so it can't block later pages; only a rate limit stops the run, and tomorrow's
  * run reads the same posts again.

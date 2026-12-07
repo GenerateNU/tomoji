@@ -158,9 +158,6 @@ test("ages passive freshness through rounded buckets and receives scheduled obse
     [7 * day, "1 week ago"],
     [29 * day, "4 weeks ago"],
     [30 * day, "1 month ago"],
-    [364 * day, "12 months ago"],
-    [365 * day, "1 year ago"],
-    [730 * day, "2 years ago"],
   ] as const) {
     await page.clock.pauseAt(observedAt + age);
     await expect(header).toContainText(`Updated ${label} from`);
@@ -183,7 +180,7 @@ test("ages passive freshness through rounded buckets and receives scheduled obse
   expect(await page.evaluate(() => window.campaignAnalyticsFixture.operations)).toEqual([]);
 });
 
-test("switches to the last observation date on campaign close and keeps it fixed", async ({
+test("switches to the last observation date when post windows expire and keeps it fixed", async ({
   page,
 }, testInfo) => {
   await page.clock.install({ time: new Date("2026-12-05T17:00:00Z") });
@@ -194,7 +191,7 @@ test("switches to the last observation date on campaign close and keeps it fixed
     window.campaignAnalyticsFixture.recordObservation(Date.parse("2026-01-12T00:30:00Z")),
   );
   await expect(header).toContainText("Updated 10 months ago from");
-  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("tracking-closed"));
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("tracking-expired"));
   await expect(header).toContainText("Updated last at January 12th 2026 from");
   await expect(header.getByRole("button")).toHaveCount(0);
   await page.screenshot({
@@ -214,7 +211,7 @@ test("switches to the last observation date on campaign close and keeps it fixed
   expect(await page.evaluate(() => window.campaignAnalyticsFixture.operations)).toEqual([]);
 });
 
-test("keeps aging until a reactive campaign closure arrives, then fixes the last observation date", async ({
+test("keeps collecting after campaign closure until the posts own windows expire", async ({
   page,
 }) => {
   await page.clock.install({ time: new Date("2026-12-05T17:00:00Z") });
@@ -226,9 +223,13 @@ test("keeps aging until a reactive campaign closure arrives, then fixes the last
   await page.clock.pauseAt(Date.parse("2026-12-06T17:00:00Z"));
   await expect(header).toContainText("Updated 1 day ago from");
   await page.evaluate(() => window.campaignAnalyticsFixture.setMode("tracking-closed"));
-  await expect(header).toContainText("Updated last at December 5th 2026 from");
+  await expect(header).toContainText("Updated 1 day ago from");
   await page.clock.pauseAt(Date.parse("2026-12-07T17:00:00Z"));
-  await expect(header).toContainText("Updated last at December 5th 2026 from");
+  await expect(header).toContainText("Updated 2 days ago from");
+  await page.evaluate(() => window.campaignAnalyticsFixture.recordObservation(Date.now()));
+  await expect(header).toContainText("Updated just now from");
+  await page.clock.pauseAt(Date.parse("2027-01-06T17:10:00Z"));
+  await expect(header).toContainText("Updated last at December 7th 2026 from");
   expect(await page.evaluate(() => window.campaignAnalyticsFixture.operations)).toEqual([]);
 });
 
@@ -717,7 +718,7 @@ test("loads a reactive detail lazily and opens authorized company assignment and
         .evaluate((element) => element.parentElement!.textContent),
     )
     .not.toBe(before);
-  await expect(dialog.getByText("Tracking until campaign ends", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Tracking ends in 32 days", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "View assignment details", exact: true }).click();
   const assignment = page
     .getByRole("dialog", {
@@ -969,14 +970,14 @@ test("assignment popup stays usable on desktop and mobile", async ({ page }) => 
   }
 });
 
-test("tracks posts through a paused campaign and stops when the campaign closes", async ({
+test("tracks posts through paused and closed campaigns until their individual windows expire", async ({
   page,
 }) => {
   await openAnalytics(page, "ongoing");
   await page.getByRole("tab", { name: /^Posts/ }).click();
   await page.getByRole("button", { name: "Debugging with Opus", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Debugging with Opus", exact: true });
-  await expect(dialog.getByText("Tracking until campaign ends", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Tracking ends in 32 days", { exact: true })).toBeVisible();
   // Fixture-based previews show the actual production dialog's tracking copy.
   async function captureTracking(state: string, label: string) {
     for (const viewport of [
@@ -992,14 +993,17 @@ test("tracks posts through a paused campaign and stops when the campaign closes"
       });
     }
   }
-  await captureTracking("ongoing", "Tracking until campaign ends");
+  await captureTracking("ongoing", "Tracking ends in 32 days");
   await page.evaluate(() => window.campaignAnalyticsFixture.setMode("tracking-paused"));
-  await expect(dialog.getByText("Tracking until campaign ends", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Tracking ends in 32 days", { exact: true })).toBeVisible();
   await page.evaluate(() => window.campaignAnalyticsFixture.setMode("tracking-closed"));
-  await expect(dialog.getByText("Tracking ended", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Tracking ends in 32 days", { exact: true })).toBeVisible();
   await page.evaluate(() => window.campaignAnalyticsFixture.setMode("tracking-closed-no-date"));
+  await expect(dialog.getByText("Tracking ends in 32 days", { exact: true })).toBeVisible();
+  await captureTracking("closed", "Tracking ends in 32 days");
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("tracking-expired"));
   await expect(dialog.getByText("Tracking ended", { exact: true })).toBeVisible();
-  await captureTracking("closed", "Tracking ended");
+  await captureTracking("expired", "Tracking ended");
   // Removal can still stop this post even while the campaign itself remains open.
   await page.evaluate(() => window.campaignAnalyticsFixture.setMode("tracking-post-removed"));
   await expect(dialog.getByText("Tracking ended", { exact: true })).toBeVisible();

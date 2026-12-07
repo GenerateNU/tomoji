@@ -99,10 +99,10 @@ export function AnalyticsPostDetail({
       ? null
       : Math.max(0, Math.ceil((post.trackingEndsAt - referenceTime) / DAY));
   const trackingLabel =
-    post.trackingStopped || trackingDays === 0
+    post.trackingStopped || (post.trackingEndsAt !== null && post.trackingEndsAt < referenceTime)
       ? "Tracking ended"
       : trackingDays === null
-        ? "Tracking until campaign ends"
+        ? "Tracking time unavailable"
         : `Tracking ends in ${trackingDays} ${trackingDays === 1 ? "day" : "days"}`;
   const money = (amount: number | null) => formatAmount(amount, currency);
 

@@ -1,7 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { apiError } from "../lib/errors";
-import { analyticsCollectionEndsAt } from "../lib/metricCollection";
+import { analyticsCollectionEndsAt, postMetricsEnd } from "../lib/metricCollection";
 import { requireCampaign } from "./campaigns";
 import { campaignJoins, postIdentity, postMoney, toPostRow } from "./campaignAnalytics";
 import {
@@ -72,8 +72,7 @@ export async function getCampaignAnalyticsPost(
     trackingStartedAt: post.firstVerifiedAt ?? null,
     trackingEndsAt: analyticsCollectionEndsAt(post, assignment, campaign),
     trackingStopped:
-      campaign.status === "closed" ||
-      campaign.status === "draft" ||
+      postMetricsEnd(post) === null ||
       post.removedAt !== undefined ||
       assignment === null ||
       assignment.status === "cancelled",

@@ -14,6 +14,7 @@ import {
   campaignArgs,
   opportunityArgs,
   seedAssignmentFixture,
+  seedCampaign,
   seedOperator,
   seedPayout,
   seedPost,
@@ -1557,5 +1558,17 @@ describe("company admin gating", () => {
     });
     const page = await asMember.query(api.campaigns.list, firstPage);
     expect(page.page).toHaveLength(1);
+  });
+});
+
+describe("campaign dates are no longer editable", () => {
+  test.each(["startsAt", "endsAt"] as const)("rejects %s on create and update", async (field) => {
+    const t = convexTest(schema, modules);
+    const { campaignId, asCompany } = await seedCampaign(t, { subject: "owner", role: "admin" });
+    const date = Math.ceil(Date.now() / 1_800_000) * 1_800_000 + 86_400_000;
+    const createArgs = { ...campaignArgs(), [field]: date };
+    await expect(asCompany.mutation(api.campaigns.create, createArgs)).rejects.toThrow();
+    const updateArgs = { campaignId, [field]: date };
+    await expect(asCompany.mutation(api.campaigns.update, updateArgs)).rejects.toThrow();
   });
 });

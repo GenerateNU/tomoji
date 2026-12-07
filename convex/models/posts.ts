@@ -9,7 +9,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { env, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { apiError } from "../lib/errors";
 import { EARNING_WINDOW_MS } from "../lib/earningsCalculator";
-import { isPostCollectingAnalytics } from "../lib/metricCollection";
+import { isPostCollectingAnalytics, POST_METRICS_WINDOW_MS } from "../lib/metricCollection";
 import { requireAssignment, type AssignmentViewer } from "./assignments";
 import { listOpportunityDeliverables } from "./deliverableDrafts";
 import { getLatestSubmission } from "./submissions";
@@ -346,9 +346,6 @@ export async function verifyPost(
   }
   const campaign = await ctx.db.get("campaigns", post.campaignId);
   if (campaign === null) throw apiError("not_found", { resource: "campaign" });
-  if (campaign.status === "closed") {
-    throw apiError("invalid_state", { reason: "campaign_closed" });
-  }
   if (!Number.isSafeInteger(postedAt) || postedAt < 0 || postedAt > Date.now()) {
     throw apiError("invalid_state", { reason: "invalid_posted_at" });
   }
@@ -741,8 +738,8 @@ export const earningPost = v.object({ postId: v.id("posts"), xPostId: v.string()
 export type EarningPost = Infer<typeof earningPost>;
 
 /**
- * One bounded page of current verified posts while their campaigns are active.
- * Campaign closure waits out the earnings window and its two-day safety margin.
+ * One bounded page of current verified posts within 32 days of first verification.
+ * Campaign closure does not shorten the post's earnings or collection window.
  * Skipped posts make a page shorter than requested; `continueCursor` still moves past
  * them, so paging covers every eligible post once.
  */
@@ -754,7 +751,11 @@ export async function listEarningPosts(
   const result = await ctx.db
     .query("posts")
     .withIndex("by_isVerified_and_isActive_and_firstVerifiedAt", (q) =>
-      q.eq("isVerified", true).eq("isActive", true),
+      q
+        .eq("isVerified", true)
+        .eq("isActive", true)
+        .gte("firstVerifiedAt", now - POST_METRICS_WINDOW_MS)
+        .lte("firstVerifiedAt", now),
     )
     .paginate(paginationOpts);
   const page: EarningPost[] = [];
@@ -782,7 +783,7 @@ async function shouldCollectPostMetrics(ctx: QueryCtx, post: Doc<"posts">, now: 
 }
 
 /**
- * The verified, active posts among `postIds` whose campaigns still collect,
+ * The verified, active posts among `postIds` within their original collection window,
  * skipping removed posts, cancelled assignments, and, with `readSince`, posts that already have a
  * view reading at or after that time.
  *

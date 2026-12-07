@@ -98,9 +98,9 @@ describe("xMetrics.sync", () => {
     ["paused", undefined, true],
     ["open", -1, true],
     ["paused", 0, true],
-    ["closed", undefined, false],
+    ["closed", undefined, true],
   ] as const)(
-    "campaign %s ignores legacy end offset %s when collecting old posts",
+    "campaign %s ignores legacy end offset %s within a post's own collection window",
     async (status, offset, expected) => {
       enableSync();
       const t = convexTest(schema, modules);
@@ -111,7 +111,7 @@ describe("xMetrics.sync", () => {
           status,
           endsAt: offset === undefined ? undefined : Date.now() + offset,
         });
-        await ctx.db.patch("posts", stored._id, { firstVerifiedAt: Date.now() - 40 * 86_400_000 });
+        await ctx.db.patch("posts", stored._id, { firstVerifiedAt: Date.now() - 31 * 86_400_000 });
       });
       const fetch = stubXByPage();
       await t.action(internal.xMetrics.sync, {});
@@ -119,7 +119,7 @@ describe("xMetrics.sync", () => {
     },
   );
 
-  test("legacy verified posts collect Analytics without inventing an earnings clock", async () => {
+  test("legacy verified posts with unknown timing do not start a new collection window", async () => {
     enableSync();
     const t = convexTest(schema, modules);
     const [post] = await seedSyncedPosts(t, 1);
@@ -131,13 +131,13 @@ describe("xMetrics.sync", () => {
     );
     const fetch = stubXByPage();
     await t.action(internal.xMetrics.sync, {});
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(await storedPost(t, post!.postId)).toMatchObject({ views: 100, likes: 38 });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await storedPost(t, post!.postId)).not.toHaveProperty("views");
     expect(await storedPost(t, post!.postId)).not.toHaveProperty("firstVerifiedAt");
     expect(await t.run((ctx) => ctx.db.query("deliverableEarnings").take(5))).toEqual([]);
   });
 
-  test("legacy closed campaigns stop all X collection, including cutoff reads", async () => {
+  test("closed campaigns continue daily and earnings-cutoff reads within the post's window", async () => {
     enableSync();
     const t = convexTest(schema, modules);
     const [post] = await seedSyncedPosts(t, 1);
@@ -156,30 +156,31 @@ describe("xMetrics.sync", () => {
     });
     const fetch = stubXByPage();
     await t.action(internal.xMetrics.sync, {});
-    expect(fetch).toHaveBeenCalledTimes(0);
+    expect(fetch).toHaveBeenCalledTimes(1);
     expect(await storedPost(t, post!.postId)).toMatchObject({
-      views: 50,
-      likes: 2,
-      viewsUpdatedAt: firstVerifiedAt - 1000,
+      views: 100,
+      likes: 38,
+      viewsUpdatedAt: firstVerifiedAt,
       firstVerifiedAt,
     });
-    expect(await t.run((ctx) => ctx.db.query("postMetricSnapshots").take(5))).toEqual([]);
-    expect(await t.run((ctx) => ctx.db.query("postViewSnapshots").take(5))).toEqual([]);
+    expect(await t.run((ctx) => ctx.db.query("postMetricSnapshots").take(5))).toHaveLength(1);
+    expect(await t.run((ctx) => ctx.db.query("postViewSnapshots").take(5))).toHaveLength(1);
 
-    vi.setSystemTime(firstVerifiedAt + 60_000);
+    const cutoffAt = firstVerifiedAt + 30 * 86_400_000;
+    vi.setSystemTime(cutoffAt - 4 * 60_000);
     await t.action(internal.xMetrics.collectForCutoff, {
       postId: post!.postId,
-      cutoffAt: firstVerifiedAt + 300_001,
+      cutoffAt,
     });
-    expect(fetch).toHaveBeenCalledTimes(0);
+    expect(fetch).toHaveBeenCalledTimes(2);
     expect(await storedPost(t, post!.postId)).toMatchObject({
-      views: 50,
-      likes: 2,
-      viewsUpdatedAt: firstVerifiedAt - 1000,
+      views: 100,
+      likes: 38,
+      viewsUpdatedAt: cutoffAt - 4 * 60_000,
     });
   });
 
-  test("closing a campaign while X responds discards the late response", async () => {
+  test("closing a campaign while X responds preserves an eligible post's reading", async () => {
     enableSync();
     const t = convexTest(schema, modules);
     const [post] = await seedSyncedPosts(t, 1);
@@ -197,30 +198,26 @@ describe("xMetrics.sync", () => {
       }),
     );
     await t.action(internal.xMetrics.sync, {});
-    expect(await storedPost(t, post!.postId)).not.toHaveProperty("views");
-    expect(await t.run((ctx) => ctx.db.query("postMetricSnapshots").take(5))).toEqual([]);
-    expect(await t.run((ctx) => ctx.db.query("postViewSnapshots").take(5))).toHaveLength(0);
+    expect(await storedPost(t, post!.postId)).toMatchObject({ views: 100, likes: 38 });
+    expect(await t.run((ctx) => ctx.db.query("postMetricSnapshots").take(5))).toHaveLength(1);
+    expect(await t.run((ctx) => ctx.db.query("postViewSnapshots").take(5))).toHaveLength(1);
   });
 
-  test.each(["close", "unverify", "remove", "cancel", "relink"] as const)(
-    "rechecks %s after X responds for a post outside its earnings window",
+  test.each(["expire", "unverify", "remove", "cancel", "relink"] as const)(
+    "rechecks %s after X responds during the collection buffer",
     async (change) => {
       enableSync();
       const t = convexTest(schema, modules);
       const [post] = await seedSyncedPosts(t, 1);
       await t.run((ctx) =>
-        ctx.db.patch("posts", post!.postId, { firstVerifiedAt: Date.now() - 40 * 86_400_000 }),
+        ctx.db.patch("posts", post!.postId, { firstVerifiedAt: Date.now() - 31 * 86_400_000 }),
       );
       vi.stubGlobal(
         "fetch",
         vi.fn().mockImplementation(async () => {
           await t.run(async (ctx) => {
             const stored = (await ctx.db.get("posts", post!.postId))!;
-            if (change === "close")
-              await ctx.db.patch("campaigns", stored.campaignId, {
-                status: "closed",
-                closedAt: Date.now(),
-              });
+            if (change === "expire") vi.setSystemTime(Date.now() + 86_400_001);
             if (change === "unverify")
               await ctx.db.patch("posts", stored._id, { isVerified: false });
             if (change === "remove")
@@ -242,7 +239,7 @@ describe("xMetrics.sync", () => {
     },
   );
 
-  test("keeps collecting an ongoing campaign after the earnings safety window", async () => {
+  test("stops all scheduled reads after a post's window even while its campaign is open", async () => {
     enableSync();
     const t = convexTest(schema, modules);
     const [post] = await seedSyncedPosts(t, 1);
@@ -254,9 +251,10 @@ describe("xMetrics.sync", () => {
     const fetch = stubXByPage();
 
     await t.action(internal.xMetrics.sync, {});
+    await t.action(internal.xMetrics.collect, { postIds: [post!.postId] });
 
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(await storedPost(t, post!.postId)).toMatchObject({ views: 100, likes: 38 });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await storedPost(t, post!.postId)).not.toHaveProperty("views");
   });
 
   test("does nothing while the sync is switched off", async () => {

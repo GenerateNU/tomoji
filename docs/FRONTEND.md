@@ -182,7 +182,8 @@ its own error boundary, so one failed read shows Retry in that card only.
   `assignments.listMineSummaries`, newest first, each linking to its workspace page. The
   count says "5+" when there are more. Assignments have no due date yet, so each row's tag
   names its stage with the workspace tab's wording ("Not started", "Changes needed",
-  "In review", "Approved") instead of the design's "Due in N days".
+  "In review", "Approved") instead of the design's "Due in N days". "Changes needed" is
+  the one the creator must act on, so its icon and tag are red.
 
 ### Campaign analytics
 

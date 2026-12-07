@@ -15,10 +15,10 @@ const SHOWN = 5;
 // in, with the workspace tab's wording, instead of the design's "Due in N days".
 const ROW_STATUS = {
   notStarted: "todo",
-  changesNeeded: "todo",
+  changesNeeded: "changesNeeded",
   review: "submitted",
   approved: "submitted",
-} as const satisfies Record<Queue, "todo" | "submitted">;
+} as const satisfies Record<Queue, "todo" | "submitted" | "changesNeeded">;
 
 /** Home's list of the creator's current assignments, newest first. */
 export function AssignmentsCard() {

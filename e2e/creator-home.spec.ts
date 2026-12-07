@@ -247,6 +247,10 @@ test("assignments list each current assignment's stage and link to it", async ({
   await expect(rows.first()).toContainText("Not started");
   await expect(rows.first()).toHaveAttribute("href", "/assignments/assignment-1?status=notStarted");
   await expect(rows.nth(1)).toContainText("Changes needed");
+  // The one the creator must act on is flagged red, and says so to screen readers.
+  await expect(rows.nth(1)).toHaveAttribute("data-status", "changesNeeded");
+  await expect(rows.nth(1)).toContainText("Needs your attention:");
+  await expect(rows.first()).toHaveAttribute("data-status", "todo");
   await expect(rows.nth(2)).toContainText("In review");
   await expect(card.getByRole("link", { name: "View all assignments" })).toHaveAttribute(
     "href",

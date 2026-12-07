@@ -241,7 +241,12 @@ export function CampaignActions({
               setError(null);
             }
           }}
-          title={`Are you sure you want to ${confirming.question} the campaign for ${campaign.title}?`}
+          title={
+            action === "end"
+              ? `Are you sure you want to end ${campaign.title}?`
+              : `Are you sure you want to ${confirming.question} the campaign for ${campaign.title}?`
+          }
+          headerAlignment={action === "end" ? "start" : undefined}
           className="sm:max-w-md"
           footer={
             <>
@@ -260,7 +265,7 @@ export function CampaignActions({
                 onClick={confirm}
                 disabled={pending}
               >
-                {pending ? "Working…" : "Yes"}
+                {pending ? "Working…" : action === "end" ? "End campaign" : "Yes"}
               </Button>
             </>
           }

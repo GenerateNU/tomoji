@@ -46,6 +46,8 @@ type ModalProps = {
   title: ReactNode;
   /** Uses the 18px, 28px or 32px heading treatment. Breadcrumbs use at least 28px. */
   titleSize?: "sm" | "lg" | "xl";
+  /** Alignment of the title block and controls; defaults to centered for small titles. */
+  headerAlignment?: "start" | "center";
   breadcrumbs?: BreadcrumbItemData[];
   /** A row above the title, level with the header controls, e.g. who the modal is about. */
   eyebrow?: ReactNode;
@@ -74,6 +76,7 @@ export function Modal({
   onOpenChange,
   title,
   titleSize = "sm",
+  headerAlignment,
   breadcrumbs,
   eyebrow,
   titleAddon,
@@ -155,7 +158,14 @@ export function Modal({
               {headingRow}
             </div>
           ) : (
-            <div className={cn("flex justify-between gap-4", big ? "items-start" : "items-center")}>
+            <div
+              className={cn(
+                "flex justify-between gap-4",
+                (headerAlignment ?? (big ? "start" : "center")) === "start"
+                  ? "items-start"
+                  : "items-center",
+              )}
+            >
               {headingRow}
               {controls}
             </div>

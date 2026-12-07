@@ -23,7 +23,12 @@ export const postsTable = defineTable({
   // Denormalized the same way, so a creator's own posts can be read without
   // walking every assignment they have. It can't change: a post belongs to the
   // creator who submitted it.
-  creatorId: v.id("creators"),
+  // TODO(showcase): optional only until the posts written before this field
+  // existed are backfilled. Making it required now would have `convex deploy`
+  // reject the schema on any deployment still holding one, which stops the
+  // release before the frontend is published. Backfill from each post's
+  // submission → assignment, then drop the `v.optional`.
+  creatorId: v.optional(v.id("creators")),
   url: v.string(),
   // The numeric id from the link. Every post with a given id belongs to one
   // submission, so one X post can't count twice under different link formats.

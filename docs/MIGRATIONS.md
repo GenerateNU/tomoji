@@ -201,11 +201,14 @@ a deployment that never ran it, so each removal is recorded here.
 - `posts:backfillCreators` was a one-off internal mutation, never registered in
   `runAll`. It filled `posts.creatorId` on posts written before that field
   existed, deriving it from the post's submission and assignment, and skipped a
-  post whose submission or assignment was missing. Removed in the change that
-  made `creatorId` required, so a deployment still holding posts without it will
-  have its schema push rejected. For a development deployment, reseed; see
+  post whose submission or assignment was missing. Removed with the change that
+  added the field. `creatorId` is `v.optional` for now, so a deployment holding
+  older posts still pushes; those posts are simply absent from the
+  `by_creatorId_and_isActive_and_postedAt` index until they are backfilled. The
+  field is to be made required after the showcase, and that change needs a
+  resumable backfill first — see
   [Recovering an unmigrated deployment](#recovering-an-unmigrated-deployment)
-  for the general shape of restoring a removed backfill instead.
+  for the shape of restoring a removed backfill.
 - `2026_10_25_backfill_opportunity_niches.ts` and
   `2026_10_25_backfill_creator_niches.ts` exported `backfillOpportunityNiches`
   and `backfillCreatorNiches`. Each moved a legacy `niches` array into

@@ -317,6 +317,9 @@ function operation(reference: FunctionReference<"mutation" | "action">) {
           ...("countryOfResidence" in args
             ? { countryOfResidence: (args.countryOfResidence as string | null) ?? undefined }
             : {}),
+          ...("followerRange" in args
+            ? { followerRange: (args.followerRange as Profile["followerRange"]) ?? undefined }
+            : {}),
         };
         notify();
         return profile;

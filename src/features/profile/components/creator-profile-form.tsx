@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { errorMessage, errorReason } from "@/lib/errors";
+import { FOLLOWER_RANGE_OPTIONS, toFollowerRange, type FollowerRange } from "@/lib/follower-range";
 import { parseBirthdate, toDateInputValue } from "../lib/birthdate";
 import { parseGithubLink } from "../lib/github-link";
 import {
@@ -66,6 +67,9 @@ export function CreatorProfileForm({
   const [languages, setLanguages] = useState(profile.languages);
   const [niches, setNiches] = useState(profile.niches);
   const [skills, setSkills] = useState(profile.skills);
+  const [followerRange, setFollowerRange] = useState<FollowerRange | "">(
+    profile.followerRange ?? "",
+  );
   const [github, setGithub] = useState(profile.githubLink ?? "");
   const [linkedin, setLinkedin] = useState(profile.linkedinLink ?? "");
   const [links, setLinks] = useState(profile.additionalLinks);
@@ -91,6 +95,7 @@ export function CreatorProfileForm({
     sameValues(languages, initial.languages) &&
     sameValues(niches, initial.niches) &&
     sameValues(skills, initial.skills) &&
+    followerRange === (initial.followerRange ?? "") &&
     github === (initial.githubLink ?? "") &&
     linkedin === (initial.linkedinLink ?? "") &&
     sameValues(links, initial.additionalLinks);
@@ -166,6 +171,8 @@ export function CreatorProfileForm({
     if (!sameValues(languages, initial.languages)) changes.languages = languages;
     if (!sameValues(niches, initial.niches)) changes.niches = niches;
     if (!sameValues(skills, initial.skills)) changes.skills = skills;
+    if (followerRange !== (initial.followerRange ?? ""))
+      changes.followerRange = followerRange || null;
     if (github !== (initial.githubLink ?? "")) changes.githubLink = githubResult.value;
     if (linkedin !== (initial.linkedinLink ?? "")) changes.linkedinLink = linkedinResult.value;
     if (!sameValues(links, initial.additionalLinks)) changes.additionalLinks = linksResult.value;
@@ -317,6 +324,17 @@ export function CreatorProfileForm({
               disabled={pending}
               onValueChange={(value) => {
                 setSkills(value);
+                setSaveError("");
+              }}
+            />
+            <SelectField
+              label="Follower range"
+              value={followerRange}
+              options={[{ value: "", label: "Not selected" }, ...FOLLOWER_RANGE_OPTIONS]}
+              placeholder="Select follower range"
+              disabled={pending}
+              onValueChange={(value) => {
+                setFollowerRange(toFollowerRange(value));
                 setSaveError("");
               }}
             />

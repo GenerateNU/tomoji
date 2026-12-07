@@ -26,8 +26,7 @@ import { ApplicationCardList, ApplicationSortSelect } from "./application-card-l
 import { usePrefetchedTabs } from "../hooks/use-prefetched-tabs";
 import { ApplicationFilters } from "./application-filters";
 import { ApplicationsEmptyState } from "./applications-empty-state";
-import { OfferAcceptedModal } from "./offer-accepted-modal";
-import { OfferModal } from "./offer-modal";
+import { ApplicationModal } from "./application-modal";
 import { ApplicationRow } from "./application-row";
 import { ApplicationsPagination } from "./applications-pagination";
 import { ApplicationsResultsSkeleton } from "./applications-page-skeleton";
@@ -135,16 +134,12 @@ function ApplicationsContent({
   const [openApplicationId, setOpenApplicationId] = useState<string | null>(null);
   // Kept apart from the id so the modal's content doesn't change as it closes.
   const [modalOpen, setModalOpen] = useState(false);
-  // The success dialog's count is kept apart from `acceptedOpen` for the same reason.
-  const [accepted, setAccepted] = useState<{ deliverableCount: number } | null>(null);
-  const [acceptedOpen, setAcceptedOpen] = useState(false);
-  const router = useRouter();
   usePrefetchedTabs();
   // Keeps the current rows on screen while a new filter or page loads.
   const { data: latest, isStale } = useStableQuery(api.applications.searchMine, table.args);
   // Rows of the other tab have different columns, so they are never shown under this tab's headers.
   const data = latest?.tab === table.tab ? latest : undefined;
-  const { noun, tableTitle, hideTitle, opensModal, columns } = TAB_CONFIG[table.tab];
+  const { noun, tableTitle, hideTitle, columns } = TAB_CONFIG[table.tab];
 
   // The server clamps a page past the end, e.g. after rows were removed.
   const { page, setPage } = table;
@@ -158,12 +153,10 @@ function ApplicationsContent({
     resultsRef.current?.focus();
   }
 
-  const openOffer = opensModal
-    ? (applicationId: Id<"applications">) => {
-        setOpenApplicationId(applicationId);
-        setModalOpen(true);
-      }
-    : undefined;
+  function openApplication(applicationId: Id<"applications">) {
+    setOpenApplicationId(applicationId);
+    setModalOpen(true);
+  }
 
   // A linked offer opens whichever tab is showing, then moves to the tab that
   // lists it once its status loads. A bad or someone else's ID shows the
@@ -251,7 +244,7 @@ function ApplicationsContent({
               row={row}
               now={now}
               tab={table.tab}
-              onOpen={openOffer}
+              onOpen={openApplication}
             />
           ))}
         </TableBody>
@@ -261,7 +254,7 @@ function ApplicationsContent({
     results = (
       <div className="flex flex-col gap-4">
         <ApplicationSortSelect tab={table.tab} sort={table.sort} onSortChange={table.setSort} />
-        <ApplicationCardList rows={data.rows} now={now} tab={table.tab} onOpen={openOffer} />
+        <ApplicationCardList rows={data.rows} now={now} tab={table.tab} onOpen={openApplication} />
       </div>
     );
   }
@@ -299,27 +292,12 @@ function ApplicationsContent({
           />
         )}
       </ApplicationTabs>
-      <OfferModal
+      <ApplicationModal
         applicationId={openApplicationId}
         open={modalOpen}
         onOpenChange={changeModalOpen}
         finalFocus={returnFocus}
         onStatus={onOfferStatus}
-        onAccepted={({ deliverableCount }) => {
-          changeModalOpen(false);
-          setAccepted({ deliverableCount });
-          setAcceptedOpen(true);
-        }}
-      />
-      <OfferAcceptedModal
-        open={acceptedOpen}
-        deliverableCount={accepted?.deliverableCount ?? 1}
-        onDismiss={() => setAcceptedOpen(false)}
-        onGoToAssignments={() => {
-          setAcceptedOpen(false);
-          router.push("/assignments");
-        }}
-        finalFocus={returnFocus}
       />
     </>
   );

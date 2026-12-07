@@ -3,6 +3,7 @@
 import { api } from "@convex/_generated/api";
 import type { AcceptedOffer, ApplicationDetail } from "@convex/models/applications";
 import { useQuery } from "convex/react";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { Modal } from "@/components/modal";
 import { ModalLoadBoundary } from "@/components/modal-load-boundary";
@@ -12,23 +13,23 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useCompanyLogo } from "@/hooks/use-company-logo";
 import { useOfferClock } from "../hooks/use-offer-clock";
 import { formatOfferDeadline } from "../lib/format";
+import { applicationOutcomeTag } from "../lib/application-status";
 import { offerStatusTag, offerTiming } from "../lib/offer";
+import { OfferAcceptedModal } from "./offer-accepted-modal";
 import { OfferDetails } from "./offer-details";
 import { OfferFooter } from "./offer-footer";
 import { OfferTerms } from "./offer-terms";
 
-type OfferModalProps = {
+type ApplicationModalProps = {
   /**
-   * The offer to show; kept after closing so the dialog doesn't change as it leaves.
+   * The application to show; kept after closing so the dialog doesn't change as it leaves.
    * A plain string: it can come from a link, and `getMineDetail` reports a bad one as not found.
    */
   applicationId: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   finalFocus?: ComponentProps<typeof Modal>["finalFocus"];
-  /** Called with the new assignment details once the offer has been accepted. */
-  onAccepted: (result: AcceptedOffer) => void;
-  /** Called with the offer's status once it loads and whenever it changes. */
+  /** Called with the application's status once it loads and whenever it changes. */
   onStatus?: (status: ApplicationDetail["status"]) => void;
 };
 
@@ -52,7 +53,11 @@ function OfferContent({
   finalFocus,
   onAccepted,
   onStatus,
-}: OfferModalProps & { applicationId: string }) {
+}: ApplicationModalProps & {
+  applicationId: string;
+  /** Called with the new assignment details once the offer has been accepted. */
+  onAccepted: (result: AcceptedOffer) => void;
+}) {
   const detail = useQuery(api.applications.getMineDetail, open ? { applicationId } : "skip");
   const status = detail?.status;
   useEffect(() => {
@@ -92,7 +97,7 @@ function OfferContent({
         {...common}
         title={
           <>
-            <span className="sr-only">Loading offer…</span>
+            <span className="sr-only">Loading application…</span>
             <Skeleton className="h-8 w-64 max-w-full" />
           </>
         }
@@ -108,6 +113,9 @@ function OfferContent({
   }
 
   const tag = offerStatusTag(detail.status, detail.offerExpiresAt, now);
+  // Opened from the feed or a notification there's no table beside it, so the
+  // header says when an application went nowhere.
+  const outcome = applicationOutcomeTag(detail.status);
   return (
     <Modal
       {...common}
@@ -118,6 +126,11 @@ function OfferContent({
           <Tag size="md" tone="primary">
             Applied
           </Tag>
+          {outcome && (
+            <Tag size="md" tone={outcome.tone}>
+              {outcome.label}
+            </Tag>
+          )}
           {tag && (
             <Tag size="md" tone={tag.tone}>
               {tag.countdown ? (
@@ -159,39 +172,63 @@ function OfferContent({
 }
 
 /**
- * The dialog for one offer: the brief and its deadline, then, when the
+ * The dialog for one of the creator's applications, in any status: the brief,
+ * when they applied and the note they sent. On an offer it also shows the
+ * deadline and Accept/Deny, and, when the
  * opportunity has a review policy, a terms step; accepting those terms accepts
  * the offer. Deny declines it. An urgent offer shows a live countdown. It reads
  * the offer itself, so it updates live when the offer is accepted, expires, or
- * the opportunity changes. Opening it, and what follows an accept, is up to the
+ * the opportunity changes. Accepting swaps it for the "new assignment"
+ * confirmation, which leads to the assignments page. Opening it is up to the
  * caller.
  */
-export function OfferModal({
+export function ApplicationModal({
   applicationId,
   open,
   onOpenChange,
   finalFocus,
-  onAccepted,
   onStatus,
-}: OfferModalProps) {
+}: ApplicationModalProps) {
+  // The confirmation's count is kept apart from `acceptedOpen`, so its content
+  // doesn't change as it closes.
+  const [accepted, setAccepted] = useState<{ deliverableCount: number } | null>(null);
+  const [acceptedOpen, setAcceptedOpen] = useState(false);
+  const router = useRouter();
   if (applicationId === null) return null;
   return (
-    <ModalLoadBoundary
-      noun="offer"
-      itemKey={applicationId}
-      open={open}
-      onOpenChange={onOpenChange}
-      finalFocus={finalFocus}
-      overlayClassName={OVERLAY}
-    >
-      <OfferContent
-        applicationId={applicationId}
+    <>
+      <ModalLoadBoundary
+        noun="application"
+        itemKey={applicationId}
         open={open}
         onOpenChange={onOpenChange}
         finalFocus={finalFocus}
-        onAccepted={onAccepted}
-        onStatus={onStatus}
+        overlayClassName={OVERLAY}
+      >
+        <OfferContent
+          applicationId={applicationId}
+          open={open}
+          onOpenChange={onOpenChange}
+          finalFocus={finalFocus}
+          onAccepted={({ deliverableCount }) => {
+            onOpenChange(false);
+            setAccepted({ deliverableCount });
+            setAcceptedOpen(true);
+          }}
+          onStatus={onStatus}
+        />
+      </ModalLoadBoundary>
+      {/* Outside the boundary, so it stays up even if the application then fails to read. */}
+      <OfferAcceptedModal
+        open={acceptedOpen}
+        deliverableCount={accepted?.deliverableCount ?? 1}
+        onDismiss={() => setAcceptedOpen(false)}
+        onGoToAssignments={() => {
+          setAcceptedOpen(false);
+          router.push("/assignments");
+        }}
+        finalFocus={finalFocus}
       />
-    </ModalLoadBoundary>
+    </>
   );
 }

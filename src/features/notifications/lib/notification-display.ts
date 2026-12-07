@@ -60,24 +60,23 @@ type AssignmentNotificationType = NotificationTypeFor<"assignment">;
  * Where each application notification leads. A Record, so a new type with an
  * application target is a type error until it picks one instead of falling
  * into a default meant for another role.
- * - offer: the offer itself. The company member also gets
+ * - application: sent to the creator; the application pop-up shows the offer,
+ *   or why the application went nowhere. It reads the application, so it
+ *   works when the opportunity has since closed. The company member also gets
  *   applicationOfferExpired; /applications shows them the company's list,
  *   which doesn't open a linked application yet.
  * - company: sent to the company member; /applications shows them the
  *   applications their company received.
- * - opportunity: sent to the creator. There is no single-application view
- *   yet, so /applications opens the opportunity over the Applications tab,
- *   which lists the application; the opportunity shows its status.
  */
 const APPLICATION_LINKS = {
-  applicationOffered: "offer",
-  applicationOfferExpired: "offer",
+  applicationOffered: "application",
+  applicationOfferExpired: "application",
   applicationReceived: "company",
   applicationDeclined: "company",
-  applicationRejected: "opportunity",
-  applicationOpportunityFull: "opportunity",
-  applicationOpportunityClosed: "opportunity",
-} as const satisfies Record<ApplicationNotificationType, "offer" | "company" | "opportunity">;
+  applicationRejected: "application",
+  applicationOpportunityFull: "application",
+  applicationOpportunityClosed: "application",
+} as const satisfies Record<ApplicationNotificationType, "application" | "company">;
 
 /**
  * Where each submission notification leads, a Record for the same reason.
@@ -131,12 +130,10 @@ export function notificationHref({
   switch (target.kind) {
     case "application":
       switch (APPLICATION_LINKS[type as ApplicationNotificationType]) {
-        case "offer":
+        case "application":
           return `/applications?application=${encodeURIComponent(target.applicationId)}`;
         case "company":
           return "/applications";
-        case "opportunity":
-          return `/applications?opportunity=${encodeURIComponent(target.opportunityId)}`;
         default:
           // Only a row whose type doesn't match its target lands here.
           return null;

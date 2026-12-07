@@ -31,8 +31,8 @@ describe("notificationHref", () => {
     "applicationRejected",
     "applicationOpportunityFull",
     "applicationOpportunityClosed",
-  ] as const)("%s opens the opportunity the creator applied to over their applications", (type) => {
-    expect(href(type, applicationTarget)).toBe("/applications?opportunity=opportunity1");
+  ] as const)("%s opens the creator's application, which shows its outcome", (type) => {
+    expect(href(type, applicationTarget)).toBe("/applications?application=application1");
   });
 
   test.each(["applicationReceived", "applicationDeclined"] as const)(

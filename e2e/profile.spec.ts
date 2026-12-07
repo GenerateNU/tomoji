@@ -258,6 +258,14 @@ test("authentication, user, and profile loading each resolve before displaying c
   ]);
   await page.evaluate(() => window.profileFixture.setSession({ profileLoading: false }));
   await expect(page.getByRole("heading", { name: "Zahra Wibisana" })).toBeVisible();
+
+  // The activity grid is inside the loaded profile, so its read starts last
+  // rather than racing the two above it.
+  expect(
+    await page.evaluate(() =>
+      window.profileFixture.queries.map((query: { name: string }) => query.name),
+    ),
+  ).toEqual(["users:me", "creators:me", "creators:myStats", "creators:myViewActivity"]);
 });
 
 test("unsynced accounts wait for account setup before requesting creator data", async ({

@@ -335,6 +335,54 @@ describe("creators.myStats", () => {
   });
 });
 
+describe("creators.myViewActivity", () => {
+  const DAY = 86_400_000;
+  const from = Date.UTC(2026, 11, 1);
+  const range = { from, to: from + 7 * DAY, timeZone: "UTC" };
+
+  test("serves the signed-in creator their own daily accrual", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const postId = await seedPost(t, fixture.assignmentId);
+    await t.run(async (ctx) => {
+      for (const [observedAt, views] of [
+        [from - DAY, 100],
+        [from + DAY, 175],
+      ]) {
+        await ctx.db.insert("postViewSnapshots", {
+          postId,
+          observedAt,
+          views,
+          sourceKey: String(observedAt),
+          receivedAt: observedAt,
+        });
+      }
+    });
+
+    expect(await fixture.asCreator.query(api.creators.myViewActivity, range)).toEqual({
+      days: [{ date: "2026-12-02", postsMeasured: 1, newViews: 75 }],
+      isPartial: false,
+    });
+  });
+
+  test("rejects a signed-out caller", async () => {
+    const t = convexTest(schema, modules);
+
+    await expectApiError(() => t.query(api.creators.myViewActivity, range), "not_authenticated");
+  });
+
+  // Companies get the summary figures; the day-by-day history is the creator's.
+  test("rejects a company caller", async () => {
+    const t = convexTest(schema, modules);
+    const asCompany = await seedUser(t, {
+      subject: "activity_company",
+      org: { id: "org_activity" },
+    });
+
+    await expectApiError(() => asCompany.query(api.creators.myViewActivity, range), "forbidden");
+  });
+});
+
 describe("creators.stats", () => {
   test("serves a company the creator's published figures", async () => {
     const t = convexTest(schema, modules);

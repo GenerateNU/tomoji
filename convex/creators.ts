@@ -1,6 +1,7 @@
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
+import { getCreatorViewActivity, viewActivity, viewActivityRange } from "./models/creatorActivity";
 import { companyQuery, creatorMutation, creatorQuery } from "./lib/functions";
 import {
   completeCreatorOnboarding,
@@ -46,6 +47,22 @@ export const myStats = creatorQuery({
   handler: async (ctx) => {
     const { creatorId } = await requireCreatorProfile(ctx, ctx.user);
     return await getCreatorStats(ctx, creatorId);
+  },
+});
+
+/**
+ * Daily view accrual across the signed-in creator's posts, for their activity
+ * grid. The caller supplies the window and its time zone because only the
+ * browser knows which calendar day a reading falls on for the person reading it.
+ *
+ * Creator-only: a company sees the summary figures, not the day-by-day history.
+ */
+export const myViewActivity = creatorQuery({
+  args: viewActivityRange.fields,
+  returns: viewActivity,
+  handler: async (ctx, range) => {
+    const { creatorId } = await requireCreatorProfile(ctx, ctx.user);
+    return await getCreatorViewActivity(ctx, creatorId, range);
   },
 });
 

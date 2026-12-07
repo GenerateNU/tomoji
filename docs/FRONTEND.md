@@ -53,6 +53,10 @@ filter and rows share the popup's scroll area so activity stays reachable in lan
 Loaded results remain visible during refresh, and an earnings-query failure can be
 retried without losing the activity list.
 
+Each campaign page (opportunities, creators, analytics) wraps its content in `CampaignWorkspace` (`features/campaigns/components/campaign-workspace.tsx`) with its `section`; the workspace renders the campaign nav, the title row's "…" actions menu (`CampaignActions`), and the not-found and retry states. Nav items without a `path` show as "Coming soon".
+
+The Creators page lists one row per creator, with their first opportunity and "+N more". A search box and an opportunity filter share one row; the filter changes posts and earnings to that opportunity's. Each row's "…" menu has "View profile", which opens `CreatorProfileModal` (profile from `creators.get`, with campaign-wide posts and average likes from the row), and "Copy email", which reads the email from `creators.get`.
+
 ### Where should new files go?
 
 When adding a new file, use these guidelines to decide where it belongs:

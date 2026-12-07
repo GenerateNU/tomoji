@@ -16,3 +16,8 @@ export const FOLLOWER_RANGE_OPTIONS = FOLLOWER_RANGES.map((entry) => ({
 export function toFollowerRange(value: string | null): FollowerRange | "" {
   return FOLLOWER_RANGES.find((entry) => entry.name === value)?.name ?? "";
 }
+
+/** The label for a chosen range, or null when nothing is chosen yet. */
+export function followerRangeLabel(value: FollowerRange | ""): string | null {
+  return FOLLOWER_RANGE_OPTIONS.find((option) => option.value === value)?.label ?? null;
+}

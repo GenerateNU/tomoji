@@ -13,6 +13,7 @@ import {
 import type { Doc } from "@convex/_generated/dataModel";
 import type { notificationTargetKind } from "@convex/schemas/notifications.schema";
 import type { IconComponent } from "@/lib/icons";
+import { formatRelativeTime } from "@/lib/relative-time";
 
 /** The icon that names each notification's event, per the Activity Item guidance. */
 export const NOTIFICATION_ICONS = {
@@ -181,6 +182,15 @@ export function formatNotificationTime(time: number, now = new Date()) {
     .replace(/\s/g, "")
     .toLowerCase();
   return `${day} at ${clock}`;
+}
+
+/** Company activity uses relative time, with the prior calendar day labeled Yesterday. */
+export function formatCompanyNotificationTime(time: number, now: number): string {
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  return new Date(time).toDateString() === yesterday.toDateString()
+    ? "Yesterday"
+    : formatRelativeTime(time, now);
 }
 
 /** The unread query stops counting at 100, which reads as "99+". */

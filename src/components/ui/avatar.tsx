@@ -122,12 +122,15 @@ function AvatarBase({
   );
 }
 
-function Avatar(props: AvatarProps) {
+/** `tone="neutral"` shows a person's initials gray on gray, for quieter lists. */
+function Avatar({ tone = "primary", ...props }: AvatarProps & { tone?: "primary" | "neutral" }) {
   return (
     <AvatarBase
       {...props}
       shape="rounded-full"
-      initialsClass="bg-blue-subtle text-blue-primary"
+      initialsClass={
+        tone === "neutral" ? "bg-gray-50 text-gray-700" : "bg-blue-subtle text-blue-primary"
+      }
       Placeholder={RiUser3Fill}
     />
   );

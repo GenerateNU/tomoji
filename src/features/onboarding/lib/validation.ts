@@ -4,6 +4,10 @@
  * designs; the server checks the same rules again on save.
  */
 
+import { findDuplicateLinks } from "@convex/lib/links";
+import { parseBirthdate as checkBirthdate } from "@/features/profile/lib/birthdate";
+import { DUPLICATE_LINK_ERROR } from "@/features/profile/lib/links";
+
 /** Unix ms at UTC midnight for a `MM/DD/YYYY` date, or null if it isn't one. */
 export function parseBirthdate(value: string): number | null {
   const match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
@@ -22,8 +26,11 @@ export function parseBirthdate(value: string): number | null {
   return timestamp;
 }
 
+/** Required here, with the profile's format and age rules. */
 export function birthdateError(value: string): string | null {
-  return parseBirthdate(value) === null ? "Enter your date of birth as MM/DD/YYYY" : null;
+  if (value.trim() === "") return "Enter your date of birth as MM/DD/YYYY";
+  const result = checkBirthdate(value);
+  return result.ok ? null : result.error;
 }
 
 export function requiredError(value: string, message: string): string | null {
@@ -56,4 +63,34 @@ export function normalizeLink(value: string): string | null {
 export function linkError(value: string, message = "Enter a valid URL"): string | null {
   if (value.trim() === "") return null;
   return normalizeLink(value) === null ? message : null;
+}
+
+/**
+ * Per-row messages for the extra links, keyed by row. Blank rows are skipped
+ * rather than reported; only the later copy of a repeat is marked. `otherLinks` are
+ * the GitHub and LinkedIn fields as typed, which an extra link may not repeat.
+ */
+export function additionalLinkErrors(
+  links: string[],
+  otherLinks: readonly string[] = [],
+): Record<number, string> {
+  const errors: Record<number, string> = {};
+  links.forEach((value, index) => {
+    const message = linkError(value);
+    if (message !== null) errors[index] = message;
+  });
+  for (const row of duplicateLinks(links, otherLinks)) errors[row] = DUPLICATE_LINK_ERROR;
+  return errors;
+}
+
+/**
+ * Every row that repeats an earlier row or the GitHub/LinkedIn field; only the
+ * later copy is reported. Blank and invalid rows are skipped, so this can run on every render and flag
+ * a duplicate before the creator tries to continue.
+ */
+export function duplicateLinks(links: string[], otherLinks: readonly string[] = []): number[] {
+  return findDuplicateLinks(
+    links.map((link) => normalizeLink(link) ?? ""),
+    otherLinks.map((link) => normalizeLink(link)),
+  );
 }

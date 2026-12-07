@@ -3,9 +3,12 @@ import { convexTest } from "convex-test";
 import type { FunctionArgs } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
+import { createCampaign } from "../models/campaigns";
+import { createOpportunity } from "../models/opportunities";
 import { deactivateUser } from "../models/users";
 import schema from "../schema";
 import {
+  campaignArgs,
   expectApiError,
   opportunityArgs,
   seedCampaign,
@@ -13,6 +16,7 @@ import {
   seedCreatorId,
   seedOperator,
   seedOpportunity,
+  seedOpportunityHistory,
   seedUser,
   seedWrongOrgCaller,
   withoutDeliverables,
@@ -905,6 +909,37 @@ describe("opportunities.discover", () => {
     });
   });
 
+  test("actedOn filters by whether the caller applied to or claimed the brief", async () => {
+    const t = convexTest(schema, modules);
+    const applied = await seedOpportunity(t, { subject: "acted_applied" });
+    const claimed = await seedOpportunity(t, { subject: "acted_claimed" });
+    const untouched = await seedOpportunity(t, { subject: "acted_untouched" });
+    const asCreator = await seedUser(t, { subject: "acted_creator" });
+    const creatorId = await seedCreatorId(t, "acted_creator");
+    await t.run(
+      async (ctx) =>
+        await ctx.db.insert("applications", {
+          opportunityId: applied.opportunityId,
+          creatorId,
+          companyId: applied.membership.companyId,
+          status: "pending",
+        }),
+    );
+    await seedAssignment(t, { opportunityId: claimed.opportunityId, creatorId });
+    const ids = async (actedOn: boolean) =>
+      (
+        await asCreator.query(api.opportunities.discover, {
+          actedOn,
+          paginationOpts: { numItems: 10, cursor: null },
+        })
+      ).page
+        .map((brief) => brief._id)
+        .sort();
+
+    expect(await ids(false)).toEqual([untouched.opportunityId]);
+    expect(await ids(true)).toEqual([applied.opportunityId, claimed.opportunityId].sort());
+  });
+
   test("says how well each brief matches the caller's profile", async () => {
     const t = convexTest(schema, modules);
     const owner = await seedOpportunity(
@@ -1180,6 +1215,82 @@ describe("opportunities.list", () => {
         paginationOpts: { numItems: 10, cursor: null },
       }),
     ).rejects.toThrow("Unexpected field `companyId`");
+  });
+});
+
+describe("opportunities.counts", () => {
+  test("counts one campaign's opportunities per status", async () => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, { subject: "counts_owner", role: "member" });
+    await t.run(async (ctx) => {
+      await createOpportunity(
+        ctx,
+        owner.membership,
+        opportunityArgs(owner.campaignId, { status: "draft" }),
+      );
+      const paused = await createOpportunity(
+        ctx,
+        owner.membership,
+        opportunityArgs(owner.campaignId),
+      );
+      await ctx.db.patch("opportunities", paused, { status: "paused" });
+      const otherCampaign = await createCampaign(ctx, {
+        companyId: owner.membership.companyId,
+        createdBy: owner.membership._id,
+        ...campaignArgs(),
+      });
+      await createOpportunity(ctx, owner.membership, opportunityArgs(otherCampaign));
+    });
+
+    const counts = await owner.asCompany.query(api.opportunities.counts, {
+      campaignId: owner.campaignId,
+    });
+
+    expect(counts).toEqual({
+      draft: { value: 1, capped: false },
+      open: { value: 1, capped: false },
+      paused: { value: 1, capped: false },
+      closed: { value: 0, capped: false },
+    });
+  });
+
+  test("rejects another company's campaign", async () => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, { subject: "counts_owner" });
+    const other = await seedCampaign(t, { subject: "counts_other", orgId: "org_other" });
+
+    await expectApiError(
+      () => other.asCompany.query(api.opportunities.counts, { campaignId: owner.campaignId }),
+      "not_found",
+    );
+  });
+});
+
+describe("opportunities.applicantCount", () => {
+  test("counts only applications still waiting for a decision", async () => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, { subject: "applicants_owner", role: "member" });
+    await seedOpportunityHistory(t, owner.opportunityId);
+
+    expect(
+      await owner.asCompany.query(api.opportunities.applicantCount, {
+        opportunityId: owner.opportunityId,
+      }),
+    ).toEqual({ value: 1, capped: false });
+  });
+
+  test("rejects another company's opportunity", async () => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, { subject: "applicants_owner" });
+    const other = await seedCampaign(t, { subject: "applicants_other", orgId: "org_other" });
+
+    await expectApiError(
+      () =>
+        other.asCompany.query(api.opportunities.applicantCount, {
+          opportunityId: owner.opportunityId,
+        }),
+      "not_found",
+    );
   });
 });
 

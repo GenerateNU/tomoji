@@ -90,6 +90,12 @@ export function DescriptionStep({ company }: { company: Company }) {
             autoComplete="url"
             value={website}
             error={errors.website}
+            onBlur={() =>
+              setErrors((current) => ({
+                ...current,
+                website: linkError(website, "Enter a valid website") ?? undefined,
+              }))
+            }
             onChange={(event) => {
               setWebsite(event.target.value);
               clear("website");

@@ -41,6 +41,10 @@ import {
   getCreatorAssignmentDetails,
   listCreatorAssignmentSummaries,
 } from "./models/creatorAssignments";
+import {
+  campaignCreators,
+  listCampaignCreators as listCampaignCreatorsModel,
+} from "./models/campaignCreators";
 import { requireCallerCreatorId } from "./models/users";
 import schema from "./schema";
 
@@ -260,5 +264,22 @@ export const complete = internalMutation({
   returns: assignment,
   handler: async (ctx, args) => {
     return await completeAssignment(ctx, args.assignmentId);
+  },
+});
+
+/**
+ * Lists a campaign's creators for its Creators page: one row per creator with an
+ * accepted assignment (active, completed, or cancelled), with the creator's
+ * name, a per-opportunity breakdown, live post count, total earnings in cents,
+ * and average likes per synced post, highest earner first. Separate from `list`
+ * because it returns joined roster rows, not assignment documents.
+ *
+ * @throws `not_found` if the campaign does not exist or belongs to another company.
+ */
+export const listCampaignCreators = companyQuery({
+  args: { campaignId: v.id("campaigns") },
+  returns: campaignCreators,
+  handler: async (ctx, args) => {
+    return await listCampaignCreatorsModel(ctx, ctx.membership.companyId, args.campaignId);
   },
 });

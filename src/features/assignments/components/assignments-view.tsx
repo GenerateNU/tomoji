@@ -6,32 +6,20 @@ import { RiExpandUpDownLine, RiSearchLine } from "@remixicon/react";
 import { usePaginatedQuery, useQuery } from "convex-helpers/react/cache/hooks";
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { MultiSelectField } from "@/components/multi-select-field";
 import { TextField } from "@/components/text-field";
 import { buttonVariants } from "@/components/ui/button";
 import { PaginationControl } from "@/components/ui/pagination";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsCount, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ApplicationsEmptyState } from "@/features/applications/components/applications-empty-state";
 import { RequireAccount } from "@/features/users/components/require-account";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
+import { queues, type Queue } from "../lib/assignment-queues";
 import { AssignmentCompany } from "./assignment-company";
 
 const PAGE_SIZE = 12;
-const queues = [
-  { value: "notStarted", label: "Not started" },
-  { value: "review", label: "In review" },
-  { value: "changesNeeded", label: "Changes needed" },
-  { value: "approved", label: "Approved" },
-] as const;
-type Queue = (typeof queues)[number]["value"];
 
 /** Resolves the selected tab from the workspace URL. */
 export function assignmentQueue(status?: string): Queue {
@@ -43,12 +31,18 @@ type Stage = "detail" | "draft" | "post";
 export function AssignmentsView({ stage = "detail", status }: { stage?: Stage; status?: string }) {
   return (
     <section className="flex w-full flex-col gap-6 px-4 py-6 sm:px-8 md:gap-11 lg:px-16 lg:pt-16 lg:pb-12">
+      {/* Outside the account check, so the title doesn't jump when the account loads. */}
+      <h1 className="text-heading-lg font-medium text-gray-950">Assignments</h1>
       <RequireAccount
         role="creator"
         next="/assignments"
         wrongRole="Assignments are available to creators."
+        fallback={
+          <div role="status" aria-label="Loading assignments">
+            <Skeleton className="h-10 w-full max-w-md" />
+          </div>
+        }
       >
-        <h1 className="text-heading-lg font-medium text-gray-950">Assignments</h1>
         <AssignmentTabs key={status} stage={stage} initialQueue={assignmentQueue(status)} />
       </RequireAccount>
     </section>
@@ -85,7 +79,7 @@ function AssignmentTabs({ stage, initialQueue }: { stage: Stage; initialQueue: Q
 
 type Filters = {
   search: string;
-  opportunityId?: Id<"opportunities">;
+  opportunityIds: Id<"opportunities">[];
 };
 
 /** Keeps filters in the toolbar and resets the cursor when criteria change. */
@@ -98,7 +92,7 @@ function AssignmentList({
   stage: Stage;
   opportunities: { id: Id<"opportunities">; label: string }[];
 }) {
-  const [filters, setFilters] = useState<Filters>({ search: "" });
+  const [filters, setFilters] = useState<Filters>({ search: "", opportunityIds: [] });
   const [search, setSearch] = useState("");
   useEffect(() => {
     const timer = setTimeout(
@@ -121,50 +115,21 @@ function AssignmentList({
           value={search}
           onChange={(event) => setSearch(event.target.value)}
         />
-        <AssignmentSelect
-          label="Filter by opportunity"
-          options={[{ id: "", label: "Select opportunities" }, ...opportunities]}
-          value={filters.opportunityId ?? ""}
-          onChange={(opportunityId) =>
-            setFilters({
-              ...filters,
-              opportunityId: (opportunityId || undefined) as Filters["opportunityId"],
-            })
-          }
-        />
+        <div className="w-full min-w-0 md:w-64">
+          <MultiSelectField
+            aria-label="Filter by opportunity"
+            placeholder="Select opportunities"
+            searchPlaceholder="Search opportunities"
+            maxVisibleTags={1}
+            options={opportunities.map(({ id, label }) => ({ value: id, label }))}
+            value={filters.opportunityIds}
+            onValueChange={(selected) =>
+              setFilters({ ...filters, opportunityIds: selected as Id<"opportunities">[] })
+            }
+          />
+        </div>
       </div>
       <AssignmentRows key={JSON.stringify(filters)} filters={filters} queue={queue} stage={stage} />
-    </div>
-  );
-}
-
-/** Uses the shared select treatment for the opportunity filter. */
-function AssignmentSelect({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: { id: string; label: string }[];
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const items = options.map(({ id, label }) => ({ value: id, label }));
-  return (
-    <div className="min-w-0 w-full md:w-64">
-      <Select items={items} value={value} onValueChange={(next) => onChange(next ?? "")}>
-        <SelectTrigger className="w-full" aria-label={label}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          {items.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
     </div>
   );
 }
@@ -228,7 +193,7 @@ function AssignmentRows({
         <ApplicationsEmptyState
           title="Nothing to see here!"
           description={
-            filters.search || filters.opportunityId
+            filters.search || filters.opportunityIds.length > 0
               ? "Try a different filter to see results."
               : "There are no assignments in this tab."
           }

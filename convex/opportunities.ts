@@ -16,12 +16,16 @@ import {
   closeOpportunity,
   closeExpiredOpportunities,
   closeWaitingApplicationsBatch,
+  countCampaignOpportunities,
+  countPendingApplications,
   createOpportunity,
   discoverOpportunities,
   getOpportunity,
   getOpportunityView,
   opportunityView,
   listOpportunities,
+  opportunityCount,
+  opportunityCounts,
   opportunityCreate,
   opportunityDiscover,
   opportunityList,
@@ -217,8 +221,34 @@ export const list = companyQuery({
 });
 
 /**
+ * Counts one campaign's opportunities per status, each capped at 100.
+ *
+ * @throws `not_found` if the campaign is missing or belongs to another company.
+ */
+export const counts = companyQuery({
+  args: { campaignId: v.id("campaigns") },
+  returns: opportunityCounts,
+  handler: async (ctx, args) => {
+    return await countCampaignOpportunities(ctx, ctx.membership.companyId, args.campaignId);
+  },
+});
+
+/**
+ * Counts an opportunity's applications waiting for a decision, capped at 100.
+ *
+ * @throws `not_found` if the opportunity is missing or belongs to another company.
+ */
+export const applicantCount = companyQuery({
+  args: { opportunityId: v.id("opportunities") },
+  returns: opportunityCount,
+  handler: async (ctx, args) => {
+    return await countPendingApplications(ctx, ctx.membership, args.opportunityId);
+  },
+});
+
+/**
  * Creates a draft or open opportunity in a campaign owned by the caller's company, with
- * its deliverables. An open one needs at least one (`invalid_state` `deliverables_required`).
+ * any initial deliverables; an open one may start with none.
  */
 export const create = companyMutation({
   args: opportunityCreate.fields,

@@ -35,7 +35,7 @@ function Heading({ opportunity }: { opportunity: FeedOpportunity }) {
   return (
     <span className="flex flex-col gap-4">
       <span className="flex items-center gap-2 text-body font-normal">
-        <CompanyAvatar name={opportunity.companyName} size="xs" />
+        <CompanyAvatar name={opportunity.companyName} />
         {opportunity.companyName}
       </span>
       <span className="flex flex-wrap items-center gap-3">
@@ -48,6 +48,29 @@ function Heading({ opportunity }: { opportunity: FeedOpportunity }) {
       </span>
     </span>
   );
+}
+
+// Unsent notes per opportunity; the Map covers browsers that block sessionStorage.
+const noteDrafts = new Map<string, string>();
+const noteKey = (id: string) => `application-note:${id}`;
+
+function readNoteDraft(opportunityId: string): string {
+  try {
+    return sessionStorage.getItem(noteKey(opportunityId)) ?? noteDrafts.get(opportunityId) ?? "";
+  } catch {
+    return noteDrafts.get(opportunityId) ?? "";
+  }
+}
+
+function saveNoteDraft(opportunityId: string, note: string) {
+  if (note === "") noteDrafts.delete(opportunityId);
+  else noteDrafts.set(opportunityId, note);
+  try {
+    if (note === "") sessionStorage.removeItem(noteKey(opportunityId));
+    else sessionStorage.setItem(noteKey(opportunityId), note);
+  } catch {
+    // The in-memory copy still applies for this page view.
+  }
 }
 
 /**
@@ -64,7 +87,11 @@ function ApplicationNote({
   onSent: () => void;
 }) {
   const createApplication = useMutation(api.applications.create);
-  const [note, setNote] = useState("");
+  const [note, setNoteState] = useState(() => readNoteDraft(opportunityId));
+  const setNote = (value: string) => {
+    setNoteState(value);
+    saveNoteDraft(opportunityId, value);
+  };
   const [error, setError] = useState<string>();
   const field = useRef<HTMLTextAreaElement>(null);
 
@@ -79,6 +106,7 @@ function ApplicationNote({
     setError(undefined);
     try {
       await createApplication({ opportunityId, note: note.trim() });
+      saveNoteDraft(opportunityId, "");
       onSent();
     } catch (caught) {
       setError(
@@ -133,6 +161,10 @@ function Terms({ companyName }: { companyName: string }) {
  * Applying needs a note; once sent, a confirmation closes itself. Claiming a
  * spot shows the terms first; the spot is only taken once they're accepted.
  * A claim whose terms are still pending reopens on the terms.
+ *
+ * Callers reuse one pop-up for many cards, so each opportunity gets its own
+ * instance: a claim or application still running for one can't change the
+ * screen, or the busy state, of the next one opened.
  */
 function OpportunityContent({ opportunityId, open, onOpenChange }: OpportunityModalProps) {
   const opportunity = useQuery(api.opportunities.get, open ? { opportunityId } : "skip");

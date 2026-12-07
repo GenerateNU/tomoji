@@ -4,10 +4,8 @@ import Image from "next/image";
 import type { ReactNode } from "react";
 
 /**
- * The hand-off screen a company sees whenever the app is working out where
- * they belong: while the company is being created, and while the gate decides
- * whether onboarding is finished. Shared so both read as the same moment
- * rather than two different waits.
+ * The hand-off screen shown while a new company is being created, on the way
+ * into onboarding.
  */
 export function GettingReady({
   audience = "company",
@@ -19,7 +17,7 @@ export function GettingReady({
 }) {
   const them = audience === "company" ? "creators" : "companies";
   return (
-    <div className="flex min-h-dvh flex-col lg:flex-row">
+    <div className="flex min-h-dvh flex-col lg:h-dvh lg:flex-row">
       <div className="flex min-w-0 flex-1 items-center justify-center bg-gray-0 px-6 py-10 sm:px-10">
         <div className="flex w-full max-w-md flex-col gap-4">
           <p className="text-body-sm font-medium text-gray-400">[o]</p>
@@ -33,18 +31,18 @@ export function GettingReady({
           {children}
         </div>
       </div>
-      <div
-        aria-hidden
-        className="relative hidden min-w-0 flex-1 items-center justify-center bg-gray-0 p-10 lg:flex"
-      >
-        <Image
-          src="/onboarding/company-globe.png"
-          alt=""
-          width={640}
-          height={640}
-          className="w-full max-w-lg object-contain"
-          priority
-        />
+      <div aria-hidden className="relative hidden min-w-0 flex-1 bg-gray-0 lg:block">
+        {/* The artwork is portrait, so it's fit inside the column rather than sized by width. */}
+        <div className="absolute inset-10">
+          <Image
+            src="/onboarding/company-globe.png"
+            alt=""
+            fill
+            sizes="50vw"
+            className="object-contain"
+            priority
+          />
+        </div>
       </div>
     </div>
   );

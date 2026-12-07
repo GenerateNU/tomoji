@@ -15,7 +15,6 @@ import { requireNonBlank, isHalfHourTimestamp } from "../lib/validation";
 import { requireMembership } from "./companyUsers";
 import {
   deliverableCreate,
-  hasDeliverables,
   requireAiReviewCriteria,
   insertDeliverables,
   listOpportunityDeliverables,
@@ -43,7 +42,7 @@ export const opportunityCreate = schema
   .omit("_id", "_creationTime", "companyId", "createdBy", "numFilledSlots", "status")
   .extend({
     status: v.union(v.literal("draft"), v.literal("open")),
-    // Required to create it open; a draft can get them later through `deliverables.create`.
+    // Optional even when open; more can be added later through `deliverables.create`.
     deliverables: v.optional(v.array(deliverableCreate)),
     // Selections are association rows, not columns, so they are inputs of their own.
     niches: v.optional(v.array(v.string())),
@@ -314,9 +313,9 @@ export async function closeExpiredOpportunities(
   return { closedIds, hasMore };
 }
 
-/** Loads an owned opportunity and its campaign for company lifecycle transitions. */
+/** Loads an owned opportunity and its campaign for company lifecycle transitions and reads. */
 export async function requireOwnedOpportunity(
-  ctx: MutationCtx,
+  ctx: QueryCtx | MutationCtx,
   membership: Doc<"companyUsers">,
   opportunityId: Id<"opportunities">,
 ): Promise<{ opportunity: Doc<"opportunities">; campaign: Doc<"campaigns"> }> {
@@ -416,9 +415,6 @@ export async function publishOpportunity(
   }
   if (campaign.status !== "open") {
     throw apiError("invalid_state", { reason: "campaign_not_open" });
-  }
-  if (!(await hasDeliverables(ctx, opportunityId))) {
-    throw apiError("invalid_state", { reason: "deliverables_required" });
   }
   // Validate the target state so a deadline allowed on a draft must still be future at publication.
   const normalized = validateOpportunityFields({
@@ -563,7 +559,9 @@ export const opportunityList = schema
  * Discovery filters. Within niches or skills a brief needs any one of them;
  * across filters it needs all. `isGated` picks briefs that need an
  * application (true) or let creators claim a spot (false). `applied` keeps
- * only briefs the caller has applied to, and `eligible` only briefs whose
+ * only briefs the caller has applied to. `actedOn` keeps only briefs the
+ * caller has applied to or claimed (true), or only those they haven't (false),
+ * as Home's recommendations do. `eligible` keeps only briefs whose
  * follower minimum and skills the caller meets. `search` matches title words, best
  * match first, instead of deadline order.
  */
@@ -573,6 +571,7 @@ export const opportunityDiscover = opportunityList.pick("paginationOpts").extend
   skills: v.optional(v.array(v.string())),
   isGated: v.optional(v.boolean()),
   applied: v.optional(v.boolean()),
+  actedOn: v.optional(v.boolean()),
   eligible: v.optional(v.boolean()),
 });
 
@@ -670,6 +669,22 @@ async function hasApplied(
   return application !== null;
 }
 
+/** True when the creator has an application on the opportunity or holds an assignment on it. */
+async function hasActedOn(
+  ctx: QueryCtx,
+  creatorId: Id<"creators">,
+  opportunityId: Id<"opportunities">,
+): Promise<boolean> {
+  if (await hasApplied(ctx, creatorId, opportunityId)) return true;
+  const assignment = await ctx.db
+    .query("assignments")
+    .withIndex("by_opportunityId_and_creatorId", (q) =>
+      q.eq("opportunityId", opportunityId).eq("creatorId", creatorId),
+    )
+    .first();
+  return assignment !== null;
+}
+
 /**
  * Builds the check a brief must pass to appear in discovery: visible to
  * creators and matching every filter. Returns the creator-facing brief, or
@@ -701,6 +716,9 @@ function discoverFilter(
       if (creatorId === undefined || !(await hasApplied(ctx, creatorId, opportunity._id))) {
         return null;
       }
+    }
+    if (options.actedOn !== undefined && creatorId !== undefined) {
+      if ((await hasActedOn(ctx, creatorId, opportunity._id)) !== options.actedOn) return null;
     }
     const brief = await getVisibleCreatorOpportunity(ctx, opportunity);
     if (brief !== null && options.eligible === true) {
@@ -900,6 +918,67 @@ export async function listOpportunities(
   };
 }
 
+export const OPPORTUNITY_COUNT_CAP = 100;
+
+export const opportunityCount = v.object({ value: v.number(), capped: v.boolean() });
+
+export const opportunityCounts = v.object({
+  draft: opportunityCount,
+  open: opportunityCount,
+  paused: opportunityCount,
+  closed: opportunityCount,
+});
+
+/** One owned campaign's opportunity count per status. */
+export async function countCampaignOpportunities(
+  ctx: QueryCtx,
+  companyId: Id<"companies">,
+  campaignId: Id<"campaigns">,
+): Promise<Infer<typeof opportunityCounts>> {
+  const campaign = await ctx.db.get("campaigns", campaignId);
+  if (campaign === null || campaign.companyId !== companyId) {
+    throw apiError("not_found", { resource: "campaign" });
+  }
+  const count = async (status: Doc<"opportunities">["status"]) => {
+    const rows = await ctx.db
+      .query("opportunities")
+      .withIndex("by_campaignId_and_status", (q) =>
+        q.eq("campaignId", campaignId).eq("status", status),
+      )
+      .take(OPPORTUNITY_COUNT_CAP + 1);
+    return {
+      value: Math.min(rows.length, OPPORTUNITY_COUNT_CAP),
+      capped: rows.length > OPPORTUNITY_COUNT_CAP,
+    };
+  };
+  const [draft, open, paused, closed] = await Promise.all([
+    count("draft"),
+    count("open"),
+    count("paused"),
+    count("closed"),
+  ]);
+  return { draft, open, paused, closed };
+}
+
+/** An owned opportunity's pending applications. */
+export async function countPendingApplications(
+  ctx: QueryCtx,
+  membership: Doc<"companyUsers">,
+  opportunityId: Id<"opportunities">,
+): Promise<Infer<typeof opportunityCount>> {
+  await requireOwnedOpportunity(ctx, membership, opportunityId);
+  const rows = await ctx.db
+    .query("applications")
+    .withIndex("by_opportunityId_and_status", (q) =>
+      q.eq("opportunityId", opportunityId).eq("status", "pending"),
+    )
+    .take(OPPORTUNITY_COUNT_CAP + 1);
+  return {
+    value: Math.min(rows.length, OPPORTUNITY_COUNT_CAP),
+    capped: rows.length > OPPORTUNITY_COUNT_CAP,
+  };
+}
+
 /** Creates a draft or open opportunity in the caller's campaign; ownership is server-derived. */
 export async function createOpportunity(
   ctx: MutationCtx,
@@ -916,9 +995,6 @@ export async function createOpportunity(
   const { title, description } = validateOpportunityFields(fields);
   const { deliverables = [], ...brief } = fields;
   requireAiReviewCriteria(fields.usesAiReviewDefault, deliverables);
-  if (fields.status === "open" && deliverables.length === 0) {
-    throw apiError("invalid_state", { reason: "deliverables_required" });
-  }
   if (campaign.endsAt !== undefined && fields.deadline > campaign.endsAt) {
     throw apiError("invalid_state", { reason: "deadline_after_campaign_end" });
   }

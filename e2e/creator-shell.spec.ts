@@ -119,7 +119,10 @@ test("account menu links to Settings and missing routes are not exposed as worki
     "href",
     "/assignments",
   );
-  await expect(page.getByRole("link", { name: "Earnings", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Earnings", exact: true })).toHaveAttribute(
+    "href",
+    "/earnings",
+  );
 });
 
 test("account query failure preserves fallback navigation and recovers", async ({ page }) => {
@@ -144,9 +147,7 @@ test("company accounts use their sidebar without loading creator profile data", 
     "/campaigns",
   );
   await page.getByRole("button", { name: "Account menu", exact: true }).click();
-  await expect(
-    page.getByRole("menuitem", { name: "Workspace members", exact: true }),
-  ).toHaveAttribute("href", "/team");
+  await expect(page.getByRole("menuitem", { name: "Team", exact: true })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: "Profile", exact: true })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "Notifications", exact: true })).toHaveCount(0);
   expect(

@@ -51,7 +51,7 @@ function CampaignNav({
   return (
     <nav
       aria-label="Campaign"
-      className="flex shrink-0 flex-col gap-4 border-gray-100 bg-gray-10 px-4 pt-6 max-md:border-b md:w-44 md:border-r md:px-2 md:py-6"
+      className="flex shrink-0 flex-col gap-4 border-gray-100 bg-gray-10 px-4 pt-6 max-md:border-b md:sticky md:top-0 md:h-svh md:w-44 md:self-start md:overflow-y-auto md:border-r md:px-2 md:py-6"
     >
       <div className="flex min-w-0 items-center justify-between gap-1 px-2">
         {title === undefined ? (

@@ -6,9 +6,9 @@ import { requireIdentity } from "./lib/authz";
 import { action, env, internalMutation, internalQuery } from "./_generated/server";
 import {
   authedQuery,
-  creatorQuery,
   creatorMutation,
   creatorContext,
+  creatorQuery,
   operatorMutation,
   operatorAction,
   requireCallerViewer,
@@ -46,6 +46,7 @@ import {
   viewHistory as viewHistoryResult,
   viewHistoryArgs,
 } from "./models/creatorPosts";
+import { getPostSummary, postSummary, postSummaryRange } from "./models/postSummaries";
 import { requireCallerCreatorId } from "./models/users";
 import schema from "./schema";
 import { getXPostForCaptionCheck, getXPostText, normalizeCaption } from "./lib/xApi";
@@ -136,10 +137,9 @@ export const getMine = creatorQuery({
 });
 
 /**
- * How the calling creator's views grew since `from` (null for all time), across
- * all their active posts or just `postId`. Only views keep a history; likes and
- * other engagement are current totals on the post. Reads at most 4,000 view
- * counts; `isPartial` says more exist.
+ * How the calling creator's views (or `metric`) grew since `from` (null for all
+ * time), across all their active posts or just `postId`, from each X refresh's
+ * saved counts. Reads at most 4,000 counts; `isPartial` says more exist.
  *
  * @throws `not_found` if `postId` doesn't exist, was replaced, or isn't the caller's.
  */
@@ -149,6 +149,21 @@ export const viewHistory = creatorQuery({
   handler: async (ctx, args) => {
     return await getViewHistory(ctx, await requireCallerCreatorId(ctx, ctx.user), args);
   },
+});
+
+/**
+ * The calling creator's average views and likes per verified post that went
+ * live since `from`, for Home's posts card. With `previousFrom`, also the
+ * averages for posts from then until `from`, for the percentage change. What
+ * posts earned comes from `payouts.summary`.
+ *
+ * @throws `invalid_state` with `summary_range_invalid` if `previousFrom` isn't before `from`.
+ */
+export const summary = creatorQuery({
+  args: postSummaryRange.fields,
+  returns: postSummary,
+  handler: async (ctx, args) =>
+    await getPostSummary(ctx, await requireCallerCreatorId(ctx, ctx.user), args),
 });
 
 /**

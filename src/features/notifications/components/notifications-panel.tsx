@@ -1,13 +1,11 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Popover } from "@base-ui/react/popover";
 import { RiCloseLine, RiNotification2Line, RiMoreLine } from "@remixicon/react";
-import { useConvexAuth, useMutation, useQuery } from "convex/react";
+import { useConvexAuth, useQuery } from "convex/react";
 import { api } from "@convex/_generated/api";
-import type { Doc, Id } from "@convex/_generated/dataModel";
-import { ActivityItem } from "@/components/activity-item";
 import { FilterChip } from "@/components/filter-chip";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -20,35 +18,52 @@ import {
 import { useContainScroll } from "@/hooks/use-contain-scroll";
 import { useNow } from "@/hooks/use-now";
 import { useStablePaginatedQuery } from "@/hooks/use-stable-paginated-query";
-import { errorMessage } from "@/lib/errors";
 import { iconProps } from "@/lib/icons";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { EarningsReviewModal } from "@/features/company-home/components/earnings-review-modal";
+import { notificationsPanel, useNotificationsPanel } from "../hooks/use-notifications-panel";
+import { formatUnreadCount, notificationHref } from "../lib/notification-display";
 import { CompanyEarningsReminder } from "./company-earnings-reminder";
-import {
-  NOTIFICATION_ICONS,
-  formatNotificationTime,
-  formatCompanyNotificationTime,
-  formatUnreadCount,
-  notificationHref,
-} from "../lib/notification-display";
+import { NotificationItem, useNotificationReads } from "./notification-item";
 
 const PAGE_SIZE = 20;
 
-/** Figma "Notification Bell": opens the notifications panel, with a dot while anything is unread. */
+/**
+ * Figma "Notification Bell": opens the notifications panel, with a dot while
+ * anything is unread. Other parts of the page can open the same panel through
+ * `notificationsPanel.open`.
+ */
 export function NotificationBell({ company = false }: { company?: boolean }) {
   const { isAuthenticated } = useConvexAuth();
   const unreadCount = useQuery(api.notifications.unreadCount, isAuthenticated ? {} : "skip");
-  const [open, setOpen] = useState(false);
+  const { open, opener } = useNotificationsPanel();
   const [reviewEarnings, setReviewEarnings] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const containScroll = useContainScroll<HTMLDivElement>();
   const hasUnread = (unreadCount ?? 0) > 0;
 
+  // Opened from elsewhere, e.g. Home's "View all notifications", the page may be
+  // scrolled past the bell. The panel still lines up with the bell, but the bell's
+  // stand-in stops at the top of the screen, so the panel stays in view until the
+  // bell scrolls back and it hangs off the bell again.
+  const bellInView = useMemo(
+    () => ({
+      getBoundingClientRect() {
+        const bell = trigger.current?.getBoundingClientRect() ?? new DOMRect();
+        return new DOMRect(bell.x, Math.max(bell.y, 0), bell.width, bell.height);
+      },
+      // Where to listen for scrolling, so the panel follows the bell back.
+      get contextElement() {
+        return trigger.current ?? undefined;
+      },
+    }),
+    [],
+  );
+
   return (
     <>
-      <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Root open={open} onOpenChange={notificationsPanel.setOpen}>
         <Popover.Trigger
           ref={trigger}
           aria-label={
@@ -71,10 +86,14 @@ export function NotificationBell({ company = false }: { company?: boolean }) {
         </Popover.Trigger>
         {/* Kept mounted while closed, so reopening shows the list at once instead of a skeleton. */}
         <Popover.Portal keepMounted>
-          {/* Fixed to the viewport where it opened, so the page scrolls beneath it instead of carrying it away. */}
+          {/*
+            Fixed to the viewport where it opened, so the page scrolls beneath it instead of
+            carrying it away. Opened from elsewhere it follows the bell's stand-in instead.
+          */}
           <Popover.Positioner
+            anchor={opener ? bellInView : undefined}
             positionMethod="fixed"
-            disableAnchorTracking
+            disableAnchorTracking={!opener}
             side="bottom"
             align="end"
             sideOffset={company ? 4 : 8}
@@ -82,6 +101,8 @@ export function NotificationBell({ company = false }: { company?: boolean }) {
           >
             <Popover.Popup
               ref={containScroll}
+              // Opened from elsewhere on the page, focus goes back there, not to the bell.
+              finalFocus={opener ? { current: opener } : true}
               className={cn(
                 "flex max-h-[min(729px,var(--available-height))] w-[min(427px,calc(100vw-2rem))] flex-col gap-4 overflow-hidden rounded-lg bg-gray-0 p-6 text-gray-950 shadow-[0_0_20px_rgb(0_0_0/0.15)] outline-none",
                 company &&
@@ -95,10 +116,10 @@ export function NotificationBell({ company = false }: { company?: boolean }) {
                 unreadCount={unreadCount}
                 company={company}
                 onReviewEarnings={() => {
-                  setOpen(false);
+                  notificationsPanel.setOpen(false);
                   setReviewEarnings(true);
                 }}
-                onNavigate={() => setOpen(false)}
+                onNavigate={() => notificationsPanel.setOpen(false)}
               />
             </Popover.Popup>
           </Popover.Positioner>
@@ -125,7 +146,7 @@ function NotificationsPanelContent({
   onNavigate: () => void;
 }) {
   const { isAuthenticated } = useConvexAuth();
-  const [unreadOnly, setUnreadOnly] = useState(false);
+  const { unreadOnly } = useNotificationsPanel();
   const now = useNow();
   // The cursor belongs to the filter, and the query restarts when the args change.
   // Until the new filter's first page arrives, the old rows stay on screen, dimmed.
@@ -134,42 +155,8 @@ function NotificationsPanelContent({
     isAuthenticated ? (unreadOnly ? { isRead: false } : {}) : "skip",
     { initialNumItems: PAGE_SIZE },
   );
-  const markRead = useMutation(api.notifications.markRead);
-  const [pending, setPending] = useState<Id<"notifications"> | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const reads = useNotificationReads();
   const loading = !isAuthenticated || (status === "LoadingFirstPage" && !isStale);
-
-  /** Marks one notification read; the reactive list and count show the result. */
-  async function open(notification: Doc<"notifications">) {
-    if (notification.isRead || pending !== null) return;
-    setPending(notification._id);
-    setError(null);
-    try {
-      await markRead({ notificationId: notification._id });
-    } catch (error) {
-      setError(errorMessage(error));
-    } finally {
-      setPending(null);
-    }
-  }
-
-  /** Supports the read action when a notification has no implemented destination. */
-  function onItemKeyDown(event: KeyboardEvent, notification: Doc<"notifications">) {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    event.preventDefault();
-    void open(notification);
-  }
-
-  /**
-   * Opening a notification's page marks it read without waiting: the panel
-   * closes on navigation, and a failed write just leaves it unread for next time.
-   */
-  function navigate(notification: Doc<"notifications">) {
-    if (!notification.isRead) {
-      markRead({ notificationId: notification._id }).catch(() => undefined);
-    }
-    onNavigate();
-  }
 
   return (
     <>
@@ -194,7 +181,7 @@ function NotificationsPanelContent({
           <FilterChip
             selected={unreadOnly}
             showClear={false}
-            onPressedChange={setUnreadOnly}
+            onPressedChange={notificationsPanel.setUnreadOnly}
             count={unreadCount === undefined ? undefined : formatUnreadCount(unreadCount)}
           >
             Unreads
@@ -204,9 +191,9 @@ function NotificationsPanelContent({
       <p role="status" className="sr-only">
         {loading ? "Loading notifications…" : ""}
       </p>
-      {error ? (
+      {reads.error ? (
         <p role="alert" className="text-body-sm text-red-600">
-          {error}
+          {reads.error}
         </p>
       ) : null}
       {loading ? (
@@ -242,59 +229,14 @@ function NotificationsPanelContent({
             {results.map((notification) => {
               const unread = !notification.isRead;
               const href = notificationHref(notification);
-              const item = (
-                <ActivityItem
-                  icon={NOTIFICATION_ICONS[notification.type]}
-                  title={
-                    company ? (
-                      <span className="block pr-6">{notification.title}</span>
-                    ) : (
-                      notification.title
-                    )
-                  }
-                  description={notification.body}
-                  timestamp={
-                    company
-                      ? formatCompanyNotificationTime(notification._creationTime, now)
-                      : formatNotificationTime(notification._creationTime)
-                  }
-                  status={
-                    !unread
-                      ? "read"
-                      : notification.type === "submissionChangesRequested"
-                        ? "warning"
-                        : "unread"
-                  }
-                  showMenu={false}
-                  {...(unread && href === null
-                    ? {
-                        role: "button",
-                        tabIndex: 0,
-                        "aria-label": `${notification.title}. Mark as read`,
-                        "aria-disabled": pending !== null,
-                        onClick: () => void open(notification),
-                        onKeyDown: (event: KeyboardEvent) => onItemKeyDown(event, notification),
-                        className: cn("cursor-pointer", focusRing),
-                      }
-                    : {})}
-                />
-              );
               return (
                 <li key={notification._id} className={company ? "relative" : undefined}>
-                  {href === null ? (
-                    item
-                  ) : (
-                    <Link
-                      href={href}
-                      onClick={() => navigate(notification)}
-                      className={cn(
-                        "block rounded-lg transition-colors hover:bg-gray-50/60",
-                        focusRing,
-                      )}
-                    >
-                      {item}
-                    </Link>
-                  )}
+                  <NotificationItem
+                    notification={notification}
+                    reads={reads}
+                    onNavigate={onNavigate}
+                    company={company ? { now } : undefined}
+                  />
                   {company && (unread || href !== null) && (
                     <DropdownMenu>
                       <DropdownMenuTrigger
@@ -309,15 +251,23 @@ function NotificationsPanelContent({
                       <DropdownMenuContent align="end">
                         {href !== null && (
                           <DropdownMenuItem
-                            render={<Link href={href} onClick={() => navigate(notification)} />}
+                            render={
+                              <Link
+                                href={href}
+                                onClick={() => {
+                                  reads.markOnNavigate(notification);
+                                  onNavigate();
+                                }}
+                              />
+                            }
                           >
                             Open update
                           </DropdownMenuItem>
                         )}
                         {unread && (
                           <DropdownMenuItem
-                            disabled={pending !== null}
-                            onClick={() => void open(notification)}
+                            disabled={reads.pending !== null}
+                            onClick={() => void reads.markOne(notification)}
                           >
                             Mark as read
                           </DropdownMenuItem>

@@ -53,6 +53,10 @@ filter and rows share the popup's scroll area so activity stays reachable in lan
 Loaded results remain visible during refresh, and an earnings-query failure can be
 retried without losing the activity list.
 
+Each campaign page (opportunities, creators, analytics) wraps its content in `CampaignWorkspace` (`features/campaigns/components/campaign-workspace.tsx`) with its `section`; the workspace renders the campaign nav, the title row's "…" actions menu (`CampaignActions`), and the not-found and retry states. Nav items without a `path` show as "Coming soon".
+
+The Creators page lists one row per creator, with their first opportunity and "+N more". A search box and an opportunity filter share one row; the filter changes posts and earnings to that opportunity's. Each row's "…" menu has "View profile", which opens `CreatorProfileModal` (profile from `creators.get`, with campaign-wide posts and average likes from the row), and "Copy email", which reads the email from `creators.get`.
+
 ### Where should new files go?
 
 When adding a new file, use these guidelines to decide where it belongs:
@@ -124,8 +128,9 @@ birth uses separate month, day, and year inputs with fixed slash separators and
 text-sized widths, including placeholders. A calendar control on the left offers
 native date selection and stays in sync with manual entry. Two
 digits advance to the next segment; clicking or tabbing away preserves incomplete
-segments without adding leading zeroes. Save rejects incomplete formats, impossible
-dates, future dates, and underage dates.
+segments without adding leading zeroes. Incomplete formats, impossible dates, future
+dates, and underage dates show their error as soon as focus leaves the field (moving
+between its parts doesn't count), and Save rejects them.
 
 `/settings` separates Payment and General. General displays the account email and
 uses the existing WorkOS server actions to request a password-reset email or sign
@@ -153,6 +158,48 @@ earnings) takes a range and charts per-day amounts; engagement history comes fro
 snapshots each X refresh saves. A chart that fails to load shows a message in its place
 without taking down the page. Its browser test (`e2e/posts.spec.ts`) uses stubbed
 Convex reads.
+
+### The creator home
+
+`/` gives creators `CreatorHome` (`features/users/components/creator-home.tsx`). Until
+the profile is complete, a card shows `creators.completion` as a ring and opens the
+Profile dialog straight in the editor (`startEditing`). Eight items count equally: photo,
+linked X account, any one portfolio link, date of birth, country, languages, niches,
+and skills. Name and email are always set, so they don't count. Banner and follower
+range are left out until the editor can set them; otherwise no one could reach 100%.
+The rule lives in `convex/models/profileCompletion.ts`, so every caller gets the same
+percentage. At 100% the card disappears.
+
+Below it, from `xl` up, Home has two columns (about 713px and 444px at 1512px, as in the
+design); below `xl` they stack. Each card is a shared `Panel` (`components/panel.tsx`) in
+its own error boundary, so one failed read shows Retry in that card only.
+
+- **Earnings** (left, top) is the Earnings page's total for a range, its change from the
+  previous one as a tag, and the same chart (`EarningsChart`), all from `payouts.summary`.
+  When the creator is ahead of last week or month, a dismissible "Way to go!" banner says
+  so (hidden for all time, and per range once dismissed). "View all earnings" opens
+  `/earnings`.
+- **Posts** (left) shows average views and likes per verified post that went live in the
+  last 30 days, from `posts.summary`, and what the best post earned in that time, from
+  `payouts.summary`'s top post, each against the 30 days before. Posts without counts from
+  X yet are left out of the averages. There's no "View all posts" button until a Posts page
+  exists; the sidebar's Posts item is still "coming soon".
+- **Opportunities for you** (left) shows the first page of `opportunities.discover`, which
+  lists the creator's best-scored matches first. Cards are a third of the row and at least
+  300px, so the column shows two and part of the next; it scrolls sideways with
+  previous/next buttons. Cards open the same opportunity modal as the feed.
+- **Notifications** (right) shows the newest four from `notifications.list`, titles only,
+  with the unread count. Rows behave as in the bell's panel (`NotificationItem`). "View all
+  notifications" opens the bell's panel on its Unreads filter through
+  `notificationsPanel.open`, and closing it returns focus to the button. If the page is
+  scrolled past the bell, the panel still lines up with the bell but stays on screen,
+  then follows the bell back as the page scrolls up.
+- **Assignments** (right) lists up to five current assignments from
+  `assignments.listMineSummaries`, newest first, each linking to its workspace page. The
+  count says "5+" when there are more. Assignments have no due date yet, so each row's tag
+  names its stage with the workspace tab's wording ("Not started", "Changes needed",
+  "In review", "Approved") instead of the design's "Due in N days". "Changes needed" is
+  the one the creator must act on, so its icon and tag are red.
 
 ### Campaign analytics
 

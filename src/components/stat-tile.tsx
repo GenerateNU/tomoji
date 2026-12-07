@@ -37,7 +37,7 @@ export function StatTile({
       data-slot="stat-tile"
       data-layout={layout}
       className={cn(
-        "flex rounded bg-gray-0 px-5 py-4 shadow-tile data-[layout=horizontal]:items-center data-[layout=horizontal]:justify-between data-[layout=horizontal]:gap-4 data-[layout=vertical]:flex-col data-[layout=vertical]:gap-2",
+        "flex min-w-0 rounded bg-gray-0 px-5 py-4 shadow-tile data-[layout=horizontal]:items-center data-[layout=horizontal]:justify-between data-[layout=horizontal]:gap-4 data-[layout=vertical]:flex-col data-[layout=vertical]:gap-2",
         className,
       )}
       {...props}
@@ -46,7 +46,8 @@ export function StatTile({
         {icon}
         {label}
       </p>
-      <p className="flex items-center gap-2">
+      {/* In a narrow tile the tag wraps under the value instead of spilling past the edge. */}
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {layout === "horizontal" && tag}
         <span className="text-heading-md text-gray-950">{value}</span>
         {layout === "vertical" && tag}

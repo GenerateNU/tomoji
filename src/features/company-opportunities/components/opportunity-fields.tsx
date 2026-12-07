@@ -342,12 +342,10 @@ export function EligibilityFields({
       <SelectField
         label="Followers"
         placeholder="Select range of followers"
-        options={[{ value: "none", label: "No minimum" }, ...FOLLOWER_RANGES]}
+        options={FOLLOWER_RANGES}
         value={values.minFollowerRange === "" ? null : values.minFollowerRange}
         onValueChange={(next) =>
-          onChange({
-            minFollowerRange: next === null || next === "none" ? "" : (next as FollowerRange),
-          })
+          onChange({ minFollowerRange: next === null ? "" : (next as FollowerRange) })
         }
         error={errors.minFollowerRange}
         helper="The smallest audience you want. Smaller creators are ranked lower, not hidden."

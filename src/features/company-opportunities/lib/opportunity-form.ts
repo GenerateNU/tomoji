@@ -1,6 +1,7 @@
 import type { api } from "@convex/_generated/api";
 import type { Doc } from "@convex/_generated/dataModel";
 import type { FunctionArgs } from "convex/server";
+import { formatMoney } from "@/lib/money";
 
 /** What `opportunities.create` takes, less what the flow decides on its own. */
 export type OpportunityInput = Omit<
@@ -143,6 +144,28 @@ function parseCents(value: string): number | null {
   return MONEY.test(trimmed) ? Math.round(Number(trimmed) * 100) : null;
 }
 
+/** The views the worked example under the pay fields is priced at. */
+const EXAMPLE_VIEWS = 200_000;
+
+/**
+ * The worked example under the pay fields, or null until a base and a CPM are
+ * both readable. The cap is named whenever there is one: a cap too high to bite
+ * at these views is still the ceiling, and dropping it made the line look like
+ * the cap had been forgotten.
+ */
+export function paymentExample(
+  values: Pick<OpportunityFormValues, "fixedFee" | "cpmRate" | "paymentCap">,
+): string | null {
+  const base = parseCents(values.fixedFee);
+  const cpm = parseCents(values.cpmRate);
+  if (base === null || cpm === null || values.fixedFee.trim() === "") return null;
+  if (values.cpmRate.trim() === "") return null;
+  const views = Math.round((cpm * EXAMPLE_VIEWS) / 1000);
+  const cap = parseCents(values.paymentCap);
+  const ceiling = cap !== null && cap > 0 ? `, capped at ${formatMoney(cap)}` : "";
+  return `Example: ${EXAMPLE_VIEWS / 1000}K views pays ${formatMoney(base)} + ${formatMoney(views)} CPM = ${formatMoney(base + views)}${ceiling}.`;
+}
+
 function lines(value: string): string[] {
   return value
     .split("\n")
@@ -206,6 +229,12 @@ export function validateOpportunityStep(
       if (values[field].length > MAX_SELECTIONS) {
         errors[field] = `Choose at most ${MAX_SELECTIONS}.`;
       }
+    }
+    // Creators are matched on these three, so a brief can't leave them open.
+    if (values.niches.length === 0) errors.niches = "Choose at least one niche.";
+    if (values.skills.length === 0) errors.skills = "Choose at least one skill.";
+    if (values.minFollowerRange === "") {
+      errors.minFollowerRange = "Choose the minimum follower count.";
     }
     if (!/^[1-9]\d*$/.test(values.maxSlots)) errors.maxSlots = "Choose how many creators can join.";
     if (values.deadlineDate === "") {
@@ -281,8 +310,10 @@ export type OpportunityUpdate = Omit<
 
 /**
  * Checks an edited brief and returns only what changed from `original`, as
- * `opportunities.update` takes it: an emptied link or follower minimum is
- * `null`. Deliverables aren't part of the brief, so they aren't checked.
+ * `opportunities.update` takes it: an emptied link is `null`. Niches, skills
+ * and the follower minimum are required, so an edit can't strip what creating
+ * the brief insisted on. Deliverables aren't part of the brief, so they aren't
+ * checked.
  */
 export function parseOpportunityUpdate(
   values: OpportunityFormValues,

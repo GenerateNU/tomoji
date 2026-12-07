@@ -29,6 +29,7 @@ import {
   type FollowerRange,
   parseOpportunityForm,
   stepOfField,
+  paymentExample,
   validateOpportunityStep,
   type OpportunityFormErrors,
   type OpportunityFormValues,
@@ -176,12 +177,10 @@ function ApplicationStep({
         <SelectField
           label="Follower count"
           placeholder="Select a minimum"
-          options={[{ value: "none", label: "No minimum" }, ...FOLLOWER_RANGES]}
+          options={FOLLOWER_RANGES}
           value={values.minFollowerRange === "" ? null : values.minFollowerRange}
           onValueChange={(next) =>
-            onChange({
-              minFollowerRange: next === null || next === "none" ? "" : (next as FollowerRange),
-            })
+            onChange({ minFollowerRange: next === null ? "" : (next as FollowerRange) })
           }
           error={errors.minFollowerRange}
         />
@@ -233,16 +232,12 @@ function ApplicationStep({
 }
 
 const MONEY = /^\d+(\.\d{1,2})?$/;
-const EXAMPLE_VIEWS = 200_000;
 
 /** Base payment, CPM and the cap, with a worked example once the numbers are in. */
 function PaymentStep({ values, errors, onChange }: FieldsProps) {
   const dollar = <span className="text-body text-gray-500">$</span>;
   const usd = <span className="text-body text-gray-500">USD</span>;
-  const base = cents(values.fixedFee);
-  const cpm = cents(values.cpmRate);
-  const cap = cents(values.paymentCap);
-  const views = cpm === null ? null : Math.round((cpm * EXAMPLE_VIEWS) / 1000);
+  const example = paymentExample(values);
   const field = (name: "fixedFee" | "cpmRate" | "paymentCap", label: string, helper: string) => (
     <TextField
       label={label}
@@ -263,13 +258,7 @@ function PaymentStep({ values, errors, onChange }: FieldsProps) {
       {field("fixedFee", "Base payment", "Paid once for each approved post.")}
       {field("cpmRate", "CPM", "Paid for every 1,000 views.")}
       {field("paymentCap", "Payment cap", "The most one creator can earn, base and CPM together.")}
-      {base !== null && views !== null && (
-        <Banner tone="neutral">
-          Example: 200K views pays {formatMoney(base)} + {formatMoney(views)} CPM ={" "}
-          {formatMoney(base + views)}
-          {cap !== null && cap > 0 && base + views > cap ? `, capped at ${formatMoney(cap)}` : ""}.
-        </Banner>
-      )}
+      {example !== null && <Banner tone="neutral">{example}</Banner>}
     </section>
   );
 }

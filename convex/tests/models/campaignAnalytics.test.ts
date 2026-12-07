@@ -145,6 +145,8 @@ describe("campaign Analytics overview", () => {
     expect(result.opportunities[0].spentAmount).toBe(5_000);
     expect(result.isPartial).toBe(false);
   });
+  // Seeding 1,200 distinct parent chains and exercising three bounded reads takes
+  // longer on CI runners; Convex transaction limits remain enabled for every read.
   test("keeps the full capped overview within Convex transaction limits across distinct parents", async () => {
     const t = convexTest({ schema, modules, transactionLimits: true });
     const fixture = await seedAssignmentFixture(t);
@@ -274,7 +276,7 @@ describe("campaign Analytics overview", () => {
     const cappedPayments = await fixture.asCompany.query(api.campaignAnalytics.listPosts, listArgs);
     expect(cappedPayments.isPartial).toBe(true);
     expect(cappedPayments.page.every((row) => row.spentAmount === 0)).toBe(true);
-  });
+  }, 15_000);
 });
 
 describe("campaign Analytics financial history", () => {

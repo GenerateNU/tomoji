@@ -136,7 +136,7 @@ function OpportunityModalContent({
   const [tab, setTab] = useState<string>(initialTab);
   const [previewing, setPreviewing] = useState(false);
   // Same subscription as the Submissions tab, so the count costs no extra read.
-  const queue = useQuery(api.submissions.listCompanyQueue);
+  const queue = useQuery(api.submissions.listOpportunityQueue, { opportunityId });
   const catalog = useCatalogOptions();
 
   const common = { open, onOpenChange, className: MODAL_CLASS, titleSize: "lg" } as const;
@@ -300,15 +300,7 @@ function OpportunityModalContent({
             </TabsTrigger>
             <TabsTrigger value="submissions">
               Submissions
-              {queue && deliverables ? (
-                <TabsCount>
-                  {
-                    queue.rows.filter((row) =>
-                      deliverables.some((d) => d._id === row.deliverableId),
-                    ).length
-                  }
-                </TabsCount>
-              ) : null}
+              {queue ? <TabsCount>{queue.rows.length}</TabsCount> : null}
             </TabsTrigger>
             <TabsTrigger value="applications">
               Applications
@@ -332,7 +324,7 @@ function OpportunityModalContent({
             />
           </TabPanel>
           <TabPanel value="submissions">
-            <SubmissionsTab deliverableIds={deliverables.map((d) => d._id)} now={now} />
+            <SubmissionsTab opportunityId={opportunityId} now={now} />
           </TabPanel>
           <TabPanel value="applications">
             <ApplicationsTab

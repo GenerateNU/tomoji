@@ -7,6 +7,7 @@ import {
   companyQuery,
   creatorMutation,
 } from "./lib/functions";
+import { requireOwnedOpportunity } from "./models/opportunities";
 import { requireCallerCreatorId } from "./models/users";
 import {
   createSubmission,
@@ -18,7 +19,11 @@ import {
   submissionView,
 } from "./models/submissions";
 import schema from "./schema";
-import { listSubmissionQueue, submissionQueue } from "./models/submissionQueue";
+import {
+  listOpportunitySubmissionQueue,
+  listSubmissionQueue,
+  submissionQueue,
+} from "./models/submissionQueue";
 
 /**
  * Submits a draft for one deliverable of the caller's own active assignment.
@@ -112,4 +117,20 @@ export const listCompanyQueue = companyQuery({
   args: {},
   returns: submissionQueue,
   handler: async (ctx) => await listSubmissionQueue(ctx, ctx.membership.companyId),
+});
+
+/**
+ * The same latest drafts, for one of the caller's company's opportunities. Use
+ * this rather than filtering `listCompanyQueue`, which reads only the company's
+ * newest assignments and so can leave an opportunity's drafts out entirely.
+ *
+ * @throws `not_found` if the opportunity doesn't exist or isn't the caller's.
+ */
+export const listOpportunityQueue = companyQuery({
+  args: { opportunityId: v.id("opportunities") },
+  returns: submissionQueue,
+  handler: async (ctx, { opportunityId }) => {
+    await requireOwnedOpportunity(ctx, ctx.membership, opportunityId);
+    return await listOpportunitySubmissionQueue(ctx, ctx.membership.companyId, opportunityId);
+  },
 });

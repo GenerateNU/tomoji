@@ -19,20 +19,25 @@ import { TableSkeleton, TabMessage } from "./paginated-table";
 
 const TONES = { pending: "primary", changesRequested: "neutral", approved: "neutral" } as const;
 
-/** The latest draft per creator and assignment, from the company's review queue. */
+/** The latest draft per creator and assignment on this opportunity. */
 export function SubmissionsTab({
-  deliverableIds,
+  opportunityId,
   now,
 }: {
-  deliverableIds: Id<"deliverables">[];
+  opportunityId: Id<"opportunities">;
   now: number;
 }) {
-  const queue = useQuery(api.submissions.listCompanyQueue);
+  const queue = useQuery(api.submissions.listOpportunityQueue, { opportunityId });
   if (queue === undefined) return <TableSkeleton label="Loading submissions" />;
-  const ids = new Set<string>(deliverableIds);
-  const rows = queue.rows.filter((row) => ids.has(row.deliverableId));
+  const rows = queue.rows;
   if (rows.length === 0) {
-    return (
+    // Empty and capped are different answers, so never call a truncated read empty.
+    return queue.isCapped ? (
+      <TabMessage title="Too many submissions to list">
+        This opportunity has more drafts than this tab can show. Review them from the Submissions
+        page.
+      </TabMessage>
+    ) : (
       <TabMessage title="No submissions yet">
         Drafts creators submit for this opportunity’s assignments show up here.
       </TabMessage>

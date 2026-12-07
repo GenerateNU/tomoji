@@ -238,6 +238,7 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
     case "deliverables:list":
       return DELIVERABLES;
     case "submissions:listCompanyQueue":
+    case "submissions:listOpportunityQueue":
       return { rows: SUBMISSIONS, isCapped: false };
     default:
       return name in CATALOG ? CATALOG[name as keyof typeof CATALOG] : undefined;

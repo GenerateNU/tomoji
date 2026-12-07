@@ -118,7 +118,9 @@ describe("notifying about payouts that need attention", () => {
   });
 
   test("tells the company when it has no saved card", async () => {
-    const { t, payoutId, notifications } = await seedQueued({ companyCard: false });
+    const { t, payoutId, notifications } = await seedQueued({
+      companyCard: false,
+    });
     await seedMembership(t, "card_admin", "org_fixture", "admin");
 
     await t.run((ctx) => prepareCharge(ctx, payoutId, true));
@@ -128,7 +130,9 @@ describe("notifying about payouts that need attention", () => {
 
   // The creator fixes their own Stripe account, so they hear about it.
   test("tells the creator when their Stripe account is not ready", async () => {
-    const { t, fixture, payoutId, notifications } = await seedQueued({ creatorReady: false });
+    const { t, fixture, payoutId, notifications } = await seedQueued({
+      creatorReady: false,
+    });
 
     await t.run((ctx) => prepareCharge(ctx, payoutId, true));
 
@@ -193,7 +197,9 @@ describe("requeueCompanyPayouts", () => {
   });
 
   test("leaves payouts blocked on the creator", async () => {
-    const { t, payoutId, companyId, payout } = await seedQueued({ creatorReady: false });
+    const { t, payoutId, companyId, payout } = await seedQueued({
+      creatorReady: false,
+    });
     await t.run((ctx) => prepareCharge(ctx, payoutId, true));
 
     expect(await t.run((ctx) => requeueCompanyPayouts(ctx, companyId))).toBe(0);
@@ -203,7 +209,9 @@ describe("requeueCompanyPayouts", () => {
 
 describe("requeueCreatorPayouts", () => {
   test("requeues the creator's payouts that waited on their Stripe account", async () => {
-    const { t, payoutId, creatorId, payout } = await seedQueued({ creatorReady: false });
+    const { t, payoutId, creatorId, payout } = await seedQueued({
+      creatorReady: false,
+    });
     await t.run((ctx) => prepareCharge(ctx, payoutId, true));
 
     expect(await t.run((ctx) => requeueCreatorPayouts(ctx, creatorId))).toBe(1);
@@ -227,11 +235,14 @@ describe("requeueResolvedDisputes", () => {
     const disputeId = await seedDispute(t, fixture, {
       openedByRole,
       ...(openedByRole === "company"
-        ? { openedBy: fixture.membership.userId, reason: "postRemoved" as const }
+        ? {
+            openedBy: fixture.membership.userId,
+            reason: "postRemoved" as const,
+          }
         : {}),
     });
     await t.run((ctx) => prepareCharge(ctx, payoutId, true));
-    const resolve = (outcome: "approved" | "denied" | "withdrawn") =>
+    const resolve = (outcome: "approved" | "denied" | "closed") =>
       t.run(async (ctx) => {
         const dispute = await ctx.db.get("disputes", disputeId);
         if (dispute === null) throw new Error("expected seeded dispute");
@@ -239,7 +250,6 @@ describe("requeueResolvedDisputes", () => {
           ...dispute,
           status: "resolved",
           resolvedBy: fixture.membership.userId,
-          resolvedByRole: "operator",
           resolvedAt: 1_700_000_500_000,
           outcome,
         });
@@ -270,7 +280,7 @@ describe("requeueResolvedDisputes", () => {
     expect((await payout())?.paymentStatus).toBe("needsAttention");
   });
 
-  test.each(["denied", "withdrawn"] as const)(
+  test.each(["denied", "closed"] as const)(
     "requeues when a company's dispute is %s",
     async (outcome) => {
       const { payout, resolve, requeue } = await seedHeldByDispute("company");

@@ -32,8 +32,8 @@ export const notificationType = v.union(
   v.literal("payoutRefunded"),
   // To everyone on a dispute except whoever acted: both sides and Tomoji
   v.literal("disputeOpened"),
+  v.literal("disputeClaimed"), // A Tomoji admin started reviewing it.
   v.literal("disputeResolved"),
-  v.literal("disputeOverridden"),
 );
 
 // What clicking the notification opens. IDs rather than URLs, so the client
@@ -86,8 +86,8 @@ export const notificationTargetKind = {
   applicationOfferExpired: "application",
   payoutPaymentFailed: "assignment",
   disputeOpened: "dispute",
+  disputeClaimed: "dispute",
   disputeResolved: "dispute",
-  disputeOverridden: "dispute",
 } as const satisfies Record<
   Infer<typeof notificationType>,
   Infer<typeof notificationTarget>["kind"]

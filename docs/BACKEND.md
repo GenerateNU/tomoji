@@ -704,6 +704,47 @@ Stripe execution and bank-payout reconciliation remain separate integration work
 That future payment operation must check current disputes again before transferring
 funds, including disputes opened after approval.
 
+### Company disputes page
+
+The company Disputes page reads the shared dispute routes plus two `companyQuery`
+routes; the logic is in `models/disputes.ts` and `models/assignments.ts`.
+
+- `disputes.list` and `disputes.get` add `creatorName` for every side (the modal's
+  Opened by), `creatorEmail` for company users and operators, `reviewerEmail` (the claiming Tomoji admin's) for every side
+  once a dispute is claimed, and `actionNeeded` for the caller (see below). Creators
+  never get user IDs.
+- `disputes.counts({})` returns the company's `open` and `resolved` counts for the
+  Active and Past tabs. Each reads at most 101 rows and reports `{ value, capped }`
+  with `value` stopping at 100.
+- `assignments.searchForCompany({ creatorName? })` finds the company's assignments in
+  any status by creator name (substring, ignoring case; blank lists all), newest
+  first: up to 20 from the newest 200. Each option carries `creatorId`,
+  `creatorName`, and `opportunityTitle` so the create form can pick a creator and,
+  when they have more than one assignment, which one.
+
+### Dispute review
+
+Companies (admins) and creators open disputes; Tomoji operators review them. The two
+sides settle a dispute over email, and only the reviewer records the result.
+
+- `disputes.claim({ disputeId })` (operators) makes the caller the reviewer of an open
+  dispute, replacing any earlier one, which is also how a dispute changes hands.
+  Claiming one you already review is a no-op; otherwise both sides get a
+  `disputeClaimed` notification.
+- `disputes.resolve({ disputeId, outcome, note? })` (operators) ends it as `approved`
+  (the opener's favor), `denied`, or `closed` (settled with no ruling). Only the
+  reviewer can (`forbidden`, reason `not_reviewer`); a resolved dispute is
+  `invalid_state` `already_resolved`. The reviewer is stored as `resolvedBy`.
+- Operators can't open disputes (`forbidden`, reason `operator_cannot_open`).
+- `actionNeeded` is false until a dispute is claimed. Then it is true for the company
+  (it always starts the email to the creator and the reviewer), for the creator only
+  when the company opened it, and for the operator who reviews it.
+
+There is no migration, since production had no disputes. A dev deployment holding
+disputes from before this design (`withdrawn`, `resolvedByRole`,
+`overriddenResolution`) won't accept the schema: clear its `disputes` table, then
+push again.
+
 ## Tests
 
 `convex/tests/` should mirror the source tree. For example:

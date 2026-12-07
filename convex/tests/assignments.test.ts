@@ -660,6 +660,102 @@ describe("assignments.searchMine", () => {
   });
 });
 
+describe("assignments.searchForCompany", () => {
+  /** Seeds a creator with a full name. */
+  async function seedNamedCreator(t: TestConvex, subject: string, first: string, last: string) {
+    const creatorId = await seedCreatorId(t, subject);
+    await t.run(async (ctx) => {
+      const creator = await ctx.db.get("creators", creatorId);
+      await ctx.db.patch("users", creator!.userId, { firstName: first, lastName: last });
+    });
+    return creatorId;
+  }
+
+  test("finds the company's assignments by creator name, newest first", async () => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, { subject: "owner" }, { title: "Edge deploy demo" });
+    const linda = await seedNamedCreator(t, "linda", "Linda", "Alvarez");
+    const marcus = await seedNamedCreator(t, "marcus", "Marcus", "Lee");
+    const completedId = await seedAssignment(t, {
+      opportunityId: owner.opportunityId,
+      creatorId: linda,
+      status: "completed",
+    });
+    vi.advanceTimersByTime(1000);
+    const activeId = await seedAssignment(t, {
+      opportunityId: owner.opportunityId,
+      creatorId: linda,
+      status: "active",
+    });
+    await seedAssignment(t, { opportunityId: owner.opportunityId, creatorId: marcus });
+
+    const result = await owner.asCompany.query(api.assignments.searchForCompany, {
+      creatorName: " alv ",
+    });
+
+    expect(result).toStrictEqual([
+      {
+        assignmentId: activeId,
+        creatorId: linda,
+        creatorName: "Linda Alvarez",
+        opportunityTitle: "Edge deploy demo",
+        status: "active",
+      },
+      {
+        assignmentId: completedId,
+        creatorId: linda,
+        creatorName: "Linda Alvarez",
+        opportunityTitle: "Edge deploy demo",
+        status: "completed",
+      },
+    ]);
+  });
+
+  test("lists every assignment when the search is omitted or blank", async () => {
+    const t = convexTest(schema, modules);
+    const { owner, creatorId, assignmentId } = await seedDeal(t);
+    vi.advanceTimersByTime(1000);
+    const cancelledId = await seedAssignment(t, {
+      opportunityId: owner.opportunityId,
+      creatorId,
+      status: "cancelled",
+    });
+
+    for (const args of [{}, { creatorName: "   " }]) {
+      const result = await owner.asCompany.query(api.assignments.searchForCompany, args);
+      expect(result.map((option) => option.assignmentId)).toEqual([cancelledId, assignmentId]);
+    }
+  });
+
+  test("leaves out other companies' assignments", async () => {
+    const t = convexTest(schema, modules);
+    await seedDeal(t);
+    const other = await seedOpportunity(t, { subject: "other_owner", orgId: "org_other" });
+
+    const result = await other.asCompany.query(api.assignments.searchForCompany, {});
+
+    expect(result).toEqual([]);
+  });
+
+  test("returns at most 20 matches", async () => {
+    const t = convexTest(schema, modules);
+    const { owner, creatorId } = await seedDeal(t);
+    for (let i = 0; i < 20; i++) {
+      await seedAssignment(t, { opportunityId: owner.opportunityId, creatorId });
+    }
+
+    const result = await owner.asCompany.query(api.assignments.searchForCompany, {});
+
+    expect(result).toHaveLength(20);
+  });
+
+  test("rejects a creator", async () => {
+    const t = convexTest(schema, modules);
+    const { asCreator } = await seedDeal(t);
+    await expectApiError(() => asCreator.query(api.assignments.searchForCompany, {}), "forbidden");
+  });
+});
+
 describe("assignments.get", () => {
   test("hides the delivery actor from the creator while preserving delivery at timestamp zero", async () => {
     const t = convexTest(schema, modules);

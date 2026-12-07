@@ -11,7 +11,6 @@ import {
   disputeReason,
   disputeShapes,
   disputeStatus,
-  operatorDisputeOutcome,
 } from "../schemas/disputes.schema";
 import { userRole } from "../schemas/users.schema";
 import { MAX_DISPUTE_EVIDENCE, requireSupportingMedia } from "./supportingMedia";
@@ -35,29 +34,32 @@ export const disputeCreate = v.object({
 });
 export type DisputeCreate = Infer<typeof disputeCreate>;
 
-/** How the opener's side (or Tomoji) closes an open dispute. */
+/** How a dispute's reviewer ends it. */
 export const disputeResolution = v.object({
   outcome: disputeOutcome,
   note: v.optional(v.string()),
 });
 export type DisputeResolution = Infer<typeof disputeResolution>;
 
-/** Tomoji's ruling over a result the opener's side reported. The reason is required. */
-export const disputeOverride = v.object({
-  outcome: operatorDisputeOutcome,
-  note: v.string(),
-});
-export type DisputeOverride = Infer<typeof disputeOverride>;
-
 /**
- * User IDs are optional because creators never get them (see `toCreatorView`).
+ * User IDs are optional because creators never get them (see `toDisputeView`).
  * `companyName` is joined in because creators can't read companies.
  */
 export const disputeView = v.union(
-  ...disputeShapes(v.optional(v.id("users")), v.optional(v.id("users")), {
+  ...disputeShapes(v.optional(v.id("users")), {
     _id: v.id("disputes"),
     _creationTime: v.number(),
     companyName: v.string(),
+    // The reviewing Tomoji admin's email, for every side, once one claims it.
+    reviewerEmail: v.optional(v.string()),
+    // Whether the caller has something to do: for the company, email the creator
+    // and the reviewer; for the creator, expect that email when the company opened
+    // it; for the reviewer, resolve it. Never true before a reviewer claims it.
+    actionNeeded: v.boolean(),
+    // The creator's full name, for every side (absent with no name on file).
+    creatorName: v.optional(v.string()),
+    // Company users and operators only: the creator's email.
+    creatorEmail: v.optional(v.string()),
   }),
 );
 export type DisputeView = Infer<typeof disputeView>;
@@ -69,15 +71,50 @@ export const disputeListFilters = v.object({
 });
 export type DisputeListFilters = Infer<typeof disputeListFilters>;
 
+/** Convex has no count API, so each tab's count stops here. */
+export const DISPUTE_COUNT_CAP = 100;
+
+const disputeCount = v.object({ value: v.number(), capped: v.boolean() });
+
+/** How many disputes each tab holds. */
+export const disputeCounts = v.object({
+  open: disputeCount,
+  resolved: disputeCount,
+});
+export type DisputeCounts = Infer<typeof disputeCounts>;
+
+/** A company's open and resolved dispute counts, each capped at `DISPUTE_COUNT_CAP`. */
+export async function countCompanyDisputes(
+  ctx: QueryCtx,
+  companyId: Id<"companies">,
+): Promise<DisputeCounts> {
+  const count = async (status: DisputeListFilters["status"]) => {
+    const rows = await ctx.db
+      .query("disputes")
+      .withIndex("by_companyId_and_status_and_resolvedAt", (q) =>
+        q.eq("companyId", companyId).eq("status", status),
+      )
+      .take(DISPUTE_COUNT_CAP + 1);
+    return {
+      value: Math.min(rows.length, DISPUTE_COUNT_CAP),
+      capped: rows.length > DISPUTE_COUNT_CAP,
+    };
+  };
+  const [open, resolved] = await Promise.all([count("open"), count("resolved")]);
+  return { open, resolved };
+}
+
+type OpenDispute = Extract<Doc<"disputes">, { status: "open" }>;
 export type ResolvedDispute = Extract<Doc<"disputes">, { status: "resolved" }>;
 
 type DisputeReason = Infer<typeof disputeReason>;
 
-const REASONS_BY_ROLE: Record<AssignmentViewer["role"], readonly DisputeReason[]> = {
+const REASONS_BY_ROLE = {
   company: companyDisputeReasons,
   creator: creatorDisputeReasons,
-  operator: [...companyDisputeReasons, ...creatorDisputeReasons],
-};
+} as const satisfies Record<"company" | "creator", readonly DisputeReason[]>;
+
+const OPERATOR: AssignmentViewer = { role: "operator" };
 
 const MAX_LENGTH = {
   customReason: 200,
@@ -110,8 +147,13 @@ export async function createDispute(
   openedBy: Id<"users">,
   input: DisputeCreate,
 ): Promise<Id<"disputes">> {
+  // A dispute is between the company and the creator; Tomoji reviews it.
+  if (viewer.role === "operator") {
+    throw apiError("forbidden", { reason: "operator_cannot_open" });
+  }
   const assignment = await requireAssignment(ctx, viewer, input.assignmentId);
-  if (!REASONS_BY_ROLE[viewer.role].includes(input.reason)) {
+  const allowed: readonly DisputeReason[] = REASONS_BY_ROLE[viewer.role];
+  if (!allowed.includes(input.reason)) {
     throw apiError("invalid_state", { reason: "dispute_reason_not_allowed" });
   }
   const customReason = requireCustomReason(input);
@@ -182,34 +224,49 @@ function requireCustomReason({
 }
 
 /**
- * Closes an open dispute. Anyone on the opener's side can, and so can Tomoji.
- * Only the opener's side can withdraw. Errors are listed on the
- * `disputes.resolve` route.
+ * Makes the calling Tomoji admin the dispute's reviewer, replacing any earlier
+ * one, so this also hands a dispute over. Claiming it again as its reviewer
+ * changes nothing. Errors are listed on the `disputes.claim` route.
+ */
+export async function claimDispute(
+  ctx: MutationCtx,
+  reviewerId: Id<"users">,
+  disputeId: Id<"disputes">,
+): Promise<DisputeView> {
+  const dispute = await requireOpenDispute(ctx, disputeId);
+  if (dispute.reviewerId === reviewerId) {
+    return await toDisputeView(ctx, OPERATOR, reviewerId, dispute);
+  }
+  const claimed: OpenDispute = { ...dispute, reviewerId };
+  await ctx.db.replace("disputes", dispute._id, claimed);
+  await notifyDisputeParties(ctx, claimed, { userId: reviewerId, role: "operator" }, (subject) => ({
+    type: "disputeClaimed",
+    title: `A Tomoji admin is reviewing the dispute on ${subject}`,
+    target: disputeTarget(dispute._id),
+  }));
+  return await toDisputeView(ctx, OPERATOR, reviewerId, claimed);
+}
+
+/**
+ * Ends an open dispute: approved (in the opener's favor), denied, or closed
+ * (settled over email with no ruling). Only its reviewer can. Errors are listed
+ * on the `disputes.resolve` route.
  */
 export async function resolveDispute(
   ctx: MutationCtx,
-  viewer: AssignmentViewer,
   resolvedBy: Id<"users">,
   disputeId: Id<"disputes">,
   { outcome, note }: DisputeResolution,
 ): Promise<DisputeView> {
-  const dispute = await requireVisibleDispute(ctx, viewer, disputeId);
-  const isOpenerSide = viewer.role === dispute.openedByRole;
-  if (!isOpenerSide && viewer.role !== "operator") {
-    throw apiError("forbidden", { reason: "not_opener" });
+  const dispute = await requireOpenDispute(ctx, disputeId);
+  if (dispute.reviewerId !== resolvedBy) {
+    throw apiError("forbidden", { reason: "not_reviewer" });
   }
-  if (dispute.status !== "open") {
-    throw apiError("invalid_state", { reason: "already_resolved" });
-  }
-  if (outcome === "withdrawn" && !isOpenerSide) {
-    throw apiError("invalid_state", { reason: "withdraw_by_opener_only" });
-  }
-
+  const { reviewerId: _reviewer, ...rest } = dispute;
   const resolved: ResolvedDispute = {
-    ...dispute,
+    ...rest,
     status: "resolved",
     resolvedBy,
-    resolvedByRole: viewer.role,
     resolvedAt: Date.now(),
     outcome,
     // A blank note is stored as no note.
@@ -219,67 +276,28 @@ export async function resolveDispute(
   await notifyDisputeParties(
     ctx,
     resolved,
-    { userId: resolvedBy, role: viewer.role },
+    { userId: resolvedBy, role: "operator" },
     (subject) => ({
       type: "disputeResolved",
-      // Tomoji can withdraw only a dispute it opened, which reads the same as anyone's.
-      title:
-        resolved.resolvedByRole === "operator" && outcome !== "withdrawn"
-          ? `Tomoji ${outcome} the dispute on ${subject}`
-          : `The dispute on ${subject} was ${outcome}`,
+      title: `Tomoji ${outcome} the dispute on ${subject}`,
       body: resolved.note,
       target: disputeTarget(dispute._id),
     }),
   );
-  return await toDisputeView(ctx, viewer, resolved);
+  return await toDisputeView(ctx, OPERATOR, resolvedBy, resolved);
 }
 
-/**
- * Replaces the result the opener's side reported with Tomoji's ruling, keeping
- * the original as `overriddenResolution`. Tomoji's own rulings and withdrawals
- * are final. Errors are listed on the `disputes.override` route.
- */
-export async function overrideDispute(
+/** Operators see every dispute, so there's nothing to conceal. */
+async function requireOpenDispute(
   ctx: MutationCtx,
-  resolvedBy: Id<"users">,
   disputeId: Id<"disputes">,
-  { outcome, note }: DisputeOverride,
-): Promise<ResolvedDispute> {
+): Promise<OpenDispute> {
   const dispute = await ctx.db.get("disputes", disputeId);
   if (dispute === null) throw apiError("not_found", { resource: "dispute" });
-  if (dispute.status !== "resolved") {
-    throw apiError("invalid_state", { reason: "dispute_not_resolved" });
+  if (dispute.status !== "open") {
+    throw apiError("invalid_state", { reason: "already_resolved" });
   }
-  if (dispute.resolvedByRole === "operator") {
-    throw apiError("invalid_state", { reason: "operator_ruling_final" });
-  }
-  // Withdrawing is the opener's choice, so there's no result to overrule.
-  if (dispute.outcome === "withdrawn") {
-    throw apiError("invalid_state", { reason: "dispute_withdrawn" });
-  }
-
-  const overridden: ResolvedDispute = {
-    ...dispute,
-    resolvedBy,
-    resolvedByRole: "operator",
-    resolvedAt: Date.now(),
-    outcome,
-    note: requireNonBlank(note, "note", MAX_LENGTH.note),
-    overriddenResolution: { resolvedBy: dispute.resolvedBy, ...withoutResolver(dispute) },
-  };
-  await ctx.db.replace("disputes", dispute._id, overridden);
-  await notifyDisputeParties(
-    ctx,
-    overridden,
-    { userId: resolvedBy, role: "operator" },
-    (subject) => ({
-      type: "disputeOverridden",
-      title: `Tomoji changed the result of the dispute on ${subject} to ${outcome}`,
-      body: overridden.note,
-      target: disputeTarget(dispute._id),
-    }),
-  );
-  return overridden;
+  return dispute;
 }
 
 /** Links a notification to the dispute. */
@@ -330,13 +348,15 @@ async function notifyDisputeParties(
   if (actor.role !== "operator") await notifyOperators(ctx, notification);
 }
 
-/** One dispute, as the viewer may see it. */
+/** One dispute, as the viewer may see it. `callerId` decides the reviewer's `actionNeeded`. */
 export async function requireDispute(
   ctx: QueryCtx,
   viewer: AssignmentViewer,
+  callerId: Id<"users">,
   disputeId: Id<"disputes">,
 ): Promise<DisputeView> {
-  return await toDisputeView(ctx, viewer, await requireVisibleDispute(ctx, viewer, disputeId));
+  const dispute = await requireVisibleDispute(ctx, viewer, disputeId);
+  return await toDisputeView(ctx, viewer, callerId, dispute);
 }
 
 /** Reports a missing dispute and someone else's the same way. */
@@ -363,21 +383,17 @@ export async function requireVisibleDispute(
 export async function listDisputes(
   ctx: QueryCtx,
   viewer: AssignmentViewer,
+  callerId: Id<"users">,
   { status, openedByRole, paginationOpts }: DisputeListFilters,
 ): Promise<PaginationResult<DisputeView>> {
   const order = viewer.role === "operator" && status === "open" ? "asc" : "desc";
   const result = await disputesOf(ctx, viewer, status, openedByRole)
     .order(order)
     .paginate(paginationOpts);
-  // Read each company once per page.
-  const companyNames = new Map<Id<"companies">, Promise<string>>();
+  // Read each company, creator, and reviewer once per page.
+  const lookups = new Lookups(ctx);
   const page = await Promise.all(
-    result.page.map((dispute) => {
-      if (!companyNames.has(dispute.companyId)) {
-        companyNames.set(dispute.companyId, requireCompanyName(ctx, dispute.companyId));
-      }
-      return toDisputeView(ctx, viewer, dispute, companyNames.get(dispute.companyId));
-    }),
+    result.page.map((dispute) => toDisputeView(ctx, viewer, callerId, dispute, lookups)),
   );
   return { ...result, page };
 }
@@ -421,67 +437,125 @@ function disputesOf(
   }
 }
 
-async function toDisputeView(
-  ctx: QueryCtx,
-  viewer: AssignmentViewer,
-  dispute: Doc<"disputes">,
-  companyName: Promise<string> = requireCompanyName(ctx, dispute.companyId),
-): Promise<DisputeView> {
-  const named = { ...dispute, companyName: await companyName };
-  switch (viewer.role) {
-    case "company":
-    case "operator":
-      return named;
-    case "creator":
-      return toCreatorView(named);
+/** Caches the reads a page of disputes repeats. */
+class Lookups {
+  private companies = new Map<Id<"companies">, Promise<string>>();
+  private creators = new Map<Id<"creators">, Promise<Contact>>();
+  private reviewers = new Map<Id<"users">, Promise<string | undefined>>();
+
+  constructor(private ctx: QueryCtx) {}
+
+  /** Companies are deactivated, never deleted. */
+  companyName(companyId: Id<"companies">): Promise<string> {
+    return cached(this.companies, companyId, async () => {
+      const company = await this.ctx.db.get("companies", companyId);
+      if (company === null) throw apiError("misconfigured");
+      return company.name;
+    });
+  }
+
+  creator(creatorId: Id<"creators">): Promise<Contact> {
+    return cached(this.creators, creatorId, async () => {
+      const creator = await this.ctx.db.get("creators", creatorId);
+      const user = creator && (await this.ctx.db.get("users", creator.userId));
+      const name = [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim();
+      return { name: name || undefined, email: user?.email };
+    });
+  }
+
+  /** A Tomoji admin's email; anyone else's isn't shown as a reviewer's. */
+  reviewerEmail(userId: Id<"users">): Promise<string | undefined> {
+    return cached(this.reviewers, userId, async () => {
+      const user = await this.ctx.db.get("users", userId);
+      return user?.role === "operator" ? user.email : undefined;
+    });
   }
 }
 
-/** Companies are deactivated, never deleted. */
-async function requireCompanyName(ctx: QueryCtx, companyId: Id<"companies">): Promise<string> {
-  const company = await ctx.db.get("companies", companyId);
-  if (company === null) throw apiError("misconfigured");
-  return company.name;
+type Contact = { name?: string; email?: string };
+
+function cached<K, T>(map: Map<K, Promise<T>>, key: K, load: () => Promise<T>): Promise<T> {
+  let value = map.get(key);
+  if (value === undefined) {
+    value = load();
+    map.set(key, value);
+  }
+  return value;
 }
 
 /**
- * Copies an explicit list of fields rather than removing user IDs, so a field
- * added to the schema later stays hidden from creators until it's added here.
+ * What the caller still has to do. Nothing happens until a reviewer claims it;
+ * then the company always starts the email thread, so the company has to act,
+ * and the creator has to expect that email when the company opened it.
  */
-function toCreatorView(dispute: Doc<"disputes"> & { companyName: string }): DisputeView {
-  const opened = {
+function actionNeeded(
+  viewer: AssignmentViewer,
+  callerId: Id<"users">,
+  dispute: Doc<"disputes">,
+): boolean {
+  if (dispute.status !== "open" || dispute.reviewerId === undefined) return false;
+  switch (viewer.role) {
+    case "operator":
+      return dispute.reviewerId === callerId;
+    case "company":
+      return true;
+    case "creator":
+      return dispute.openedByRole === "company";
+  }
+}
+
+/**
+ * Copies an explicit list of fields rather than spreading the row, so a field
+ * added to the schema later stays hidden until it's added here. Creators never
+ * get user IDs.
+ */
+async function toDisputeView(
+  ctx: QueryCtx,
+  viewer: AssignmentViewer,
+  callerId: Id<"users">,
+  dispute: Doc<"disputes">,
+  lookups = new Lookups(ctx),
+): Promise<DisputeView> {
+  const reviewerId = dispute.status === "open" ? dispute.reviewerId : dispute.resolvedBy;
+  const showIds = viewer.role !== "creator";
+  const [companyName, reviewerEmail, creator] = await Promise.all([
+    lookups.companyName(dispute.companyId),
+    reviewerId && lookups.reviewerEmail(reviewerId),
+    lookups.creator(dispute.creatorId),
+  ]);
+  const shared = {
     _id: dispute._id,
     _creationTime: dispute._creationTime,
     assignmentId: dispute.assignmentId,
     companyId: dispute.companyId,
-    companyName: dispute.companyName,
+    companyName,
     creatorId: dispute.creatorId,
     campaignId: dispute.campaignId,
     postId: dispute.postId,
+    openedBy: showIds ? dispute.openedBy : undefined,
     openedByRole: dispute.openedByRole,
     reason: dispute.reason,
     customReason: dispute.customReason,
     description: dispute.description,
     evidenceMediaIds: dispute.evidenceMediaIds,
+    reviewerEmail: reviewerEmail || undefined,
+    actionNeeded: actionNeeded(viewer, callerId, dispute),
+    creatorName: creator?.name,
+    creatorEmail: showIds ? creator?.email : undefined,
   };
-  if (dispute.status === "open") return { ...opened, status: "open" };
-  const replaced = dispute.overriddenResolution;
+  if (dispute.status === "open") {
+    return {
+      ...shared,
+      status: "open",
+      reviewerId: showIds ? dispute.reviewerId : undefined,
+    };
+  }
   return {
-    ...opened,
+    ...shared,
     status: "resolved",
-    ...withoutResolver(dispute),
-    overriddenResolution: replaced && withoutResolver(replaced),
-  };
-}
-
-/** A resolution's fields minus who resolved it. Also used to copy one aside on override. */
-function withoutResolver(
-  resolution: Pick<ResolvedDispute, "resolvedByRole" | "resolvedAt" | "outcome" | "note">,
-) {
-  return {
-    resolvedByRole: resolution.resolvedByRole,
-    resolvedAt: resolution.resolvedAt,
-    outcome: resolution.outcome,
-    note: resolution.note,
+    resolvedBy: showIds ? dispute.resolvedBy : undefined,
+    resolvedAt: dispute.resolvedAt,
+    outcome: dispute.outcome,
+    note: dispute.note,
   };
 }

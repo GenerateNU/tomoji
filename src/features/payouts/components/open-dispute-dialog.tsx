@@ -22,7 +22,7 @@ const CONFIRMATION_MS = 2500;
 /**
  * The confirmation behind the row menu's Open dispute. A dispute holds every
  * payment on the assignment until it's resolved, and the backend needs the
- * company's reason, so this asks for one, plus at least one file as evidence,
+ * company's reason, so this asks for one, plus optional evidence files,
  * uploaded first and attached. The dispute's title says which
  * earnings it's about. Cancel closes it; opening shows the processing state,
  * then a short "Dispute opened for …" confirmation, then `onOpened`.
@@ -104,18 +104,21 @@ function DisputeForm({
     const text = description.trim();
     const next = {
       description: text === "" ? "Say what's wrong with these earnings." : undefined,
-      evidence: evidence.length === 0 ? "Upload at least one file as evidence." : undefined,
     };
     setErrors(next);
-    if (next.description || next.evidence) return;
+    if (next.description) return;
     setBusy(true);
     setFormError(null);
     try {
       const disputeId = await withMinimumProcessing(
         (async () => {
+          // Evidence is optional; files that were added upload first.
           let evidenceMediaIds;
           try {
-            evidenceMediaIds = await Promise.all(evidence.map((file) => uploadFor(file).save()));
+            evidenceMediaIds =
+              evidence.length === 0
+                ? undefined
+                : await Promise.all(evidence.map((file) => uploadFor(file).save()));
           } catch (caught) {
             throw new UploadFailed(caught);
           }
@@ -207,6 +210,7 @@ function DisputeForm({
           />
           <EvidenceField
             appearance="button"
+            required={false}
             onViewerChange={setViewerOpen}
             files={evidence}
             onFilesChange={(files) => {

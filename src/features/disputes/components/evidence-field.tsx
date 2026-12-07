@@ -42,6 +42,7 @@ export function EvidenceField({
   error,
   disabled,
   appearance = "field",
+  required = true,
   onViewerChange,
 }: {
   files: File[];
@@ -55,6 +56,8 @@ export function EvidenceField({
    * the Pay out page's Open a dispute? design.
    */
   appearance?: "field" | "button";
+  /** Shows the required mark. Evidence is optional in the backend; forms choose. */
+  required?: boolean;
   /** Told when the full-screen viewer opens or closes, so the modal can step aside. */
   onViewerChange?: (open: boolean) => void;
 }) {
@@ -85,9 +88,11 @@ export function EvidenceField({
     <div className="group flex flex-col gap-2">
       <span id={labelId} className="flex gap-0.5 text-body-sm font-medium text-gray-500">
         Evidence
-        <span aria-hidden className={appearance === "button" ? "text-red-600" : "text-gray-500"}>
-          *
-        </span>
+        {required && (
+          <span aria-hidden className={appearance === "button" ? "text-red-600" : "text-gray-500"}>
+            *
+          </span>
+        )}
       </span>
       <input
         ref={input}

@@ -11,9 +11,26 @@ const COPY = {
   },
 } as const;
 
-/** Empty state for a tab. */
-export function NoDisputes({ status }: { status: keyof typeof COPY }) {
-  const { title, body } = COPY[status];
+const COMPANY_COPY = {
+  open: {
+    title: "No active disputes",
+    body: "If something goes wrong with a creator's work, create a dispute and the Ohani team will follow up.",
+  },
+  resolved: {
+    title: "No past disputes",
+    body: "Disputes show up here once they're resolved.",
+  },
+} as const;
+
+/** Empty state for a tab, worded for the creator's or the company's side. */
+export function NoDisputes({
+  status,
+  viewer = "creator",
+}: {
+  status: keyof typeof COPY;
+  viewer?: "creator" | "company";
+}) {
+  const { title, body } = (viewer === "company" ? COMPANY_COPY : COPY)[status];
   return (
     <div className="flex flex-col items-center gap-4 py-12 text-center">
       <div

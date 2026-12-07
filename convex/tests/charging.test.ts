@@ -56,7 +56,7 @@ afterEach(() => {
 /** An approved, uncharged payout whose creator and company are ready, unless told otherwise. */
 async function seedDuePayout({ companyCard = true } = {}) {
   const t = convexTest(schema, modules);
-  const fixture = await seedAssignmentFixture(t);
+  const fixture = await seedAssignmentFixture(t, { savedCard: false });
   const payoutId = await seedPayout(t, fixture.assignmentId, {
     approvalStatus: "approved",
     approvalSource: "automatic",

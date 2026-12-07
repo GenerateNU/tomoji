@@ -193,6 +193,7 @@ function ApplicationStep({
           value={values.maxSlots}
           onChange={(event) => onChange({ maxSlots: event.target.value.replace(/\D/g, "") })}
           error={errors.maxSlots}
+          placeholder={"10"}
         />
       </section>
       <section className="flex flex-col gap-2">

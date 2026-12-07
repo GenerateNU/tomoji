@@ -74,6 +74,8 @@ async function seedSnapshot(t: TestConvex, postId: Id<"posts">, observedAt: numb
       sourceKey: `test:${observedAt}`,
       receivedAt: observedAt,
     });
+    // Real refreshes save the count on the post too; callers seed oldest first.
+    await ctx.db.patch("posts", postId, { views, viewsUpdatedAt: observedAt });
   });
 }
 

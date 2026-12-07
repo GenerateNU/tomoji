@@ -674,7 +674,8 @@ export async function finishCreatorCaptionCheck(
     await verifyPost(ctx, postId, { postedAt: published.postedAt });
     // The reading at verification gives analytics day-zero counts and is the
     // baseline earnings measure later views against.
-    if (published.views !== undefined) await updatePostViews(ctx, postId, published.views);
+    if (published.views !== undefined)
+      await updatePostViews(ctx, postId, published.views, published.engagement);
     if (published.engagement !== undefined)
       await updatePostEngagement(ctx, postId, published.engagement);
   }

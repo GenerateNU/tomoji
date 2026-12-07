@@ -92,9 +92,11 @@ function PostCard({ post, onOpen }: { post: CreatorPost; onOpen: () => void }) {
       <span className="line-clamp-2 min-h-10 text-body-sm text-gray-950">
         {post.caption ?? post.title}
       </span>
-      <span className="flex aspect-video w-full items-center justify-center rounded bg-gray-950 text-gray-0">
-        <RiPlayCircleLine aria-hidden size={28} />
-      </span>
+      {post.mediaId && (
+        <span className="flex aspect-video w-full items-center justify-center rounded bg-gray-950 text-gray-0">
+          <RiPlayCircleLine aria-hidden size={28} />
+        </span>
+      )}
     </button>
   );
 }

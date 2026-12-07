@@ -183,16 +183,13 @@ export async function getViewHistory(
   creatorId: Id<"creators">,
   { from, postId, metric = "views" }: Infer<typeof viewHistoryArgs>,
 ): Promise<ViewHistory> {
-  const { postIds, isPartial: postsPartial } =
+  const { posts, isPartial: postsPartial } =
     postId === undefined
       ? await listActivePosts(ctx, creatorId).then(({ posts, isPartial }) => ({
-          postIds: posts.map(({ post }) => post._id),
+          posts: posts.map(({ post }) => post),
           isPartial,
         }))
-      : {
-          postIds: [(await requireCreatorPost(ctx, creatorId, postId)).post._id],
-          isPartial: false,
-        };
+      : { posts: [(await requireCreatorPost(ctx, creatorId, postId)).post], isPartial: false };
 
   let budget = MAX_SNAPSHOTS;
   let isPartial = postsPartial;
@@ -200,7 +197,8 @@ export async function getViewHistory(
   const views: { at: number; amount: number }[] = [];
   // Rows from views-only refreshes, or from before engagement was recorded, have no value.
   const valueOf = (row: Doc<"postViewSnapshots">) => row[metric];
-  for (const id of postIds) {
+  for (const post of posts) {
+    const id = post._id;
     // Newest first, so a capped read drops the oldest history, not the latest. Every
     // row read counts against the budget, whether or not it has this metric.
     const room = Math.max(budget, 0);
@@ -246,9 +244,10 @@ export async function getViewHistory(
       views.push({ at: snapshot.observedAt, amount: value - previous });
       previous = value;
     }
-    // Latest recorded count minus the start. With no count in what was read, the
-    // post adds nothing, and a capped read is already flagged as partial.
-    total += rows.length > 0 ? valueOf(rows[0])! - start : 0;
+    // Each refresh saves the post's current count with its snapshot, so the total
+    // doesn't depend on how much history the cap let through.
+    const latest = post[metric];
+    if (latest !== undefined) total += latest - start;
   }
 
   views.sort((a, b) => a.at - b.at);

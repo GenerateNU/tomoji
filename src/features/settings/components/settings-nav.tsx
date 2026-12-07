@@ -1,6 +1,8 @@
 "use client";
 
-import { Badge } from "@/components/ui/badge";
+import { useEffect, useRef } from "react";
+
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { DialogTitle } from "@/components/ui/dialog";
 import { iconProps } from "@/lib/icons";
 import { focusRing } from "@/lib/styles";
@@ -18,11 +20,18 @@ export function SettingsNav({
   tab,
   onTabChange,
   companyName,
+  disabled = false,
 }: {
   tab: SettingsTab;
   onTabChange: (tab: SettingsTab) => void;
   companyName: string;
+  disabled?: boolean;
 }) {
+  const isDesktop = useMediaQuery("(min-width: 768px)");
+  const selectedItem = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    selectedItem.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [tab, isDesktop]);
   const groups = [
     { id: "you", label: "You" },
     { id: "company", label: companyName },
@@ -43,30 +52,20 @@ export function SettingsNav({
             </p>
             {SETTINGS_NAV.filter((entry) => entry.group === group.id).map((entry) => {
               const Icon = entry.icon;
-              if (entry.comingSoon) {
-                return (
-                  <span key={entry.id} className={cn(itemBase, "cursor-not-allowed text-gray-500")}>
-                    <Icon {...iconProps} />
-                    {entry.label}
-                    <Badge size="sm" aria-hidden>
-                      Soon
-                    </Badge>
-                    <span className="sr-only">(coming soon)</span>
-                  </span>
-                );
-              }
               const active = entry.id === tab;
               const ActiveIcon = entry.activeIcon;
               return (
                 <button
                   key={entry.id}
+                  ref={active ? selectedItem : undefined}
                   type="button"
+                  disabled={disabled}
                   aria-current={active ? "page" : undefined}
                   onClick={() => onTabChange(entry.id)}
                   className={cn(
                     itemBase,
                     bar,
-                    "cursor-pointer transition-colors [&_svg]:text-gray-500",
+                    "cursor-pointer transition-colors disabled:cursor-not-allowed disabled:opacity-40 [&_svg]:text-gray-500",
                     active
                       ? "font-medium text-gray-950 before:bg-blue-primary [&_svg]:text-gray-950"
                       : "text-gray-700 hover:text-gray-950 hover:before:bg-gray-100 hover:[&_svg]:text-gray-700",

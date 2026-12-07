@@ -13,8 +13,9 @@ import { payoutView, toPayoutView, type PayoutViewer } from "./payouts";
 export const MAX_APPROVE_MANY = 50;
 // Totals read at most this many payouts per payment status; past it `isPartial` is set.
 const TOTALS_LIMIT = 2_000;
-// Calculations recorded for one deliverable: a few weekly periods per component.
-const CALCULATION_LIMIT = 200;
+// A payout is written by the one calculation that settled it; the cap is only
+// there so a mis-linked history can't make this read unbounded.
+const CALCULATION_LIMIT = 20;
 
 export const companyPayoutArgs = v.object({
   // `pending` is the All tab (awaiting approval); `approved` is Past Payments.
@@ -118,13 +119,9 @@ async function earningsOf(
   if (payout.deliverableId === undefined) return null;
   const calculations = await ctx.db
     .query("earningCalculations")
-    .withIndex("by_assignmentId_and_deliverableId", (q) =>
-      q.eq("assignmentId", payout.assignmentId).eq("deliverableId", payout.deliverableId!),
-    )
+    .withIndex("by_payoutId", (q) => q.eq("payoutId", payout._id))
     .take(CALCULATION_LIMIT);
-  const settled = calculations.filter(
-    (row) => row.payoutId === payout._id && row.status === "recorded",
-  );
+  const settled = calculations.filter((row) => row.status === "recorded");
   if (settled.length === 0) return null;
   return settled.reduce(
     (sum, row) => ({

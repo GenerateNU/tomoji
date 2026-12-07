@@ -72,6 +72,54 @@ async function seedCalculation(
   });
 }
 
+/** Earlier settlements of the same deliverable, none of them this payout's. */
+async function seedEarlierCalculations(
+  t: TestConvex,
+  fixture: AssignmentFixture,
+  payoutId: Id<"payouts">,
+  count: number,
+) {
+  await t.run(async (ctx) => {
+    const payout = (await ctx.db.get("payouts", payoutId))!;
+    const assignment = (await ctx.db.get("assignments", fixture.assignmentId))!;
+    const terms = {
+      fixedFeeCents: assignment.fixedFeeCents,
+      cpmRateCents: assignment.cpmRateCents,
+      paymentCapCents: assignment.paymentCapCents,
+      currency: "usd" as const,
+      policyVersion: 1 as const,
+    };
+    const earningsId = await ctx.db.insert("deliverableEarnings", {
+      assignmentId: fixture.assignmentId,
+      deliverableId: fixture.deliverableId,
+      postId: payout.postId,
+      creatorId: assignment.creatorId,
+      companyId: assignment.companyId,
+      campaignId: assignment.campaignId,
+      ...terms,
+      startedAt: Date.now() - (count + 1) * DAY,
+      endsAt: Date.now(),
+    });
+    for (let periodIndex = 1; periodIndex <= count; periodIndex += 1) {
+      await ctx.db.insert("earningCalculations", {
+        earningsId,
+        assignmentId: fixture.assignmentId,
+        deliverableId: fixture.deliverableId,
+        postId: payout.postId,
+        periodIndex,
+        periodStartsAt: Date.now() - (periodIndex + 1) * DAY,
+        periodEndsAt: Date.now() - periodIndex * DAY,
+        isFinal: false,
+        component: "combined",
+        sourceKey: `filler:${periodIndex}`,
+        status: "pendingMetrics",
+        ...terms,
+        calculatedAt: Date.now(),
+      });
+    }
+  });
+}
+
 /** A second company with its own pending payout, which the fixture company must never see. */
 async function seedOtherCompanyPayout(t: TestConvex) {
   const other = await seedOpportunity(t, {
@@ -242,6 +290,29 @@ describe("company payout list", () => {
     expect(result.page[0]).toMatchObject({
       openDisputeId: null,
       review: { hasOpenDispute: false },
+    });
+  });
+
+  test("finds the breakdown behind a payout on a long-settled deliverable", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t, {}, "admin");
+    const payoutId = await seedPayout(t, fixture.assignmentId, {
+      deliverableId: fixture.deliverableId,
+      amount: 9_000,
+    });
+    // A CPM deliverable settling weekly builds a long history. Read by
+    // deliverable, this payout's own calculation is the one past the cap.
+    await seedEarlierCalculations(t, fixture, payoutId, 220);
+    await seedCalculation(t, fixture, payoutId, { variableCents: 7_000, fixedCents: 2_000 });
+
+    const result = await fixture.asCompany.query(api.payouts.listForCompany, {
+      tab: "pending",
+      paginationOpts: firstPage,
+    });
+
+    expect(result.page.find((row) => row._id === payoutId)?.earnings).toEqual({
+      variableCents: 7_000,
+      fixedCents: 2_000,
     });
   });
 

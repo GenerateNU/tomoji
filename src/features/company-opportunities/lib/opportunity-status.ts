@@ -3,13 +3,23 @@ import { formatRelativeTime } from "@/lib/relative-time";
 
 export type OpportunityTab = Doc<"opportunities">["status"];
 
-/** The campaign page's tabs, in order, with the statuses they show. */
+/** The campaign page's tabs, in order. */
 export const OPPORTUNITY_TABS: { value: OpportunityTab; label: string }[] = [
   { value: "open", label: "Live" },
   { value: "draft", label: "Drafts" },
   { value: "paused", label: "Paused" },
-  { value: "closed", label: "Ended" },
+  { value: "closed", label: "Past" },
 ];
+
+/** A row's status tag; live opportunities have none. */
+export function opportunityStatusLabel(status: OpportunityTab): string | null {
+  return { draft: "Draft", open: null, paused: "Paused", closed: "Ended" }[status];
+}
+
+/** "12", or "100+" when capped. */
+export function opportunityCountLabel(count: { value: number; capped: boolean }): string {
+  return count.capped ? `${count.value}+` : String(count.value);
+}
 
 /** "Began 4 weeks ago", "Paused · began 3 days ago", "Ended 2 days ago": a card's second line. */
 export function opportunityTiming(
@@ -30,4 +40,16 @@ export function opportunityTiming(
     default:
       return `Began ${created}`;
   }
+}
+
+const DAY = 86_400_000;
+const WEEK = 7 * DAY;
+
+/** "Created this week", "Created 2 weeks ago", then months. */
+export function opportunityCreated(createdAt: number, now: number): string {
+  const age = now - createdAt;
+  const weeks = Math.floor(age / WEEK);
+  if (weeks < 1) return "Created this week";
+  if (age < 30 * DAY) return `Created ${weeks} ${weeks === 1 ? "week" : "weeks"} ago`;
+  return `Created ${formatRelativeTime(createdAt, now)}`;
 }

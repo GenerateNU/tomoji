@@ -5,7 +5,7 @@ import type { FunctionReturnType } from "convex/server";
 import type { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 
-const campaigns: Doc<"campaigns">[] = ["draft", "open", "paused", "closed", "open"].map(
+const campaigns: Doc<"campaigns">[] = ["draft", "open", "closed", "closed", "open"].map(
   (status, i) => ({
     _id: `campaign-${i}` as Id<"campaigns">,
     _creationTime: 1790000000000 - i,
@@ -60,11 +60,30 @@ export function useConvexAuth() {
   return { isAuthenticated: fixture.mode !== "auth", isLoading: fixture.mode === "auth" };
 }
 
+/** Tab counts from the fixture rows. */
+function counts(): FunctionReturnType<typeof api.campaigns.counts> {
+  const count = (status: Doc<"campaigns">["status"]) => ({
+    value: fixture.mode === "empty" ? 0 : campaigns.filter((item) => item.status === status).length,
+    capped: false,
+  });
+  return {
+    draft: count("draft"),
+    open: count("open"),
+    closed: count("closed"),
+  };
+}
+
 /** Uses the real public identity shape, including the unsynced window. */
 export function useQuery(
   reference: FunctionReference<"query">,
   args: unknown,
-): FunctionReturnType<typeof api.users.me> | undefined {
+):
+  | FunctionReturnType<typeof api.users.me>
+  | FunctionReturnType<typeof api.campaigns.counts>
+  | undefined {
+  if (getFunctionName(reference) === "campaigns:counts") {
+    return args === "skip" || fixture.mode === "loading" ? undefined : counts();
+  }
   if (getFunctionName(reference) !== "users:me") throw new Error("Unexpected query");
   if (args === "skip" || fixture.mode === "loading") return undefined;
   if (fixture.mode === "unsynced") return { synced: false };
@@ -88,7 +107,11 @@ export function useQuery(
 
 /** Records local create calls and simulates a deferred response or structured failure. */
 export function useMutation(reference: FunctionReference<"mutation">) {
-  if (getFunctionName(reference) !== "campaigns:create") throw new Error("Unexpected mutation");
+  if (getFunctionName(reference) !== "campaigns:create") {
+    return async () => {
+      throw new Error("Unexpected mutation");
+    };
+  }
   return async (args: Record<string, unknown>) => {
     fixture.writes.push(args);
     if (fixture.hold)

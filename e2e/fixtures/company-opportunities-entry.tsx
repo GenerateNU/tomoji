@@ -1,16 +1,9 @@
 import { createRoot } from "react-dom/client";
-import {
-  CampaignOpportunitiesSection,
-  CampaignWorkspace,
-} from "@/features/company-opportunities/components/campaign-dashboard";
+import { CampaignDashboard } from "@/features/company-opportunities/components/campaign-dashboard";
 import { CreateOpportunityFlow } from "@/features/company-opportunities/components/create-opportunity-flow";
 
 const screens = {
-  campaign: () => (
-    <CampaignWorkspace campaignId="campaign1">
-      <CampaignOpportunitiesSection campaignId="campaign1" />
-    </CampaignWorkspace>
-  ),
+  campaign: () => <CampaignDashboard campaignId="campaign1" />,
   "create-opportunity": () => <CreateOpportunityFlow campaignId="campaign1" />,
 };
 

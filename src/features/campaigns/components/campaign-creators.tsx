@@ -36,7 +36,17 @@ import {
   type CreatorSortKey,
 } from "../lib/creator-rows";
 import { CreatorProfileModal, type ProfileTarget } from "./creator-profile-modal";
+import { CampaignWorkspace } from "./campaign-workspace";
 import { CreatorRowActions } from "./creator-row-actions";
+
+/** The Creators section inside the campaign workspace. */
+export function CampaignCreatorsPage({ campaignId }: { campaignId: string }) {
+  return (
+    <CampaignWorkspace campaignId={campaignId} section="creators">
+      {(campaign) => <CampaignCreators campaignId={campaign._id} />}
+    </CampaignWorkspace>
+  );
+}
 
 /** The creators on one campaign, one row each, with their live posts and what they have earned. */
 export function CampaignCreators({ campaignId }: { campaignId: string }) {

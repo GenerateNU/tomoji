@@ -15,6 +15,8 @@ import { requireCountry } from "./countries";
 import { requireAdultBirthdate } from "../lib/birthdate";
 import schema from "../schema";
 import { followerRange, MAX_ADDITIONAL_LINKS } from "../schemas/creators.schema";
+import { measureProfileCompletion, ProfileCompletion } from "./profileCompletion";
+import { findDuplicateLinks } from "../lib/links";
 
 /**
  * What anyone who may see a creator gets, companies included. Private fields
@@ -208,6 +210,18 @@ export async function requireCreatorProfile(
   return await getOwnCreatorProfile(ctx, user, await requireCreatorRow(ctx, user));
 }
 
+/** Returns how complete a creator's own profile is, counting X only while it's connected. */
+export async function requireCreatorProfileCompletion(
+  ctx: QueryCtx | MutationCtx,
+  user: Doc<"users">,
+): Promise<ProfileCompletion> {
+  const profile = await requireCreatorProfile(ctx, user);
+  const account = await getXAccountByCreatorId(ctx, profile.creatorId);
+  return measureProfileCompletion(profile, {
+    xConnected: account?.status === "connected",
+  });
+}
+
 /** Returns one cursor-paginated page of active creator profiles. */
 export async function listCreators(
   ctx: QueryCtx,
@@ -231,13 +245,19 @@ export async function listCreators(
 /**
  * Trims and checks the free-form links on a profile.
  *
+ * Repeats are checked in `updateCreatorProfile`, against the GitHub and
+ * LinkedIn links too.
+ *
  * @throws `invalid_state` with `too_many_links` above the cap, or
  * `invalid_link` if one is not an https URL.
  */
 export function requireAdditionalLinks(links: string[]): string[] {
   const trimmed = links.map((link) => link.trim()).filter((link) => link !== "");
   if (trimmed.length > MAX_ADDITIONAL_LINKS) {
-    throw apiError("invalid_state", { reason: "too_many_links", max: MAX_ADDITIONAL_LINKS });
+    throw apiError("invalid_state", {
+      reason: "too_many_links",
+      max: MAX_ADDITIONAL_LINKS,
+    });
   }
   return trimmed.map((link) => requireUrl(link, { reason: "invalid_link" }));
 }
@@ -283,7 +303,10 @@ export async function completeCreatorOnboarding(
     ...(skills.length === 0 ? ["skills"] : []),
   ];
   if (missing.length > 0) {
-    throw apiError("invalid_state", { reason: "onboarding_incomplete", missing });
+    throw apiError("invalid_state", {
+      reason: "onboarding_incomplete",
+      missing,
+    });
   }
   const onboardingCompletedAt = Date.now();
   await ctx.db.patch("creators", creator._id, { onboardingCompletedAt });
@@ -294,7 +317,12 @@ export async function completeCreatorOnboarding(
   );
 }
 
-/** Updates the editable fields in a creator's own profile and returns the complete profile. */
+/**
+ * Updates the editable fields in a creator's own profile and returns the complete profile.
+ *
+ * @throws `invalid_state` with `duplicate_link` when an extra link repeats
+ * another extra link or the GitHub or LinkedIn link.
+ */
 export async function updateCreatorProfile(
   ctx: MutationCtx,
   user: Doc<"users">,
@@ -324,6 +352,20 @@ export async function updateCreatorProfile(
       reason: "invalid_linkedin_link",
       hosts: ["linkedin.com"],
     });
+  }
+  if (
+    updates.additionalLinks !== undefined ||
+    "githubLink" in updates ||
+    "linkedinLink" in updates
+  ) {
+    // Fields left out of the update keep their saved values, so compare against those.
+    const final = { ...creator, ...patch };
+    if (
+      findDuplicateLinks(final.additionalLinks ?? [], [final.githubLink, final.linkedinLink])
+        .length > 0
+    ) {
+      throw apiError("invalid_state", { reason: "duplicate_link" });
+    }
   }
   if ("countryOfResidence" in updates) {
     patch.countryOfResidence =

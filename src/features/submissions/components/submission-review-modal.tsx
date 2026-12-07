@@ -24,12 +24,16 @@ type Draft = FunctionReturnType<typeof api.submissions.list>["page"][number];
 const noteLimit = 200;
 const historyPageSize = 8;
 
-/** Lets company reviewers inspect the content and make a decision for the current round. */
+/**
+ * Lets company reviewers inspect the content and make a decision for the current round.
+ * `row` is undefined while a linked submission is still loading: the modal opens at
+ * once in a loading state and fills in, rather than appearing after the page does.
+ */
 export function SubmissionReviewModal({
   row,
   onClose,
 }: {
-  row: SubmissionQueueRow;
+  row: SubmissionQueueRow | undefined;
   onClose: () => void;
 }) {
   const [attempt, setAttempt] = useState(0);
@@ -39,8 +43,14 @@ export function SubmissionReviewModal({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      eyebrow={<p className="text-body font-normal text-gray-600">{row.campaignTitle}</p>}
-      title={row.title}
+      eyebrow={
+        row ? (
+          <p className="text-body font-normal text-gray-600">{row.campaignTitle}</p>
+        ) : (
+          <Skeleton className="h-6 w-40" />
+        )
+      }
+      title={row ? row.title : <span className="sr-only">Loading submission</span>}
       titleSize="xl"
       className="max-w-[1120px] shadow-overlay"
     >
@@ -55,7 +65,11 @@ export function SubmissionReviewModal({
           </div>
         )}
       >
-        <SubmissionRounds row={row} />
+        {row ? (
+          <SubmissionRounds row={row} />
+        ) : (
+          <Skeleton className="aspect-video w-full" role="status" aria-label="Loading submission" />
+        )}
       </ErrorBoundary>
     </Modal>
   );

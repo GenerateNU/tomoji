@@ -1,6 +1,12 @@
 import { v } from "convex/values";
 import { internalQuery } from "./_generated/server";
-import { companyAdminContext, creatorContext, operatorContext } from "./lib/functions";
+import {
+  authedContext,
+  companyAdminContext,
+  companyContext,
+  creatorContext,
+  operatorContext,
+} from "./lib/functions";
 import { requireCallerCreatorId } from "./models/users";
 import schema from "./schema";
 
@@ -9,6 +15,16 @@ import schema from "./schema";
  * one resolves the caller exactly as the matching query or mutation builder
  * would.
  */
+
+/** Any signed-in, synced, active caller, whatever their account type. */
+export const user = internalQuery({
+  args: {},
+  returns: schema.doc("users"),
+  handler: async (ctx) => {
+    const { user } = await authedContext(ctx);
+    return user;
+  },
+});
 
 /** @throws `forbidden` unless the caller is a Tomoji operator. */
 export const operator = internalQuery({
@@ -45,6 +61,20 @@ export const companyAdmin = internalQuery({
   }),
   handler: async (ctx) => {
     const { user, membership, orgId } = await companyAdminContext(ctx);
+    return { user, membership, orgId };
+  },
+});
+
+/** @throws `forbidden` unless the caller is an active member of their company. */
+export const company = internalQuery({
+  args: {},
+  returns: v.object({
+    user: schema.doc("users"),
+    membership: schema.doc("companyUsers"),
+    orgId: v.string(),
+  }),
+  handler: async (ctx) => {
+    const { user, membership, orgId } = await companyContext(ctx);
     return { user, membership, orgId };
   },
 });

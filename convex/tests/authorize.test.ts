@@ -42,3 +42,41 @@ describe("authorize.creator", () => {
     await expectApiError(() => t.query(internal.authorize.creator, {}), "not_authenticated");
   });
 });
+
+describe("authorize.user", () => {
+  test("resolves a signed-in creator", async () => {
+    const t = convexTest(schema, modules);
+    const asCreator = await seedUser(t, { subject: "authorize_user_creator" });
+
+    const user = await asCreator.query(internal.authorize.user, {});
+
+    expect(user.workosId).toBe("authorize_user_creator");
+  });
+});
+
+describe("authorize.company", () => {
+  test("resolves a company member with their membership and org", async () => {
+    const t = convexTest(schema, modules);
+    const asCompany = await seedUser(t, {
+      subject: "authorize_company_member",
+      org: { id: "org_acme", role: "member" },
+    });
+
+    const caller = await asCompany.query(internal.authorize.company, {});
+
+    expect(caller.membership).toMatchObject({ userId: caller.user._id, role: "member" });
+    expect(caller.orgId).toBe("org_acme");
+  });
+});
+
+describe("authorize.companyAdmin", () => {
+  test("refuses a company member", async () => {
+    const t = convexTest(schema, modules);
+    const asMember = await seedUser(t, {
+      subject: "authorize_admin_member",
+      org: { id: "org_acme", role: "member" },
+    });
+
+    await expectApiError(() => asMember.query(internal.authorize.companyAdmin, {}), "forbidden");
+  });
+});

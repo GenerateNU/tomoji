@@ -73,8 +73,6 @@ const companyRadius: Record<AvatarSize, string> = {
 
 type AvatarProps = {
   size?: AvatarSize;
-  /** Initials colour: blue by default, gray for a less prominent person. */
-  tone?: "primary" | "neutral";
   initials?: string;
   src?: string;
   alt?: string;
@@ -124,7 +122,8 @@ function AvatarBase({
   );
 }
 
-function Avatar({ tone = "primary", ...props }: AvatarProps) {
+/** `tone="neutral"` shows a person's initials gray on gray, for quieter lists. */
+function Avatar({ tone = "primary", ...props }: AvatarProps & { tone?: "primary" | "neutral" }) {
   return (
     <AvatarBase
       {...props}

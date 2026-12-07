@@ -8,6 +8,7 @@ import {
   authedQuery,
   creatorMutation,
   creatorContext,
+  creatorQuery,
   operatorMutation,
   operatorAction,
   requireCallerViewer,
@@ -36,6 +37,7 @@ import {
   updatePostViews,
   verifyPost,
 } from "./models/posts";
+import { getPostSummary, postSummary, postSummaryRange } from "./models/postSummaries";
 import { requireCallerCreatorId } from "./models/users";
 import schema from "./schema";
 import { getXPostForCaptionCheck, getXPostText, normalizeCaption } from "./lib/xApi";
@@ -94,6 +96,21 @@ export const list = authedQuery({
     const result = await listPosts(ctx, await requireCallerViewer(ctx, ctx.user), args);
     return { ...result, page: result.page.map(toPostView) };
   },
+});
+
+/**
+ * The calling creator's average views and likes per verified post that went
+ * live since `from`, for Home's posts card. With `previousFrom`, also the
+ * averages for posts from then until `from`, for the percentage change. What
+ * posts earned comes from `payouts.summary`.
+ *
+ * @throws `invalid_state` with `summary_range_invalid` if `previousFrom` isn't before `from`.
+ */
+export const summary = creatorQuery({
+  args: postSummaryRange.fields,
+  returns: postSummary,
+  handler: async (ctx, args) =>
+    await getPostSummary(ctx, await requireCallerCreatorId(ctx, ctx.user), args),
 });
 
 /**

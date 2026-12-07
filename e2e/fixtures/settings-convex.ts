@@ -2,6 +2,17 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { getFunctionName, type FunctionReference, type FunctionReturnType } from "convex/server";
 import type { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
+import { measureProfileCompletion } from "../../convex/models/profileCompletion";
+// Not a hook here: the feed fixture's useQuery is a plain lookup.
+import { FEED, useQuery as readFeedQuery } from "./opportunity-feed-convex";
+import { homeMutation, homePage, homeQuery } from "./creator-home-convex";
+
+const OPPORTUNITY_POPUP_QUERIES = new Set([
+  "opportunities:get",
+  "niches:list",
+  "skills:list",
+  "languages:list",
+]);
 
 type Call = { name: string; args: Record<string, unknown> };
 type Profile = FunctionReturnType<typeof api.creators.me>;
@@ -38,6 +49,10 @@ let session = {
   failedQuery: parameters.get("failedQuery") ?? "",
   // The creator's Stripe account status, `notStarted` unless the URL names one.
   stripe: parameters.get("stripeStatus") ?? "notStarted",
+  // The home page's opportunity row: the sample feed unless `?feed=empty` or `?feed=loading`.
+  feed: parameters.get("feed") ?? "sample",
+  // Caps how many briefs the row gets, e.g. `?feedSize=3`; all of them by default.
+  feedSize: Number(parameters.get("feedSize")) || undefined,
 };
 
 function notify() {
@@ -132,18 +147,70 @@ export function useConvex() {
 // The shell's notification panel shares this stable empty page across renders.
 const emptyNotifications: never[] = [];
 
-export function usePaginatedQuery(reference: FunctionReference<"query">, args: unknown) {
+export function usePaginatedQuery(
+  reference: FunctionReference<"query">,
+  args: unknown,
+  options?: unknown,
+) {
   useRevision();
   const name = getFunctionName(reference);
-  if (name !== "notifications:list") throw new Error(`Unexpected paginated query: ${name}`);
+  if (name === "opportunities:discover") {
+    if (session.feed === "loading") {
+      return { results: emptyNotifications, status: "LoadingFirstPage" as const, loadMore() {} };
+    }
+    // Like a page cut short by the server's row-read cap: empty but not done.
+    // The sample feed only arrives once the caller asks for more.
+    if (session.feed === "sparse") {
+      return {
+        results: emptyNotifications,
+        status: "CanLoadMore" as const,
+        loadMore(numItems: number) {
+          calls.push({ name: "opportunities:discover.loadMore", args: { numItems } });
+          session = { ...session, feed: "sample" };
+          notify();
+        },
+      };
+    }
+    return {
+      results:
+        session.feed === "empty"
+          ? emptyNotifications
+          : // Like the server: `actedOn: false` drops briefs the creator applied to or claimed.
+            ((args as { actedOn?: boolean }).actedOn === false
+              ? FEED.filter((brief) => brief.application === null && brief.assignment === null)
+              : FEED
+            ).slice(0, session.feedSize),
+      status: "Exhausted" as const,
+      loadMore() {},
+    };
+  }
   if (args !== "skip" && !queries.some((query) => query.name === name)) {
     queries.push({ name, args: args as Record<string, unknown> });
   }
+  if (session.failedQuery === name) throw new Error("Simulated query failure");
+  if (args === "skip") {
+    return { results: emptyNotifications, status: "LoadingFirstPage" as const, loadMore() {} };
+  }
+  // Notifications and Home's assignment list come from the Home sample data.
+  const { initialNumItems = 20 } = (options ?? {}) as { initialNumItems?: number };
+  const page = homePage(name, args, initialNumItems);
+  if (page === undefined) throw new Error(`Unexpected paginated query: ${name}`);
   return {
-    results: emptyNotifications,
-    status: args === "skip" ? ("LoadingFirstPage" as const) : ("Exhausted" as const),
+    results: stable(`${name}:${JSON.stringify(args)}:${initialNumItems}`, () => page.results),
+    status: page.status,
     loadMore() {},
   };
+}
+
+// Convex returns the same result until the data changes, and hooks such as
+// useStablePaginatedQuery rely on that, so Home's results are cached per revision.
+const stableResults = new Map<string, { revision: number; value: unknown }>();
+function stable<T>(key: string, compute: () => T): T {
+  const cached = stableResults.get(key);
+  if (cached?.revision === revision) return cached.value as T;
+  const value = compute();
+  stableResults.set(key, { revision, value });
+  return value;
 }
 
 export function useQueries(
@@ -168,10 +235,14 @@ function queryResult(reference: FunctionReference<"query">, args: unknown) {
     queries.push({ name, args: args as Record<string, unknown> });
   }
   if (session.failedQuery === name) throw new Error("Simulated query failure");
-  if (name === "notifications:unreadCount") return 0;
+  const home = homeQuery(name, args);
+  if (home !== undefined) return stable(`${name}:${JSON.stringify(args)}`, () => home.value);
   if (name === "xAccounts:me") return xAccount;
   if (name === "stripeAccounts:me") {
     return session.stripe === "loading" ? undefined : { status: session.stripe };
+  }
+  if (name === "companies:me") {
+    return { _id: "company-fixture", _creationTime: 0, name: "Fixture company", isActive: true };
   }
   if (name === "users:me") {
     if (!session.isAuthenticated) throw new Error("Signed-out visitors must not query users.me");
@@ -192,6 +263,18 @@ function queryResult(reference: FunctionReference<"query">, args: unknown) {
     }
     return session.profileLoading ? undefined : profile;
   }
+  if (name === "creators:completion") {
+    return session.profileLoading
+      ? undefined
+      : measureProfileCompletion(profile, { xConnected: xAccount?.status === "connected" });
+  }
+  // The home row's opportunity pop-up reads the same sample briefs and catalogs
+  // as the Opportunities feed fixture.
+  if (OPPORTUNITY_POPUP_QUERIES.has(name)) {
+    const result = readFeedQuery(reference, args);
+    if (result === undefined) throw new Error(`Unknown ${name} arguments`);
+    return result;
+  }
   throw new Error(`Unexpected query: ${name}`);
 }
 
@@ -205,6 +288,10 @@ function operation(reference: FunctionReference<"mutation" | "action">) {
       if (delays.has(name)) await delays.get(name)!.promise;
       const failure = failures.get(name)?.shift();
       if (failure) throw failure;
+      if (homeMutation(name, args)) {
+        notify();
+        return null;
+      }
       if (name === "xAccounts:start") {
         return {
           authorizationUrl: "https://x.com/i/oauth2/authorize?state=fixture",
@@ -269,11 +356,18 @@ function operation(reference: FunctionReference<"mutation" | "action">) {
           url: `${location.origin}/stripe-onboarding?returnPath=${String(args.returnPath)}`,
         };
       }
+      if (name === "assignments:claim") return `assignment-${String(args.opportunityId)}`;
+      if (name === "assignments:acceptTerms") return null;
+      if (name === "applications:create") return `application-${String(args.opportunityId)}`;
       throw new Error(`Unexpected operation: ${name}`);
     });
   }
   return operations.get(name)!;
 }
 
-export const useMutation = operation;
+export function useMutation(reference: FunctionReference<"mutation">) {
+  const run = operation(reference);
+  // Optimistic updates (the star button's) are skipped; the fixture's writes are instant anyway.
+  return Object.assign(run, { withOptimisticUpdate: () => run });
+}
 export const useAction = operation;

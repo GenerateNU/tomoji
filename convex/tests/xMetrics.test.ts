@@ -513,6 +513,54 @@ describe("removal detection", () => {
     expect(await storedPost(t, post.postId)).toMatchObject({ removedAt: expect.any(Number) });
   });
 
+  test("reads minutes apart count as one absence, not several", async () => {
+    const t = convexTest(schema, modules);
+    enableSync();
+    const [post] = await seedSyncedPosts(t, 1);
+    const problems = { [post.xPostId]: "resource-not-found" };
+
+    // The two pre-cutoff reads land 2 minutes apart on the same day as the sync.
+    await runDays(t, 1, problems);
+    for (const minutes of [2, 4]) {
+      vi.setSystemTime(Date.now() + minutes * 60_000);
+      stubXWithProblems(problems);
+      await runFullSync(t, 100);
+    }
+
+    const stored = await storedPost(t, post.postId);
+    expect(stored).toMatchObject({ missingReadCount: 1 });
+    expect(stored).not.toHaveProperty("removedAt");
+  });
+
+  test("a post found again between the count and the removal is not removed", async () => {
+    const t = convexTest(schema, modules);
+    enableSync();
+    const [post] = await seedSyncedPosts(t, 1);
+    await runDays(t, 2, { [post.xPostId]: "resource-not-found" });
+
+    // The third absence is counted, then another read finds the post before the
+    // removal is written: the evidence the decision rested on is gone.
+    const counted = await t.mutation(internal.earningSources.recordReadOutcomes, {
+      observedAt: Date.now() + DAY,
+      found: [],
+      missing: [{ postId: post.postId, reason: "not_found" as const }],
+    });
+    expect(counted).toHaveLength(1);
+    await t.mutation(internal.earningSources.recordReadOutcomes, {
+      observedAt: Date.now() + DAY,
+      found: [post.postId],
+      missing: [],
+    });
+    await t.mutation(internal.earningSources.recordRemoval, {
+      postId: post.postId,
+      removedAt: counted[0].removedAt,
+      sourceKey: "x-metrics-sync:not_found",
+      requireAbsenceSinceAt: counted[0].removedAt,
+    });
+
+    expect(await storedPost(t, post.postId)).not.toHaveProperty("removedAt");
+  });
+
   test("a removed post stops being looked up, so it stops costing credits", async () => {
     const t = convexTest(schema, modules);
     enableSync();

@@ -190,12 +190,18 @@ async function trackAbsences(
   }
   for (const { postId, removedAt } of removals) {
     try {
-      await ctx.runMutation(internal.earningSources.recordRemoval, {
+      const post = await ctx.runMutation(internal.earningSources.recordRemoval, {
         postId,
         removedAt,
         sourceKey: REMOVAL_SOURCE_KEY,
+        // A read between the two mutations can find the post; it wins.
+        requireAbsenceSinceAt: removedAt,
       });
-      console.warn("X metrics sync: post removed from X", { postId, removedAt });
+      if (post.removedAt === undefined) {
+        console.warn("X metrics sync: post came back before removal", { postId });
+      } else {
+        console.warn("X metrics sync: post removed from X", { postId, removedAt });
+      }
     } catch (error) {
       if (!(error instanceof ConvexError)) throw error;
       console.warn("X metrics sync: removal not recorded", { postId, ...error.data });

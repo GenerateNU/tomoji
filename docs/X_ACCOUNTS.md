@@ -260,12 +260,20 @@ Each daily run records which posts X returned and which it did not:
 | `not-authorized-for-resource`        | Clears the absence count — the post exists, we just can't read it |
 | Left out with no reason, or a bad id | Neither counts nor clears: no information either way              |
 
+At most one absence is counted per post per day. The daily sync reads each post once,
+but the two pre-cutoff reads hit the same post minutes apart, so a read within 20 hours
+of the last counted one is ignored. Three absences therefore always mean three days.
+
 The third consecutive absence calls `earningSources.recordRemoval` with `removedAt`
 set to the **first** absence, not the third, so accrual ends when the post actually
 went away. `removalSourceKey` is the constant `x-metrics-sync:not_found`, which keeps
 re-recording the same removal idempotent. Removals are recorded one post at a time, so
 one whose submission or assignment has since changed cannot roll back the rest of the
 page, and a failure is logged rather than stopping the sync.
+
+Because the count and the removal are separate mutations, a read can find the post
+between them. `recordRemoval` takes `requireAbsenceSinceAt` and checks the evidence is
+still there before writing, so that read cancels the removal rather than losing to it.
 
 A post whose creator's account goes private or is suspended is never treated as removed:
 its views simply stop growing, and the earnings it already accrued are unaffected. That

@@ -38,11 +38,12 @@ export const postsTable = defineTable({
   earningsTimingUnknown: v.optional(v.boolean()),
   removedAt: v.optional(v.number()),
   removalSourceKey: v.optional(v.string()),
-  // Consecutive daily reads where X said this post does not exist, and when the
-  // first of them happened. A successful read, or X saying the post exists but
-  // is not ours to read, clears both.
+  // Consecutive daily reads where X said this post does not exist, when the
+  // first of them happened, and when the last one counted. A successful read, or
+  // X saying the post exists but is not ours to read, clears all three.
   missingSinceAt: v.optional(v.number()),
   missingReadCount: v.optional(v.number()),
+  missingLastReadAt: v.optional(v.number()),
   isVerified: v.boolean(),
   captionCheck: v.optional(postCaptionCheck),
   // Only set once the caption matched and the post carries a video to compare.

@@ -16,7 +16,7 @@ const COMPANY_CUSTOMER = "cus_company";
 /** A payout that needs attention, blocked on the company's card or the creator's account. */
 async function seedNeedsAttention(blockedOn: "card" | "creator") {
   const t = convexTest(schema, modules);
-  const fixture = await seedAssignmentFixture(t, {}, "admin");
+  const fixture = await seedAssignmentFixture(t, { savedCard: false }, "admin");
   const payoutId = await seedPayout(t, fixture.assignmentId, {
     approvalStatus: "approved",
     approvalSource: "automatic",

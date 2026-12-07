@@ -22,6 +22,7 @@ import {
 import { notifyCompanyUser, notifyCreator } from "./notifications";
 import { requireNiche } from "./niches";
 import { requireSkill } from "./skills";
+import { requirePaymentMethod } from "./stripeCustomers";
 import { describeMatch, getCreatorSignals, type CreatorSignals } from "./opportunityMatch";
 import {
   hasOpportunityNiche,
@@ -399,6 +400,7 @@ export async function resumeOpportunity(
   if (opportunity.usesAiReviewDefault) {
     requireAiReviewCriteria(true, await listOpportunityDeliverables(ctx, opportunityId));
   }
+  await requirePaymentMethod(ctx, membership.companyId);
   await ctx.db.patch("opportunities", opportunityId, { status: "open" });
   return { ...opportunity, status: "open" };
 }
@@ -424,6 +426,7 @@ export async function publishOpportunity(
   if (opportunity.usesAiReviewDefault) {
     requireAiReviewCriteria(true, await listOpportunityDeliverables(ctx, opportunityId));
   }
+  await requirePaymentMethod(ctx, membership.companyId);
   await ctx.db.patch("opportunities", opportunityId, {
     status: "open",
     ...normalized,
@@ -985,6 +988,8 @@ export async function createOpportunity(
   const { title, description } = validateOpportunityFields(fields);
   const { deliverables = [], ...brief } = fields;
   requireAiReviewCriteria(fields.usesAiReviewDefault, deliverables);
+  // Drafts are free to write; opening one lets creators apply for paid work.
+  if (fields.status === "open") await requirePaymentMethod(ctx, membership.companyId);
   const { niches, skills, languages, ...storedFields } = brief;
   const productAccess =
     fields.productAccessLink === undefined

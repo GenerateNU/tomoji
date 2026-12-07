@@ -82,6 +82,7 @@ import type * as models_campaigns from "../models/campaigns.js";
 import type * as models_catalog from "../models/catalog.js";
 import type * as models_companies from "../models/companies.js";
 import type * as models_companyHome from "../models/companyHome.js";
+import type * as models_companyPayouts from "../models/companyPayouts.js";
 import type * as models_companyUsers from "../models/companyUsers.js";
 import type * as models_countries from "../models/countries.js";
 import type * as models_creatorAssignments from "../models/creatorAssignments.js";
@@ -235,6 +236,7 @@ declare const fullApi: ApiFromModules<{
   "models/catalog": typeof models_catalog;
   "models/companies": typeof models_companies;
   "models/companyHome": typeof models_companyHome;
+  "models/companyPayouts": typeof models_companyPayouts;
   "models/companyUsers": typeof models_companyUsers;
   "models/countries": typeof models_countries;
   "models/creatorAssignments": typeof models_creatorAssignments;

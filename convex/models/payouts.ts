@@ -8,6 +8,7 @@ import { withRowsReadCap } from "../lib/pagination";
 import { requireNonBlank } from "../lib/validation";
 import schema from "../schema";
 import { hasOpenDispute } from "./disputes";
+import { requirePaymentMethod } from "./stripeCustomers";
 
 export const payoutCreate = schema
   .doc("payouts")
@@ -134,7 +135,7 @@ export const payoutView = schema
 export type PayoutView = Infer<typeof payoutView>;
 
 /** Selects fields explicitly so future stored fields are private by default. */
-function toPayoutView(
+export function toPayoutView(
   payout: Doc<"payouts">,
   viewer: PayoutViewer,
   hasOpenAssignmentDispute: boolean,
@@ -204,6 +205,7 @@ export async function approvePayout(
   if (isDisputed) {
     throw apiError("invalid_state", { reason: "payout_disputed" });
   }
+  await requirePaymentMethod(ctx, membership.companyId);
   const approval = {
     approvalStatus: "approved" as const,
     approvalSource: "company" as const,

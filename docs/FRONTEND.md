@@ -41,6 +41,18 @@ separate team page. Creators and operators keep the `/settings` link.
 Notifications open in the bell popover on the desktop home page or mobile top bar.
 The standalone `/notifications` page and its account-menu entry have been removed.
 
+The company panel shows an earnings reminder while approvals are outstanding, using
+the same `companyHome.earnings` summary as Home. It displays actual approval deadlines
+and dispute holds rather than a fixed autopay date. Review payouts opens the shared
+earnings dialog; only the existing server-authorized approval controls can change a
+payout. Opening the reminder does not mark activity read. Activity follows the shared
+notification-type routing, and each company row menu can mark an update read in place.
+An empty company inbox shows “Nothing new”; creator notifications keep their existing
+destinations and timestamp format. At viewport heights of 640px or less, the reminder,
+filter and rows share the popup's scroll area so activity stays reachable in landscape.
+Loaded results remain visible during refresh, and an earnings-query failure can be
+retried without losing the activity list.
+
 ### Where should new files go?
 
 When adding a new file, use these guidelines to decide where it belongs:
@@ -83,6 +95,19 @@ claiming a spot or answering its terms opens `/applications`, and a failed payme
 `/payouts`. The payout alerts sent to operators (charged twice, card dispute closed, refunded;
 the seed also shows them to the demo company admin) open `/payouts` too.
 
+### Company Home
+
+Companies with no campaigns see the first-company welcome tasks. The company-scoped
+`campaigns.list` read checks one campaign across all statuses, so an existing company
+with only draft or closed campaigns retains its dashboard. Admins can open company settings
+on the Team tab to invite teammates, or the campaign builder; members see guidance to ask an admin.
+Sidebar logos use `useCompanyLogo` and company-media access, rather than the creator
+profile-picture operation.
+
+The Performance total is the lifetime view count of the company's posts, labeled
+“All time.” Its sparkline shows observations recorded during the current week, not
+views gained that week.
+
 ### Creator profile and settings
 
 The creator account menu opens Profile in a dialog over the current page; `/profile`
@@ -123,9 +148,51 @@ or S3 behavior.
 
 `/posts` (`features/posts/`) shows the creator's recent posts, totals across them, and a
 sortable table; a card or row opens the post's details in a modal that links to
-`/assignments/[id]`. Only views and earnings have history, so only those analytics tabs
-take a range and draw a chart; likes, comments, reposts and quotes show the current total
-from X. Its browser test (`e2e/posts.spec.ts`) uses stubbed Convex reads.
+`/assignments/[id]`. Every analytics tab (likes, views, comments, reposts, quotes,
+earnings) takes a range and charts per-day amounts; engagement history comes from the
+snapshots each X refresh saves. A chart that fails to load shows a message in its place
+without taking down the page. Its browser test (`e2e/posts.spec.ts`) uses stubbed
+Convex reads.
+
+### Campaign analytics
+
+`/campaigns/[campaignId]/analytics` opens the campaign's Spend, Performance, and
+Posts tabs. This frontend follows the [designer sandbox](https://tomoji-sandbox.abrams-ni.workers.dev/ohani/company/campaigns/opus-5-5/analytics),
+which supersedes the earlier Figma analytics frames. The shared campaign workspace
+reads `campaigns.get` and checks the company account before rendering opportunities
+or analytics. Campaign detail routes use a compact global navigation rail without
+changing the saved sidebar preference. The global company Analytics item remains
+disabled; this page covers one campaign.
+
+This first hi-fi implementation uses **sample data**, labeled on the page. The
+campaign name and access check are live; analytics amounts, budget, creators,
+opportunities, posts, and history are synthetic and never saved to Convex. The
+Preview data selector switches populated and empty states. There are no provider
+calls or analytics mutations, and refresh is not connected to X.
+
+`features/campaigns/analytics/types.ts` defines the presentation contract and
+`sample-data.ts` supplies a coherent dataset whose post, opportunity, daily metric,
+and weekly spending totals reconcile. Amounts are minor units. Campaign performance
+shows daily activity; individual post history shows cumulative metrics. Spend range
+selection covers the past 4, 6, or 12 weeks; summary cards cover the whole sample
+campaign. Opportunities with no posts remain in breakdown tables. Projections are
+intentionally absent from the current design.
+
+Posts support combined search and creator filtering, sortable Assignment/Creator/
+Opportunity/Date posted/Views/Spent columns, and a row-opened detail dialog. Details
+include a media placeholder, creator/caption, metric chart, tracking period, and
+spend/payment-cap breakdown. Sample posts have no real external links or media;
+assignment, X, link-copy, and dispute actions stay disabled. Copy post ID copies the
+explicitly synthetic ID. The shared workspace retains the campaign edit/end actions
+and the post-creation introduction from the campaign flow. Empty-post campaigns
+omit search and table controls; no-match
+search results preserve filters and offer a clear action.
+
+Desktop/mobile browser tests render the same components against isolated fixtures;
+they do not verify live X metrics or financial data. Campaign aggregation queries,
+historical engagement collection, and real post actions remain separate work. Do
+not calculate real totals by adding up a single paginated result or substitute
+these samples for API data.
 
 ### Company settings
 

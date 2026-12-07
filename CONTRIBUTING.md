@@ -184,6 +184,15 @@ points somewhere else. Your `users` table stays empty either way.
 WORKOS_OPERATOR_ORG_ID`), or you aren't in that organization. Without it, joining the
 staff org makes you an ordinary company user instead.
 
+**`Could not find public function for 'companyHome:earnings'` (or another query)** —
+the browser is calling a backend that does not have the checked-out branch's functions.
+For stacked PRs, check out the branch you are reviewing, including its parent commits.
+Run `just bd` from that checkout and wait for `Convex functions ready!`; fix any reported
+backend errors before retrying. Confirm `NEXT_PUBLIC_CONVEX_URL` in `.env.local` points at
+the same personal dev deployment as `CONVEX_DEPLOYMENT`, then restart `just fd` if the URL
+changed. The dashboard's **Try again** button retries a read; it cannot deploy missing
+functions. Do not deploy to production to fix a local review environment.
+
 **`Module has no exported member` from `convex/_generated`** — generated types are stale.
 Make sure `just bd` is running.
 

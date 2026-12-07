@@ -123,6 +123,7 @@ import type * as opportunityScores from "../opportunityScores.js";
 import type * as payments from "../payments.js";
 import type * as payouts from "../payouts.js";
 import type * as posts from "../posts.js";
+import type * as postsDemo from "../postsDemo.js";
 import type * as seed from "../seed.js";
 import type * as skills from "../skills.js";
 import type * as stripeAccounts from "../stripeAccounts.js";
@@ -257,6 +258,7 @@ declare const fullApi: ApiFromModules<{
   payments: typeof payments;
   payouts: typeof payouts;
   posts: typeof posts;
+  postsDemo: typeof postsDemo;
   seed: typeof seed;
   skills: typeof skills;
   stripeAccounts: typeof stripeAccounts;

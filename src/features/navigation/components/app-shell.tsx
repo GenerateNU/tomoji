@@ -34,6 +34,7 @@ import { ProfileDialog } from "@/features/profile/components/profile-dialog";
 import { SettingsDialog } from "@/features/settings/components/settings-dialog";
 import type { SettingsTab } from "@/features/settings/lib/settings-tabs";
 import { useProfilePicture } from "@/features/profile/hooks/use-profile-picture";
+import { CompanyBrand } from "@/features/users/components/company-brand";
 import type { Me } from "@/features/users/hooks/use-me";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { iconProps } from "@/lib/icons";
@@ -113,9 +114,14 @@ function SignOutButton() {
   );
 }
 
+/** Role-specific navigation with company notifications scoped to the current membership. */
 function SyncedChrome({ me }: { me: SyncedMe }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useSidebarCollapsed();
+  // The campaign panel supplies secondary navigation without changing the saved global preference.
+  const campaignWorkspace =
+    me.role === "company" &&
+    /^\/campaigns\/(?!new(?:\/|$))[^/]+(?:\/analytics)?\/?$/.test(pathname);
   const isDesktop = useMediaQuery("(min-width: 768px)");
   // The drawer remembers the page it was opened on, so navigating closes it.
   const [drawerPath, setDrawerPath] = useState<string | null>(null);
@@ -178,12 +184,21 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
   return (
     <>
       <div className="sticky top-0 z-30 flex h-14 shrink-0 items-center justify-between border-b border-gray-100 bg-gray-10 px-4 md:hidden">
-        <Link href="/" aria-label="ohani home" className={cn("rounded-xs", focusRing)}>
-          <Logo size={16} />
+        <Link
+          href="/"
+          aria-label={me.role === "company" ? "Company home" : "ohani home"}
+          className={cn("min-w-0 rounded-xs", focusRing)}
+        >
+          {me.role === "company" ? <CompanyBrand /> : <Logo size={16} />}
         </Link>
         <div className="flex items-center gap-1">
           {/* Home only, and one bell at a time; from md up it sits at the page's top right instead. */}
-          {!isDesktop && pathname === "/" && <NotificationBell />}
+          {!isDesktop && pathname === "/" && (
+            <NotificationBell
+              key={me.role === "company" ? `${me.userId}:${me.orgId}` : me.userId}
+              company={me.role === "company"}
+            />
+          )}
           <button
             ref={navigationTrigger}
             type="button"
@@ -205,9 +220,11 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
           items={items}
           activeId={activeId}
           account={account}
-          collapsed={collapsed}
+          collapsed={campaignWorkspace || collapsed}
+          showToggle={!campaignWorkspace}
           onCollapsedChange={setCollapsed}
           logoHref="/"
+          brand={me.role === "company" ? <CompanyBrand collapsed={collapsed} /> : undefined}
         />
       </div>
 
@@ -239,6 +256,7 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
               collapsed={false}
               showToggle={false}
               logoHref="/"
+              brand={me.role === "company" ? <CompanyBrand /> : undefined}
               onNavigate={() => setDrawerPath(null)}
               className="w-full"
             />
@@ -327,8 +345,16 @@ function PageBell() {
   const isDesktop = useMediaQuery("(min-width: 768px)");
   if (!isDesktop || me instanceof Error || !me?.synced || pathname !== "/") return null;
   return (
-    <div className="absolute top-8 right-8 z-20 md:top-11">
-      <NotificationBell />
+    <div
+      className={cn(
+        "absolute top-8 right-8 z-20 md:top-11",
+        me.role === "company" && "md:top-14 md:right-16",
+      )}
+    >
+      <NotificationBell
+        key={me.role === "company" ? `${me.userId}:${me.orgId}` : me.userId}
+        company={me.role === "company"}
+      />
     </div>
   );
 }

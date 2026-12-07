@@ -223,6 +223,15 @@ stops every count at `COUNT_CAP` and returns `{ value, capped }`; the dashboard 
 a capped count as `1,000+`. Add counts there rather than scanning a table in a route,
 and keep each one behind an index.
 
+`campaigns.counts` does the same per campaign status, capped at 100.
+`opportunities.counts` counts one campaign's opportunities per status, and
+`opportunities.applicantCount` counts one opportunity's `pending` applications (those
+waiting for the company to decide), both capped at 100.
+
+`campaigns.metrics` totals one campaign's views from the daily X sync (`posts.views` on
+verified, active posts) and its spend (USD payouts with `paymentStatus: "transferred"`).
+Posts not synced yet are reported as `postsWithoutMetrics`, not counted as 0 views.
+
 ### Searching a directory
 
 `users.list` and `companies.list` take an optional `search`. Without it they paginate

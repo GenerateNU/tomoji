@@ -4,18 +4,23 @@ import type { CSSProperties } from "react";
 import { RiAlertFill } from "@remixicon/react";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 import { IconContainer } from "@/components/icon-container";
+import { cn } from "@/lib/utils";
 
 /**
  * Shares accessible toast feedback and the application's color tokens.
  * Styled as Figma's "Toast": a floating card with a tinted status icon, gray
  * message text with the affected item in medium weight (wrap it in a
- * `font-medium` span), a subtle action button, and a close button.
+ * `font-medium` span), and a subtle action button. Centered at the bottom,
+ * with no close button: toasts dismiss themselves after a few seconds.
  */
-export function Toaster({ style, toastOptions, ...props }: ToasterProps) {
+export function Toaster({ className, style, toastOptions, ...props }: ToasterProps) {
   return (
     <Sonner
       theme="light"
-      closeButton
+      // On phones Sonner insets the strip 16px but keeps it 100% wide, so it
+      // overhangs the right edge; letting it fill between the insets centers it.
+      className={cn("max-[600px]:w-auto!", className)}
+      position="bottom-center"
       icons={{
         success: <IconContainer tone="success" />,
         info: <IconContainer tone="neutral" />,
@@ -28,17 +33,21 @@ export function Toaster({ style, toastOptions, ...props }: ToasterProps) {
           "--normal-text": "var(--color-gray-950)",
           "--normal-border": "transparent",
           "--border-radius": "var(--radius)",
+          // Sonner centers a strip this wide and pins toasts to its left edge.
+          // Toasts here are as wide as their message, so the strip is as wide
+          // as the widest toast and each toast centers itself inside it.
+          "--width": "min(calc(100vw - 2rem), 44rem)",
           ...style,
         } as CSSProperties
       }
       // Sonner's own styles are more specific than utilities, hence the `!`s.
       // Figma's toast is one line as wide as its message (Sonner fixes the
-      // width), truncating a long item name, with the close button inline.
+      // width), truncating a long item name.
       toastOptions={{
         ...toastOptions,
         classNames: {
           toast:
-            "w-max! max-w-[min(calc(100vw-2rem),44rem)]! gap-3! p-3! text-body! shadow-overlay! transition-none!",
+            "inset-x-0! mx-auto! w-max! max-w-[min(calc(100vw-2rem),44rem)]! gap-3! p-3! text-body! shadow-overlay! transition-none!",
           icon: "m-0! size-auto!",
           content: "min-w-0!",
           title: "truncate font-normal! text-gray-700! [&_.font-medium]:text-foreground",
@@ -47,8 +56,6 @@ export function Toaster({ style, toastOptions, ...props }: ToasterProps) {
           // actions and 16px between them.
           actionButton:
             "ml-3! h-8.25! shrink-0! rounded-sm! bg-gray-50! px-3! text-body! font-medium! text-foreground! hover:bg-[color-mix(in_srgb,var(--color-gray-50),black_6%)]!",
-          closeButton:
-            "static! order-last ml-1! size-4! shrink-0! transform-none! border-0! bg-transparent! text-gray-500! hover:bg-transparent! [&_svg]:size-4!",
           ...toastOptions?.classNames,
         },
       }}

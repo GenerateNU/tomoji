@@ -45,9 +45,7 @@ test("company admins can open Payment from settings", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Settings", exact: true }).click();
   await page.getByRole("button", { name: "Payment", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Payment", exact: true })).toBeVisible();
-  await expect(
-    page.getByRole("button", { name: "Connect with Stripe", exact: true }),
-  ).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Add card", exact: true })).toBeEnabled();
 });
 
 async function openPayment(page: Page, parameters = "") {
@@ -57,7 +55,7 @@ async function openPayment(page: Page, parameters = "") {
 
 test("Checkout preserves the current page, filters, and Payment panel", async ({ page }) => {
   await openPayment(page, "&campaign=sample");
-  await page.getByRole("button", { name: "Connect with Stripe", exact: true }).click();
+  await page.getByRole("button", { name: "Add card", exact: true }).click();
   await page.waitForURL(/\/stripe-checkout\?/);
   const target = new URL(page.url());
   const returnPath = new URL(target.searchParams.get("returnPath")!, target.origin);
@@ -69,37 +67,37 @@ test("Checkout preserves the current page, filters, and Payment panel", async ({
 test("return waits for the webhook and updates live", async ({ page }) => {
   await openPayment(page, "&stripe=return");
   await expect(page.getByRole("status")).toContainText("Waiting for Stripe to confirm");
-  await expect(page.getByText("Stripe connected", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Card saved", { exact: true })).toHaveCount(0);
   await page.evaluate(() => window.shellFixture.setSession({ paymentStatus: "ready" }));
-  await expect(page.getByText("Stripe connected", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Payment card", exact: true })).toBeVisible();
   await expect(page.getByText(/Waiting for Stripe/)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Update payment method" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Replace card" })).toBeEnabled();
   await page.getByRole("button", { name: "Close settings", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("members see the status without payment actions", async ({ page }) => {
   await openPayment(page, "&companyRole=member&paymentStatus=ready");
-  await expect(page.getByText("Stripe connected", { exact: true })).toBeVisible();
-  await expect(page.getByText("Only a company admin can update the payment method.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Payment card", exact: true })).toBeVisible();
   await expect(
-    page.getByRole("button", { name: /Connect with Stripe|Update payment method/ }),
-  ).toHaveCount(0);
+    page.getByText("Only a company admin can add or replace the payment card."),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /Add card|Replace card/ })).toHaveCount(0);
 });
 
 test("loading and expired cards have distinct states", async ({ page }) => {
   await openPayment(page, "&paymentStatus=loading");
   await expect(page.getByRole("status")).toContainText("Loading payment settings");
-  await expect(page.getByRole("button", { name: "Connect with Stripe" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add card" })).toHaveCount(0);
   await page.evaluate(() => window.shellFixture.setSession({ paymentStatus: "expired" }));
-  await expect(page.getByText("Payment method expired", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Update payment method" })).toBeEnabled();
+  await expect(page.getByText("Your card expired", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Replace card" })).toBeEnabled();
 });
 
 test("Checkout failures can retry and pending requests cannot duplicate", async ({ page }) => {
   await openPayment(page);
   await page.evaluate(() => window.shellFixture.failNext("stripeCustomers:setupPaymentMethod"));
-  const connect = page.getByRole("button", { name: "Connect with Stripe", exact: true });
+  const connect = page.getByRole("button", { name: "Add card", exact: true });
   await connect.click();
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(connect).toBeEnabled();
@@ -114,24 +112,33 @@ test("Checkout failures can retry and pending requests cannot duplicate", async 
 
 test("canceling Checkout preserves the connected state", async ({ page }) => {
   await openPayment(page, "&stripe=cancel&paymentStatus=ready");
-  await expect(page.getByRole("status")).toContainText("Payment setup was canceled");
-  await expect(page.getByText("Stripe connected", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Payment setup was canceled" }),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Payment card", exact: true })).toBeVisible();
 });
 
 for (const width of [1512, 390]) {
-  test(`Payment layout at ${width}px`, async ({ page }, testInfo) => {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 982 });
-    await openPayment(page);
-    await expect(page.getByRole("button", { name: "Connect with Stripe" })).toBeInViewport();
-    await expect(page.getByRole("button", { name: "Payment", exact: true })).toBeInViewport();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-      true,
-    );
-    await page.screenshot({
-      path: testInfo.outputPath(`company-payment-${width}.png`),
-      fullPage: true,
+  for (const state of ["missing", "ready"]) {
+    test(`Payment ${state} layout at ${width}px`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 982 });
+      await openPayment(page, `&paymentStatus=${state}`);
+      await expect(
+        page.getByRole("button", {
+          name: state === "ready" ? "Replace card" : "Add card",
+          exact: true,
+        }),
+      ).toBeInViewport();
+      await expect(page.getByRole("button", { name: "Payment", exact: true })).toBeInViewport();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      await page.screenshot({
+        path: testInfo.outputPath(`company-payment-${state}-${width}.png`),
+        fullPage: true,
+      });
     });
-  });
+  }
 }
 
 test("leaving for Stripe asks before losing an account draft", async ({ page }) => {
@@ -139,7 +146,7 @@ test("leaving for Stripe asks before losing an account draft", async ({ page }) 
   await page.getByRole("button", { name: "Account", exact: true }).click();
   await page.getByRole("textbox", { name: "Name", exact: true }).fill("Updated company user");
   await page.getByRole("button", { name: "Payment", exact: true }).click();
-  await page.getByRole("button", { name: "Connect with Stripe", exact: true }).click();
+  await page.getByRole("button", { name: "Add card", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Leave settings?", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByRole("button", { name: "Account", exact: true }).click();
@@ -163,4 +170,36 @@ test("Payment stays in view when resizing from desktop to mobile", async ({ page
   await openPayment(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole("button", { name: "Payment", exact: true })).toBeInViewport();
+});
+
+test("saved cards show their details and badge", async ({ page }) => {
+  await openPayment(page, "&paymentStatus=ready");
+  await expect(page.getByText("Visa •••• 4242, expires 12/30", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Card saved" })).toBeVisible();
+});
+
+test("a cached page restore clears the pending Checkout state", async ({ page }) => {
+  // Keep the same document so its pre-redirect state can be restored deterministically.
+  await openPayment(page, "&checkout=hash");
+  await page.getByRole("button", { name: "Add card", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Opening Stripe…" })).toBeDisabled();
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: false })),
+  );
+  await expect(page.getByRole("button", { name: "Opening Stripe…" })).toBeDisabled();
+  // Restoring the document from the back-forward cache preserves React state.
+  await page.evaluate(() =>
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })),
+  );
+  await expect(page.getByRole("button", { name: "Add card", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Close settings", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "Add card", exact: true }).click();
+  expect(
+    await page.evaluate(
+      () =>
+        window.shellFixture.calls.filter(
+          ({ name }) => name === "stripeCustomers:setupPaymentMethod",
+        ).length,
+    ),
+  ).toBe(2);
 });

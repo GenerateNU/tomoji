@@ -331,16 +331,19 @@ or card controls.
 
 ### Company payment settings
 
-Company account menus open Payment inside the settings dialog. The panel reads
-`stripeCustomers.me`, using the first of the current UTC month to check card expiry.
+Company account menus open Payment inside the settings dialog. The panel shares Pay out’s `usePaymentCard` hook, which reads
+`stripeCustomers.me` using the first of the current UTC month to check card expiry.
 Admins can add or replace the company card through `stripeCustomers.setupPaymentMethod`.
-Members see the status but cannot change it. Card details are collected by Stripe Checkout.
+Members see the status but cannot change it. The card matches the creator settings card’s
+layout and shows the brand, last four digits, expiry, and saved or expired badge. Full card
+details are collected by Stripe Checkout.
 
 Checkout returns to the original page with `modal=settings/payment`, preserving existing
 filters. The shell restores the Payment panel. `stripe=return` means the user returned,
 not that a card was saved: the subscription reflects confirmation from the Stripe webhook.
-A canceled session leaves the saved card unchanged. The prototype's Disconnect control
-has no backend equivalent, so connected companies use Update payment method instead.
+A canceled session leaves the saved card unchanged. Companies add a card to Tomoji’s
+Stripe customer rather than connect a Stripe account. The controls say Add card or
+Replace card. Restoring a cached page with Back clears the Checkout pending state.
 Browser fixtures verify these states without performing a Stripe transaction.
 
 ### The operator dashboard

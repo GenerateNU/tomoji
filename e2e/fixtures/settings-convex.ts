@@ -249,7 +249,12 @@ function queryResult(reference: FunctionReference<"query">, args: unknown) {
           card:
             session.paymentStatus === "missing"
               ? null
-              : { brand: "visa", last4: "4242", expMonth: 12, expYear: 2030 },
+              : {
+                  brand: "visa",
+                  last4: "4242",
+                  expMonth: 12,
+                  expYear: session.paymentStatus === "expired" ? 2025 : 2030,
+                },
         };
   }
   if (name === "stripeAccounts:me") {
@@ -370,7 +375,10 @@ function operation(reference: FunctionReference<"mutation" | "action">) {
       }
       if (name === "stripeCustomers:setupPaymentMethod") {
         return {
-          url: `${location.origin}/stripe-checkout?returnPath=${encodeURIComponent(String(args.returnPath))}`,
+          url:
+            parameters.get("checkout") === "hash"
+              ? `${location.origin}${location.pathname}${location.search}#stripe-checkout`
+              : `${location.origin}/stripe-checkout?returnPath=${encodeURIComponent(String(args.returnPath))}`,
         };
       }
       if (name === "stripeAccounts:onboardingLink") {

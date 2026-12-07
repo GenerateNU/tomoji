@@ -1,16 +1,18 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { RiFileList3Line, RiInformationLine, RiMoreFill } from "@remixicon/react";
+import type { Id } from "@convex/_generated/dataModel";
+import { RiAuctionLine, RiFileList3Line, RiInformationLine, RiMoreFill } from "@remixicon/react";
 import { usePaginatedQuery } from "convex/react";
 import { Tooltip } from "@base-ui/react/tooltip";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Spinner } from "@/components/spinner";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -47,6 +49,8 @@ type MenuItem = {
   label: string;
   icon: IconComponent;
   onSelect: () => void;
+  /** Red, placed after a divider. */
+  destructive?: boolean;
 };
 
 const EMPTY = { pending: "Nothing owed right now", approved: "No past payments yet" };
@@ -73,12 +77,14 @@ export function PayoutsTable({
   canPay,
   onOpen,
   onPay,
+  onDispute,
 }: {
   tab: PayoutTab;
   rows: Rows;
   canPay: boolean;
   onOpen: (payout: CompanyPayout) => void;
   onPay?: (payout: CompanyPayout) => void;
+  onDispute?: (payout: CompanyPayout) => void;
 }) {
   const sorting = useSorting();
   if (status === "LoadingFirstPage") {
@@ -166,6 +172,17 @@ export function PayoutsTable({
                         icon: RiFileList3Line,
                         onSelect: () => onOpen(payout),
                       },
+                  // Destructive, so last and after a divider, as the design system's Menu asks.
+                  ...(tab === "pending" && onDispute && payout.review.canApprove
+                    ? [
+                        {
+                          label: "Open dispute",
+                          icon: RiAuctionLine,
+                          destructive: true,
+                          onSelect: () => onDispute(payout),
+                        },
+                      ]
+                    : []),
                 ]}
               />
             </PayoutRow>
@@ -188,11 +205,13 @@ export function HeldPayouts({
   approved,
   onReview,
   onReceipt,
+  onViewDispute,
 }: {
   pending: Rows;
   approved: Rows;
   onReview: (payout: CompanyPayout) => void;
   onReceipt: (payout: CompanyPayout) => void;
+  onViewDispute: (disputeId: Id<"disputes">) => void;
 }) {
   const sorting = useSorting();
   if (pending.status === "LoadingFirstPage" || approved.status === "LoadingFirstPage") {
@@ -275,6 +294,15 @@ export function HeldPayouts({
                           icon: RiFileList3Line,
                           onSelect: () => onReview(payout),
                         },
+                    ...(payout.openDisputeId !== null
+                      ? [
+                          {
+                            label: "View dispute",
+                            icon: RiAuctionLine,
+                            onSelect: () => onViewDispute(payout.openDisputeId!),
+                          },
+                        ]
+                      : []),
                   ]}
                 />
               </PayoutRow>
@@ -373,10 +401,17 @@ function RowMenu({ items }: { items: MenuItem[] }) {
         <RiMoreFill {...iconProps} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {items.map((item) => (
-          <DropdownMenuItem key={item.label} icon={item.icon} onClick={item.onSelect}>
-            {item.label}
-          </DropdownMenuItem>
+        {items.map((item, index) => (
+          <Fragment key={item.label}>
+            {item.destructive && index > 0 && <DropdownMenuSeparator />}
+            <DropdownMenuItem
+              icon={item.icon}
+              variant={item.destructive ? "destructive" : "default"}
+              onClick={item.onSelect}
+            >
+              {item.label}
+            </DropdownMenuItem>
+          </Fragment>
         ))}
       </DropdownMenuContent>
     </DropdownMenu>

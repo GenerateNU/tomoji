@@ -3,6 +3,7 @@
 import { api } from "@convex/_generated/api";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { useState, type ReactNode } from "react";
+import { ErrorBoundary } from "@/components/error-boundary";
 import { SelectField } from "@/components/select-field";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -58,11 +59,21 @@ export function PostAnalytics() {
         </TabsList>
         {TABS.map((tab) => (
           <TabsContent key={tab.value} value={tab.value} className="pt-6">
-            {tab.value === "earnings" ? (
-              <EarningsPanel range={range} onRangeChange={setRange} now={now} />
-            ) : (
-              <HistoryPanel metric={tab.value} range={range} onRangeChange={setRange} now={now} />
-            )}
+            {/* A failed read replaces only this chart; switching tabs retries. */}
+            <ErrorBoundary
+              key={`${tab.value}-${range}`}
+              fallback={() => (
+                <p role="alert" className="py-16 text-center text-body-sm text-gray-500">
+                  We couldn’t load these analytics. Try another tab, or reload the page.
+                </p>
+              )}
+            >
+              {tab.value === "earnings" ? (
+                <EarningsPanel range={range} onRangeChange={setRange} now={now} />
+              ) : (
+                <HistoryPanel metric={tab.value} range={range} onRangeChange={setRange} now={now} />
+              )}
+            </ErrorBoundary>
           </TabsContent>
         ))}
       </Tabs>

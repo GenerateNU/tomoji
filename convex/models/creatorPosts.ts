@@ -15,6 +15,8 @@ const MAX_SNAPSHOTS = 4_000;
 // Post lookups per read. With assignment, submission and snapshot reads this
 // stays under Convex's 4,096 index ranges per query.
 const MAX_POST_LOOKUPS = 1_000;
+// Rows read back from `from` to find a post's last recorded count for a metric.
+const BASELINE_SCAN = 10;
 
 // `termsPending` assignments can't have posts yet.
 const POSTING_STATUSES = ["active", "completed", "cancelled"] as const;
@@ -196,44 +198,57 @@ export async function getViewHistory(
   let isPartial = postsPartial;
   let total = 0;
   const views: { at: number; amount: number }[] = [];
-  // Snapshots from before engagement was recorded have no value for it.
+  // Rows from views-only refreshes, or from before engagement was recorded, have no value.
   const valueOf = (row: Doc<"postViewSnapshots">) => row[metric];
   for (const id of postIds) {
-    const before =
-      from === null
-        ? null
-        : await ctx.db
-            .query("postViewSnapshots")
-            .withIndex("by_postId_and_observedAt", (q) => q.eq("postId", id).lt("observedAt", from))
-            .order("desc")
-            .first();
-    // Newest first, so a capped read drops the oldest history, not the latest.
-    const newest = (
-      await ctx.db
+    // Newest first, so a capped read drops the oldest history, not the latest. Every
+    // row read counts against the budget, whether or not it has this metric.
+    const room = Math.max(budget, 0);
+    const raw = await ctx.db
+      .query("postViewSnapshots")
+      .withIndex("by_postId_and_observedAt", (q) =>
+        from === null ? q.eq("postId", id) : q.eq("postId", id).gte("observedAt", from),
+      )
+      .order("desc")
+      .take(room + 1);
+    const truncated = raw.length > room;
+    if (truncated) isPartial = true;
+    budget -= Math.min(raw.length, room);
+    const rows = raw.slice(0, room).filter((row) => valueOf(row) !== undefined);
+
+    // Growth starts from the last recorded count before `from`, or zero when there's
+    // no earlier row. Earlier rows that lack this metric fall back to the first
+    // count in range, since the metric wasn't recorded yet.
+    let start = 0;
+    if (from !== null) {
+      const earlier = await ctx.db
         .query("postViewSnapshots")
-        .withIndex("by_postId_and_observedAt", (q) =>
-          from === null ? q.eq("postId", id) : q.eq("postId", id).gte("observedAt", from),
-        )
+        .withIndex("by_postId_and_observedAt", (q) => q.eq("postId", id).lt("observedAt", from))
         .order("desc")
-        .take(Math.max(budget, 0) + 1)
-    ).filter((row) => valueOf(row) !== undefined);
-    const kept = newest.slice(0, Math.max(budget, 0)).reverse();
-    // Growth starts from the last count before `from`, or zero. A row from before
-    // this metric was recorded has no value, so the first recorded count is used.
-    const oldest = newest[newest.length - 1];
-    const start =
-      before === null ? 0 : (valueOf(before) ?? (oldest === undefined ? 0 : valueOf(oldest)!));
-    // The row past the cap, if any, is where the kept history starts.
-    let previous = newest.length > kept.length ? valueOf(newest[kept.length])! : start;
-    if (newest.length > kept.length) isPartial = true;
+        .take(BASELINE_SCAN);
+      budget -= earlier.length;
+      const recorded = earlier.find((row) => valueOf(row) !== undefined);
+      if (recorded) start = valueOf(recorded)!;
+      else if (earlier.length > 0) {
+        start = rows.length > 0 ? valueOf(rows[rows.length - 1])! : 0;
+        if (earlier.length === BASELINE_SCAN) isPartial = true;
+      }
+    }
+
+    const kept = [...rows].reverse();
+    // When capped, the chart starts at the oldest kept count; the total doesn't depend on it.
+    const cut = truncated ? raw[room] : undefined;
+    let previous =
+      cut && valueOf(cut) !== undefined ? valueOf(cut)! : kept[0] ? valueOf(kept[0])! : start;
+    if (!truncated) previous = start;
     for (const snapshot of kept) {
       const value = valueOf(snapshot)!;
       views.push({ at: snapshot.observedAt, amount: value - previous });
       previous = value;
     }
-    // Latest count minus the start, so the total stays exact when history is capped.
-    total += (newest[0] ? valueOf(newest[0])! : start) - start;
-    budget -= kept.length;
+    // Latest recorded count minus the start. With no count in what was read, the
+    // post adds nothing, and a capped read is already flagged as partial.
+    total += rows.length > 0 ? valueOf(rows[0])! - start : 0;
   }
 
   views.sort((a, b) => a.at - b.at);

@@ -273,6 +273,19 @@ describe("posts.viewHistory", () => {
         { at: NOW - DAY, amount: 40 },
         { at: NOW, amount: -15 },
       ]);
+
+      // A views-only refresh between counts doesn't hide the last recorded likes.
+      vi.setSystemTime(NOW + DAY);
+      await t.run((ctx) => saveSyncedCounts(ctx, [{ postId, views: 120, engagement: {} }]));
+      vi.setSystemTime(NOW + 2 * DAY);
+      await t.run((ctx) =>
+        saveSyncedCounts(ctx, [{ postId, views: 130, engagement: { likes: 35 } }]),
+      );
+      const recent = await fixture.asCreator.query(api.posts.viewHistory, {
+        from: NOW + DAY + 1,
+        metric: "likes",
+      });
+      expect(recent.total).toBe(10);
     } finally {
       vi.useRealTimers();
     }

@@ -48,7 +48,11 @@ export function PostsTab({
   now: number;
 }) {
   const [search, setSearch] = useState("");
-  const debouncedSearch = useDebouncedValue(search.trim());
+  // Match the server's normalization before checking its search limit.
+  const normalizedSearch = search.trim().toLocaleLowerCase();
+  const debouncedSearch = useDebouncedValue(normalizedSearch);
+  const searchError =
+    normalizedSearch.length > 200 ? "Search must be 200 characters or fewer." : undefined;
   const [creatorId, setCreatorId] = useState("all");
   const [sort, setSort] = useState<{
     column: SortColumn;
@@ -81,13 +85,18 @@ export function PostsTab({
   const position =
     pagination.key === resetKey ? pagination : { key: resetKey, cursors: [null], index: 0 };
   // Retain page metadata (matched count / partial results) alongside opaque cursor pagination.
-  const result = useQuery(api.campaignAnalytics.listPosts, {
-    ...queryArgs,
-    paginationOpts: { numItems: 20, cursor: position.cursors[position.index] },
-  });
+  const result = useQuery(
+    api.campaignAnalytics.listPosts,
+    searchError || debouncedSearch.length > 200
+      ? "skip"
+      : {
+          ...queryArgs,
+          paginationOpts: { numItems: 20, cursor: position.cursors[position.index] },
+        },
+  );
   const posts = result?.page ?? [];
-  const searching = search.trim() !== debouncedSearch;
-  const loading = result === undefined || searching;
+  const searching = normalizedSearch !== debouncedSearch;
+  const loading = !searchError && (result === undefined || searching);
 
   function resetPagination() {
     setPagination({ key: "", cursors: [null], index: 0 });
@@ -131,13 +140,14 @@ export function PostsTab({
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center">
+      <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start">
         <TextField
           aria-label="Search creators or posts"
           type="search"
           placeholder="Search creators or posts"
           icon={RiSearchLine}
           value={search}
+          error={searchError}
           onChange={(event) => {
             setSearch(event.target.value);
             resetPagination();
@@ -260,7 +270,7 @@ export function PostsTab({
 
       {loading && <AnalyticsLoading label="Loading posts" compact />}
       {result?.isPartial && <AnalyticsPartial />}
-      {!loading && posts.length === 0 && (
+      {!searchError && !loading && posts.length === 0 && (
         <div role="status" className="flex flex-col items-center gap-1 py-8 text-center">
           <h3 className="text-body-lg font-medium text-gray-950">No matching posts</h3>
           <p className="text-body-sm text-gray-500">
@@ -271,7 +281,7 @@ export function PostsTab({
           </Button>
         </div>
       )}
-      {(position.index > 0 || (result && !result.isDone)) && (
+      {!searchError && (position.index > 0 || (result && !result.isDone)) && (
         <nav aria-label="Campaign posts pages" className="flex items-center justify-center gap-3">
           <Button
             variant="secondary-subtle"

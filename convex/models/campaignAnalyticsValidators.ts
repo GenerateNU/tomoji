@@ -23,7 +23,7 @@ export const analyticsOpportunity = opportunityIdentity.extend({
   creatorCount: v.number(),
   postCount: v.number(),
   metrics: analyticsMetrics,
-  spentAmount: v.number(),
+  spentAmount: nullableNumber,
   baseAmount: nullableNumber,
   cpmAmount: nullableNumber,
 });
@@ -31,7 +31,7 @@ export type Opportunity = Infer<typeof analyticsOpportunity>;
 export const analyticsOverview = v.object({
   currency: v.literal("usd"),
   budgetAmount: v.number(),
-  spentAmount: v.number(),
+  spentAmount: nullableNumber,
   baseAmount: nullableNumber,
   cpmAmount: nullableNumber,
   paidPostCount: v.number(),
@@ -56,7 +56,7 @@ export const analyticsRange = v.object({
 export type AnalyticsRange = Infer<typeof analyticsRange>;
 export const analyticsSpendHistory = v.object({
   currency: v.literal("usd"),
-  points: v.array(v.object({ at: v.number(), spentAmount: v.number() })),
+  points: v.array(v.object({ at: v.number(), spentAmount: nullableNumber })),
   isPartial: v.boolean(),
 });
 export type SpendHistory = Infer<typeof analyticsSpendHistory>;
@@ -115,8 +115,6 @@ export type PostPage = Infer<typeof analyticsPostPage>;
 export const analyticsPostLookup = analyticsRange.extend({ postId: v.id("posts") });
 export type PostLookup = Infer<typeof analyticsPostLookup>;
 export const analyticsPostDetail = analyticsPostRow.extend({
-  // Details read payments by post rather than relying on the campaign-wide cap.
-  spentAmount: v.number(),
   caption: v.union(v.string(), v.null()),
   mediaId: v.union(v.id("mediaUploads"), v.null()),
   fixedFeeAmount: nullableNumber,

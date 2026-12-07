@@ -539,7 +539,9 @@ async function updatePostMetrics(
       sourceKey: `metrics:${observedAt}`,
     });
   }
-  if (!prepared) return (await ctx.db.get("posts", postId))!;
+  // An already-applied observation must not overwrite a distinct later delivery
+  // whose counter happened to share the same millisecond.
+  if (!prepared || "existing" in prepared) return (await ctx.db.get("posts", postId))!;
   await savePreparedPostMetricSnapshot(ctx, prepared);
   // Compare the clock for the supplied counter only: a later views-only reading
   // must not suppress a delayed but newer likes reading. Legacy clocks stay
@@ -736,14 +738,16 @@ export async function finishCreatorCaptionCheck(
       await ctx.db.patch("posts", postId, { videoCheck: "mismatch" });
       return "videoMissing";
     }
+    const observedAt = Date.now();
     await startPostVerification(ctx, postId, submission.mediaId, {
       // The live version is what gets verified, even when a pre-edit link was pasted.
       xPostId: published.latestEditId,
       durationMs: published.video.durationMs,
       url: published.video.url,
       postedAt: published.postedAt,
+      initialMetrics: { ...publishedCounts(published), observedAt },
     });
-    await recordPublishedCounts(ctx, postId, published);
+    await recordPublishedCounts(ctx, postId, published, observedAt);
     return "checkingVideo";
   }
 
@@ -754,18 +758,26 @@ export async function finishCreatorCaptionCheck(
 }
 
 /**
- * The reading at check time gives analytics day-zero counts and is the baseline
- * earnings measure later views against.
+ * A text post is verified immediately, so this gives its day-zero counts and
+ * earnings baseline. A video retains the same financial evidence while its
+ * counts wait for the content match; its earnings baseline needs a later read.
  */
 async function recordPublishedCounts(
   ctx: MutationCtx,
   postId: Id<"posts">,
   published: Awaited<ReturnType<typeof getXPostForCaptionCheck>>,
+  observedAt = Date.now(),
 ): Promise<void> {
-  await updatePostMetrics(ctx, postId, {
+  await updatePostMetrics(ctx, postId, publishedCounts(published), observedAt);
+}
+
+function publishedCounts(
+  published: Awaited<ReturnType<typeof getXPostForCaptionCheck>>,
+): PostMetricCounters {
+  return {
     ...(published.views === undefined ? {} : { views: published.views }),
     ...published.engagement,
-  });
+  };
 }
 
 /** What the daily X sync needs to fetch a post's counts and store them. */

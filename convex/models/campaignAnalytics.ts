@@ -68,10 +68,14 @@ export async function currentCampaignPosts(
   };
 }
 
-type Money = { spentAmount: number; baseAmount: number | null; cpmAmount: number | null };
+type Money = Pick<PostRow, "spentAmount" | "baseAmount" | "cpmAmount">;
 const zeroMoney = (): Money => ({ spentAmount: 0, baseAmount: 0, cpmAmount: 0 });
+const unknownMoney = (): Money => ({ spentAmount: null, baseAmount: null, cpmAmount: null });
 function addMoney(total: Money, next: Money) {
-  total.spentAmount = safeAdd(total.spentAmount, next.spentAmount);
+  total.spentAmount =
+    total.spentAmount === null || next.spentAmount === null
+      ? null
+      : safeAdd(total.spentAmount, next.spentAmount);
   total.baseAmount =
     total.baseAmount === null || next.baseAmount === null
       ? null
@@ -303,7 +307,9 @@ export async function postMoney(
     }
     addMoney(money, await payoutMoney(ctx, payout));
   }
-  return { money, isPartial };
+  // A per-post bound is independent of metric history and the campaign payment
+  // bound, but an incomplete payment read still cannot prove any money total.
+  return { money: isPartial ? unknownMoney() : money, isPartial };
 }
 
 async function moneyByPost(ctx: QueryCtx, payouts: Doc<"payouts">[]) {
@@ -412,7 +418,7 @@ export async function getCampaignAnalyticsOverview(
   return {
     currency: "usd",
     budgetAmount: campaign.budgetCents,
-    ...totalMoney,
+    ...(!paid.isPartial ? totalMoney : unknownMoney()),
     paidPostCount: new Set(paid.payments.map((payout) => payout.postId)).size,
     postCount,
     creatorCount: creatorIds.size,
@@ -432,7 +438,11 @@ export async function getCampaignAnalyticsOverview(
       paid.isPartial ||
       catalog.length > OPPORTUNITY_LIMIT ||
       assignmentRows.length > ASSIGNMENT_LIMIT,
-    opportunities: [...groups.values()].sort((a, b) => a.title.localeCompare(b.title)),
+    // A missing payment may belong to any opportunity, including one with no
+    // retained payments. Other capped record sets do not invalidate known spend.
+    opportunities: [...groups.values()]
+      .map((opportunity) => (paid.isPartial ? { ...opportunity, ...unknownMoney() } : opportunity))
+      .sort((a, b) => a.title.localeCompare(b.title)),
     creators: [...creators]
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name)),
@@ -468,11 +478,7 @@ export async function listCampaignAnalyticsPosts(
             .first()
         : null;
     const rowMoney =
-      money === null
-        ? hasTransfers
-          ? { spentAmount: null, baseAmount: null, cpmAmount: null }
-          : zeroMoney()
-        : money.get(post._id);
+      money === null ? (hasTransfers ? unknownMoney() : zeroMoney()) : money.get(post._id);
     const row = await toPostRow(ctx, post, joins, rowMoney);
     if (args.creatorId && row.creator.id !== args.creatorId) continue;
     const haystack = [row.title, row.creator.name, row.creator.handle ?? "", row.opportunity.title]

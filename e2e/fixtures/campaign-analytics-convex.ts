@@ -142,7 +142,30 @@ function postSources() {
         id: `post${index}`,
         title: `Assignment ${String(index + 1).padStart(2, "0")}`,
       }))
-    : sampleAnalytics.posts.map((source) => ({ source, id: source.id, title: source.title }));
+    : sampleAnalytics.posts.map((source) => ({
+        source:
+          fixture.mode === "history-baseline"
+            ? {
+                ...source,
+                postedAt: source.postedAt - 42 * ANALYTICS_DAY,
+                history: [
+                  {
+                    at: source.postedAt - 42 * ANALYTICS_DAY,
+                    metrics: { views: 1, likes: 0, comments: 0, reposts: 0, quotes: 0 },
+                  },
+                  ...source.history,
+                ],
+              }
+            : source,
+        id: source.id,
+        title: source.title,
+      }));
+}
+
+function incompleteCampaignPayments() {
+  return ["partial-spend", "partial-campaign-payments", "partial-detail-payments"].includes(
+    fixture.mode,
+  );
 }
 
 function postRows(): PostRow[] {
@@ -170,24 +193,47 @@ function postRows(): PostRow[] {
         ? missingMetrics
         : { ...post.metrics, views: post.metrics.views + viewIncrease },
     spentAmount:
-      fixture.mode === "partial-spend" && post.id === "sample-priya-debugging"
+      ["partial-campaign-payments", "partial-detail-payments"].includes(fixture.mode) ||
+      (fixture.mode === "partial-spend" && post.id === "sample-priya-debugging")
         ? null
-        : fixture.mode === "partial-spend" && post.id === "sample-linda-launch"
+        : fixture.mode === "unpaid" ||
+            (fixture.mode === "partial-spend" && post.id === "sample-linda-launch")
           ? 0
           : post.baseAmount + post.cpmAmount,
-    updatedAt: fixtureNow - 7_200_000,
+    updatedAt: observedAt ?? post.history.at(-1)?.at ?? null,
   }));
 }
 function overview(): Overview {
   const empty = fixture.mode === "empty" || fixture.mode === "closed-empty";
   const totals = summarizePosts(empty ? [] : sampleAnalytics.posts);
+  const opportunities: Overview["opportunities"] = groupOpportunities(
+    empty ? [] : sampleAnalytics.posts,
+    empty ? [] : sampleAnalytics.opportunities,
+  ).map((row) => ({ ...row, id: row.id as Id<"opportunities"> }));
+  // This successful transfer belongs to a removed post with an unavailable parent.
+  if (!empty)
+    opportunities.push({
+      id: null,
+      title: "Unavailable opportunity",
+      creatorCount: 0,
+      postCount: 0,
+      metrics: zeroMetrics,
+      spentAmount: 20_000,
+      baseAmount: 20_000,
+      cpmAmount: 0,
+    });
+  const unpaid = empty || fixture.mode === "unpaid";
+  const unknownMoney = { spentAmount: null, baseAmount: null, cpmAmount: null };
+  const zeroMoney = { spentAmount: 0, baseAmount: 0, cpmAmount: 0 };
   return {
     ...totals,
     currency: "usd",
     budgetAmount: campaign.budgetCents!,
     // Deliberately includes a historical transfer absent from current post rows.
-    spentAmount: empty ? 0 : totals.spentAmount + 20_000,
-    baseAmount: empty ? 0 : totals.baseAmount + 20_000,
+    spentAmount: unpaid ? 0 : totals.spentAmount + 20_000,
+    baseAmount: unpaid ? 0 : totals.baseAmount + 20_000,
+    cpmAmount: unpaid ? 0 : totals.cpmAmount,
+    ...(incompleteCampaignPayments() ? unknownMoney : {}),
     metrics:
       fixture.mode === "missing"
         ? missingMetrics
@@ -195,17 +241,17 @@ function overview(): Overview {
             ...totals.metrics,
             views: totals.metrics.views + viewIncrease * postRows().length,
           },
-    paidPostCount: empty ? 0 : 4,
+    paidPostCount: unpaid ? 0 : 4,
     postCount: postRows().length,
     updatedAt: fixture.mode === "missing" || empty ? null : (observedAt ?? fixtureNow - 7_200_000),
     trackingStopped: empty,
     trackingEndsAt: empty ? null : trackingEnd(),
     missingMetricPosts: fixture.mode === "missing" ? 3 : 0,
-    isPartial: fixture.mode === "partial" || fixture.mode === "partial-spend",
-    opportunities: groupOpportunities(
-      empty ? [] : sampleAnalytics.posts,
-      empty ? [] : sampleAnalytics.opportunities,
-    ).map((row) => ({ ...row, id: row.id as Id<"opportunities"> })),
+    isPartial: fixture.mode === "partial" || incompleteCampaignPayments(),
+    opportunities: opportunities.map((row) => ({
+      ...row,
+      ...(incompleteCampaignPayments() ? unknownMoney : unpaid ? zeroMoney : {}),
+    })),
     creators: empty
       ? []
       : sampleAnalytics.posts.map((post) => ({
@@ -217,7 +263,7 @@ function overview(): Overview {
 
 /** Fixture posts are newly verified unless the scenario explicitly expires their windows. */
 function trackingEnd() {
-  return fixture.mode === "tracking-expired" || fixture.mode === "tracking-post-removed"
+  return fixture.mode === "tracking-expired"
     ? fixtureNow - ANALYTICS_DAY
     : fixtureNow + 32 * ANALYTICS_DAY;
 }
@@ -300,12 +346,17 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
   if (name === "campaignAnalytics:spendHistory")
     return {
       currency: "usd",
-      isPartial: false,
+      isPartial: fixture.mode === "partial-spend-history",
       points: Array.from(
         { length: Math.ceil((params.to - params.from) / (7 * ANALYTICS_DAY)) },
         (_, index) => ({
           at: params.from + index * 7 * ANALYTICS_DAY,
-          spentAmount: fixture.mode === "empty" ? 0 : (index + 1) * 10_000,
+          spentAmount:
+            fixture.mode === "partial-spend-history"
+              ? null
+              : fixture.mode === "empty" || fixture.mode === "unpaid"
+                ? 0
+                : (index + 1) * 10_000,
         }),
       ),
     };
@@ -316,6 +367,8 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
       updatedAt: overview().updatedAt,
     };
   if (name === "campaignAnalytics:listPosts") {
+    if ((params.search ?? "").trim().toLocaleLowerCase().length > 200)
+      throw new ConvexError({ code: "invalid_state", reason: "analytics_search_invalid" });
     let posts = postRows().filter(
       (post) =>
         (!params.creatorId || post.creator.id === params.creatorId) &&
@@ -355,7 +408,7 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
       totalCount: posts.length,
       isDone: next >= posts.length,
       continueCursor: String(next),
-      isPartial: fixture.mode === "partial-spend",
+      isPartial: incompleteCampaignPayments(),
     };
   }
   if (name === "campaignAnalytics:getPost") {
@@ -363,11 +416,15 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
     if (fixture.mode === "detail-error") throw new ConvexError({ code: "not_found" });
     const post = postRows().find((item) => item.id === params.postId)!;
     const original = postSources().find((item) => item.id === post.id)!.source;
+    const baseline = original.history.filter((point) => point.at < params.from).at(-1);
+    const incompletePayments = fixture.mode === "partial-detail-payments";
     return {
       ...post,
-      spentAmount: post.spentAmount ?? original.baseAmount + original.cpmAmount,
-      baseAmount: post.spentAmount === 0 ? 0 : original.baseAmount,
-      cpmAmount: post.spentAmount === 0 ? 0 : original.cpmAmount,
+      spentAmount: incompletePayments
+        ? null
+        : (post.spentAmount ?? original.baseAmount + original.cpmAmount),
+      baseAmount: incompletePayments ? null : post.spentAmount === 0 ? 0 : original.baseAmount,
+      cpmAmount: incompletePayments ? null : post.spentAmount === 0 ? 0 : original.cpmAmount,
       caption: original.caption,
       mediaId: fixture.mode === "media" ? ("video1" as Id<"mediaUploads">) : null,
       fixedFeeAmount: original.baseAmount,
@@ -382,7 +439,7 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
         .map((point, index) => ({
           ...point,
           metrics:
-            fixture.mode === "missing"
+            fixture.mode === "missing" || fixture.mode === "partial-detail-history"
               ? missingMetrics
               : {
                   ...point.metrics,
@@ -391,8 +448,10 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
                     (index === original.history.length - 1 ? viewIncrease : 0),
                 },
         }))
-        .filter((point) => point.at >= params.from && point.at < params.to),
-      isPartial: false,
+        .filter(
+          (point) => (point.at >= params.from && point.at < params.to) || point.at === baseline?.at,
+        ),
+      isPartial: incompletePayments || fixture.mode === "partial-detail-history",
     } satisfies PostDetail;
   }
   if (name === "submissions:get") {

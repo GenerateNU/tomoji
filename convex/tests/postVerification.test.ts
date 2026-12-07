@@ -23,6 +23,7 @@ const XPOST_ID = "2114490773043388518";
 const POST_URL = `https://x.com/driftwood_dev/status/${XPOST_ID}`;
 const CAPTION = "Driftwood #ad";
 const transcriptUrl = "https://api.assemblyai.com/v2/transcript";
+const COUNTS = { views: 1_250, likes: 38, comments: 3, reposts: 7, quotes: 1 };
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -58,6 +59,13 @@ function stubProviders(options: { durationMs?: number; publishedSpeech?: string 
               author_id: "100",
               created_at: new Date(Math.floor(Date.now() / 1000) * 1000).toISOString(),
               attachments: { media_keys: ["7_1"] },
+              public_metrics: {
+                impression_count: COUNTS.views,
+                like_count: COUNTS.likes,
+                reply_count: COUNTS.comments,
+                repost_count: COUNTS.reposts,
+                quote_count: COUNTS.quotes,
+              },
             },
             includes: {
               media: [
@@ -165,11 +173,150 @@ test("the published video matching the approved file verifies the post", async (
     status: "completed",
     outcome: "match",
   });
-  expect(await t.run((ctx) => ctx.db.get("posts", postId))).toMatchObject({
+  const post = await t.run((ctx) => ctx.db.get("posts", postId));
+  expect(post).toMatchObject({
     isVerified: true,
     captionCheck: "match",
     videoCheck: "match",
+    earningsTimingUnknown: true,
   });
+  for (const field of Object.keys(COUNTS)) expect(post).not.toHaveProperty(field);
+});
+
+test("a matching video retains the caption reading as current counts at its original time", async () => {
+  const t = convexTest(schema, modules);
+  workflowTest.register(t);
+  const { fixture, postId } = await seedVideoPost(t);
+  await t.run((ctx) => ctx.db.patch("posts", postId, { earningsTrackingVersion: 1 }));
+  stubProviders();
+  const observedAt = Date.now();
+
+  await fixture.asCreator.action(api.posts.checkMyCaption, { postId });
+  const pendingPost = await t.run((ctx) => ctx.db.get("posts", postId));
+  expect(pendingPost?.isVerified).toBe(false);
+  for (const field of Object.keys(COUNTS)) expect(pendingPost).not.toHaveProperty(field);
+
+  vi.setSystemTime(observedAt + 60_000);
+  const verification = await settleVerification(t, postId);
+  expect(verification).toMatchObject({ outcome: "match" });
+  const post = await t.run((ctx) => ctx.db.get("posts", postId));
+  expect(post).toMatchObject({
+    isVerified: true,
+    ...COUNTS,
+    viewsUpdatedAt: observedAt,
+    engagementUpdatedAt: {
+      likes: observedAt,
+      comments: observedAt,
+      reposts: observedAt,
+      quotes: observedAt,
+    },
+  });
+  expect(post!.firstVerifiedAt).toBeGreaterThan(observedAt);
+  // A prior caption reading is neither a new verification-time observation nor
+  // a post-verification earnings baseline.
+  expect(await t.run((ctx) => ctx.db.query("postMetricSnapshots").take(2))).toEqual([]);
+  expect(await t.run((ctx) => ctx.db.query("postViewSnapshots").take(2))).toMatchObject([
+    { postId, observedAt, views: COUNTS.views },
+  ]);
+  const listAt = (now: number) =>
+    t.query(internal.posts.listEarning, { now, paginationOpts: { numItems: 10, cursor: null } });
+  expect(await listAt(post!.firstVerifiedAt! + 32 * 86_400_000)).toMatchObject({
+    page: [{ postId }],
+  });
+  expect(await listAt(post!.firstVerifiedAt! + 32 * 86_400_000 + 1)).toMatchObject({ page: [] });
+  expect(
+    vi.mocked(fetch).mock.calls.filter(([url]) => String(url).startsWith("https://api.x.com/")),
+  ).toHaveLength(1);
+  await t.mutation(internal.postVerificationsInternal.compare, {
+    verificationId: verification._id,
+  });
+  expect(await t.run((ctx) => ctx.db.get("posts", postId))).toEqual(post);
+});
+
+test("a video match keeps newer and same-time counters while promoting older counters", async () => {
+  const t = convexTest(schema, modules);
+  workflowTest.register(t);
+  const { fixture, postId } = await seedVideoPost(t);
+  const firstVerifiedAt = Date.now() - 86_400_000;
+  await t.run((ctx) => ctx.db.patch("posts", postId, { firstVerifiedAt }));
+  stubProviders();
+  const observedAt = Date.now();
+  await fixture.asCreator.action(api.posts.checkMyCaption, { postId });
+
+  const newerAt = observedAt + 60_000;
+  vi.setSystemTime(newerAt);
+  await t.run((ctx) =>
+    ctx.db.patch("posts", postId, {
+      views: 1_300,
+      viewsUpdatedAt: newerAt,
+      likes: 40,
+      comments: 4,
+      reposts: 2,
+      engagementUpdatedAt: { likes: newerAt, comments: observedAt, reposts: firstVerifiedAt },
+    }),
+  );
+  expect(await settleVerification(t, postId)).toMatchObject({ outcome: "match" });
+  expect(await t.run((ctx) => ctx.db.get("posts", postId))).toMatchObject({
+    isVerified: true,
+    firstVerifiedAt,
+    views: 1_300,
+    viewsUpdatedAt: newerAt,
+    likes: 40,
+    comments: 4,
+    reposts: COUNTS.reposts,
+    quotes: COUNTS.quotes,
+    engagementUpdatedAt: {
+      likes: newerAt,
+      comments: observedAt,
+      reposts: observedAt,
+      quotes: observedAt,
+    },
+  });
+});
+
+test("a video match cannot restart an expired collection window or promote its counts", async () => {
+  const t = convexTest(schema, modules);
+  workflowTest.register(t);
+  const { fixture, postId } = await seedVideoPost(t);
+  const firstVerifiedAt = Date.now() - 33 * 86_400_000;
+  await t.run((ctx) => ctx.db.patch("posts", postId, { firstVerifiedAt }));
+  stubProviders();
+
+  await fixture.asCreator.action(api.posts.checkMyCaption, { postId });
+  expect(await settleVerification(t, postId)).toMatchObject({ outcome: "match" });
+  const post = await t.run((ctx) => ctx.db.get("posts", postId));
+  expect(post).toMatchObject({ isVerified: true, firstVerifiedAt });
+  for (const field of Object.keys(COUNTS)) expect(post).not.toHaveProperty(field);
+  expect(await t.run((ctx) => ctx.db.query("postMetricSnapshots").take(1))).toEqual([]);
+});
+
+test("a failed verification cannot promote retained caption counts", async () => {
+  const t = convexTest(schema, modules);
+  workflowTest.register(t);
+  const { fixture, postId } = await seedVideoPost(t);
+  await t.run((ctx) => ctx.db.patch("posts", postId, { earningsTrackingVersion: 1 }));
+  stubProviders();
+  await fixture.asCreator.action(api.posts.checkMyCaption, { postId });
+  const verification = await t.run((ctx) =>
+    ctx.db
+      .query("postVerifications")
+      .withIndex("by_postId", (q) => q.eq("postId", postId))
+      .unique(),
+  );
+  expect(verification).toMatchObject({ initialMetrics: { ...COUNTS, observedAt: Date.now() } });
+  await t.mutation(internal.postVerificationsInternal.fail, {
+    verificationId: verification!._id,
+    reason: "timeout",
+  });
+  await expect(
+    t.mutation(internal.postVerificationsInternal.compare, {
+      verificationId: verification!._id,
+    }),
+  ).rejects.toMatchObject({ data: { code: "invalid_state", reason: "post_verification_stale" } });
+  const post = await t.run((ctx) => ctx.db.get("posts", postId));
+  expect(post).toMatchObject({ isVerified: false, videoCheck: "manualReview" });
+  for (const field of Object.keys(COUNTS)) expect(post).not.toHaveProperty(field);
+  expect(await t.run((ctx) => ctx.db.query("postMetricSnapshots").take(1))).toEqual([]);
 });
 
 test("a video verified after campaign closure gets its own earnings and collection window", async () => {
@@ -213,10 +360,12 @@ test("a different video is rejected on duration without buying a transcription",
     status: "completed",
     outcome: "durationMismatch",
   });
-  expect(await t.run((ctx) => ctx.db.get("posts", postId))).toMatchObject({
+  const post = await t.run((ctx) => ctx.db.get("posts", postId));
+  expect(post).toMatchObject({
     isVerified: false,
     videoCheck: "mismatch",
   });
+  for (const field of Object.keys(COUNTS)) expect(post).not.toHaveProperty(field);
   // Only the approved file was transcribed; the published post never was.
   expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url) === transcriptUrl)).toHaveLength(
     1,
@@ -237,10 +386,12 @@ test("a same-length video saying something else is a transcript mismatch", async
     status: "completed",
     outcome: "transcriptMismatch",
   });
-  expect(await t.run((ctx) => ctx.db.get("posts", postId))).toMatchObject({
+  const post = await t.run((ctx) => ctx.db.get("posts", postId));
+  expect(post).toMatchObject({
     isVerified: false,
     videoCheck: "mismatch",
   });
+  for (const field of Object.keys(COUNTS)) expect(post).not.toHaveProperty(field);
 });
 
 test("each video is transcribed once even though two workflows want it", async () => {

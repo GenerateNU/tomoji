@@ -243,10 +243,15 @@ the shared campaign budget. Performance uses current verified active posts, reta
 their last stored counters after regular collection ends. Missing counters and
 unavailable payment-component splits display as unavailable, not zero. Partial
 results are labeled rather than silently treated as complete campaign totals.
-When campaign payment reads are incomplete, the Posts table shows **—** for
+Incomplete payment reads show **—** for overview and opportunity amounts and hide
+their budget progress. The Posts table also shows **—** for
 unestablished spend totals and sorts those rows last in either direction. Posts
 proven to have no successful transfers still show **$0**. Opening a post reads its
 payments separately, so its detail may establish an amount unavailable in the list.
+If that payment read is incomplete too, the detail hides payment-cap progress and
+shows unavailable amounts. A partial metric-history read alone does not hide known
+spend. Weekly spend with omitted or undated transfers shows **Spend history
+unavailable**, not a zero total or **No spend yet**.
 
 Amounts are currency minor units. Spend range selection covers the past 4, 6, or
 12 UTC weeks; summary cards cover the campaign's full retained payment history.
@@ -280,7 +285,10 @@ or **Tracking ended** after collection stops. Unknown original verification time
 remain unavailable rather than starting a new countdown. This does not change
 the separate 30-day earnings calculation window.
 
-Posts have server-backed search, creator filtering, sorting, and pagination. Opening
+Posts have server-backed search, creator filtering, sorting, and pagination. Search
+is trimmed and lowercased before validation. More than 200 normalized characters
+shows an inline error and skips the query, keeping the field editable; correcting
+the search resumes results from the first page. Opening
 a row fetches its current detail separately. Saved submission media uses the existing
 private media reader. View post on X and copy actions use the real post URL/ID.
 **View assignment details** opens read-only submission history in the sandbox's

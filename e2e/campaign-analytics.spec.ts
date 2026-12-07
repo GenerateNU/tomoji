@@ -311,6 +311,68 @@ function displayedNumber(text: string) {
   return Number(text.replace(/[^\d.-]/g, "")) * multiplier;
 }
 
+test("keeps an overlong search editable and resumes from the first page after correction", async ({
+  page,
+}, testInfo) => {
+  await openAnalytics(page, "pagination");
+  await page.getByRole("tab", { name: /^Posts/ }).click();
+  await page.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(page.getByText("Page 2", { exact: true })).toBeVisible();
+  const search = page.getByRole("searchbox", { name: "Search creators or posts", exact: true });
+  for (const invalid of ["x".repeat(201), "İ".repeat(101)]) {
+    await search.fill(invalid);
+    await expect(search).toHaveAttribute("aria-invalid", "true");
+    await expect(
+      page.getByText("Search must be 200 characters or fewer.", { exact: true }),
+    ).toBeVisible();
+    await expect(search).toHaveValue(invalid);
+    await expect(page.getByText("No matching posts", { exact: true })).toBeHidden();
+    await expect(page.getByRole("navigation", { name: "Campaign posts pages" })).toBeHidden();
+  }
+  for (const viewport of [
+    { width: 1512, height: 982 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.screenshot({
+      path: testInfo.outputPath(`search-validation-${viewport.width}.png`),
+      fullPage: true,
+    });
+  }
+  await search.fill("  Assignment 01  ");
+  await expect(search).not.toHaveAttribute("aria-invalid", "true");
+  await expect(
+    page.getByText("Search must be 200 characters or fewer.", { exact: true }),
+  ).toBeHidden();
+  await expect(page.getByRole("table", { name: /Campaign posts/ }).locator("tbody tr")).toHaveCount(
+    1,
+  );
+  const queries = await page.evaluate(() =>
+    window.campaignAnalyticsFixture.queries.filter(
+      (query) => query.name === "campaignAnalytics:listPosts",
+    ),
+  );
+  expect(
+    queries.every(
+      ({ args }) =>
+        ((args as { search?: string }).search ?? "").trim().toLocaleLowerCase().length <= 200,
+    ),
+  ).toBe(true);
+  expect(queries).toContainEqual(
+    expect.objectContaining({
+      args: expect.objectContaining({
+        search: "assignment 01",
+        paginationOpts: { cursor: null, numItems: 20 },
+      }),
+    }),
+  );
+  await search.fill("");
+  await expect(page.getByRole("table", { name: /Campaign posts/ }).locator("tbody tr")).toHaveCount(
+    20,
+  );
+  await expect(page.getByText("Page 1", { exact: true })).toBeVisible();
+});
+
 test("sorts numeric post metrics and spend through the table headers", async ({ page }) => {
   await openAnalytics(page);
   await page.getByRole("tab", { name: /^Posts/ }).click();
@@ -415,13 +477,50 @@ test("keeps fixture post history visible after the sample dates have aged out", 
   page,
 }) => {
   await page.clock.setFixedTime(new Date("2027-01-13T14:00:00Z"));
-  await openAnalytics(page);
+  await openAnalytics(page, "company", { useInstalledClock: true });
+  expect(await page.evaluate(() => Date.now())).toBe(Date.parse("2027-01-13T14:00:00Z"));
   await page.getByRole("tab", { name: /^Posts/ }).click();
   await page.getByRole("button", { name: "Debugging with Opus", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Debugging with Opus", exact: true });
   await expect(
     dialog.getByRole("figure", { name: "Post views over time", exact: true }),
   ).toBeVisible();
+  const detailQueries = await page.evaluate(() =>
+    window.campaignAnalyticsFixture.queries.filter(
+      (query) => query.name === "campaignAnalytics:getPost",
+    ),
+  );
+  expect(detailQueries).toHaveLength(1);
+  // The sample's actual final observation is December 2, regardless of today's date.
+  expect(detailQueries[0].args).toMatchObject({
+    from: Date.parse("2026-10-22T00:00:00Z"),
+    to: Date.parse("2026-12-03T00:00:00Z"),
+  });
+});
+
+test("reconciles historical spend in the opportunity breakdown", async ({ page }) => {
+  await openAnalytics(page);
+  const table = page.getByRole("table", { name: /By opportunity/ });
+  const amounts = (await table.locator("tbody td:nth-child(5)").allTextContents()).map(
+    displayedNumber,
+  );
+  expect(amounts).toHaveLength(4);
+  const total = amounts.reduce((sum, amount) => sum + amount, 0);
+  expect(total).toBe(1668);
+  await expect(page.getByRole("group", { name: "Spent", exact: true })).toContainText("$1,668");
+  await expect(table.getByRole("row").filter({ hasText: "Unavailable opportunity" })).toContainText(
+    "$200",
+  );
+});
+
+test("keeps the last pre-range post observation as the chart baseline", async ({ page }) => {
+  await openAnalytics(page, "history-baseline");
+  await page.getByRole("tab", { name: /^Posts/ }).click();
+  await page.getByRole("button", { name: "Debugging with Opus", exact: true }).click();
+  const chart = page.getByRole("figure", { name: "Post views over time", exact: true });
+  const first = chart.getByRole("table").locator("tbody tr").first();
+  await expect(first).toContainText("Oct 16, 2026");
+  await expect(first.getByRole("cell").last()).toHaveText("1");
 });
 
 test("withholds campaign reads until a company account is ready", async ({ page }) => {
@@ -679,7 +778,7 @@ test("keeps transferred spend independent of paginated current posts and uses th
       }),
       expect.objectContaining({
         args: expect.objectContaining({
-          search: "Assignment 01",
+          search: "assignment 01",
           paginationOpts: { cursor: null, numItems: 20 },
         }),
       }),
@@ -758,6 +857,119 @@ test("distinguishes unavailable post spend from known zero when payment history 
   await expect(unknown.getByRole("cell").last()).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath("partial-spend-mobile.png"), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("withholds incomplete campaign money and budget progress while retaining known totals", async ({
+  page,
+}, testInfo) => {
+  await openAnalytics(page, "partial-campaign-payments");
+  for (const name of ["Spent", "Base Payments", "CPM earnings"])
+    await expect(
+      page.getByRole("group", { name, exact: true }).locator(".text-heading-md"),
+    ).toHaveText("—");
+  await expect(page.getByRole("progressbar")).toHaveCount(0);
+  const opportunities = page.getByRole("table", { name: /By opportunity/ });
+  await expect(opportunities.locator("tbody tr")).toHaveCount(4);
+  for (const column of [3, 4, 5, 6])
+    await expect(opportunities.locator(`tbody td:nth-child(${column})`)).toHaveText([
+      "—",
+      "—",
+      "—",
+      "—",
+    ]);
+  for (const viewport of [
+    { width: 1512, height: 982 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.screenshot({
+      path: testInfo.outputPath(`unavailable-campaign-money-${viewport.width}.png`),
+      fullPage: true,
+    });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      viewport.width,
+    );
+  }
+  await page.getByRole("tab", { name: "Performance", exact: true }).click();
+  await expect(
+    page.getByRole("table", { name: /By opportunity/ }).locator("tbody td:nth-child(6)"),
+  ).toHaveText(["—", "—", "—", "—"]);
+  // A different partial read does not make complete payment records unavailable.
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("partial"));
+  await page.getByRole("tab", { name: "Spend", exact: true }).click();
+  await expect(page.getByRole("group", { name: "Spent", exact: true })).toContainText("$1,668");
+  await expect(
+    page.getByRole("progressbar", { name: "Campaign budget used", exact: true }),
+  ).toBeVisible();
+});
+
+test("distinguishes unknown weekly spend from a complete unpaid week", async ({
+  page,
+}, testInfo) => {
+  await openAnalytics(page, "partial-spend-history");
+  const weekly = page.getByRole("region", { name: "Spend per week", exact: true });
+  await expect(weekly).toContainText("— spent this week");
+  await expect(weekly.getByText("Spend history unavailable", { exact: true })).toBeVisible();
+  await expect(weekly.getByRole("figure")).toHaveCount(0);
+  await expect(weekly.getByText("No spend yet", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Spent", exact: true })).toContainText("$1,668");
+  for (const viewport of [
+    { width: 1512, height: 982 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.screenshot({
+      path: testInfo.outputPath(`unavailable-weekly-money-${viewport.width}.png`),
+      fullPage: true,
+    });
+  }
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("unpaid"));
+  await expect(weekly).toContainText("$0 spent this week");
+  await expect(weekly.getByText("No spend yet", { exact: true })).toBeVisible();
+  await expect(weekly.getByText("Spend history unavailable", { exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole("group", { name: "Spent", exact: true }).locator(".text-heading-md"),
+  ).toHaveText("$0");
+});
+
+test("withholds incomplete post money and cap progress but preserves spend for partial metric history", async ({
+  page,
+}, testInfo) => {
+  await openAnalytics(page, "partial-detail-payments");
+  await page.getByRole("tab", { name: /^Posts/ }).click();
+  await page.getByRole("button", { name: "Debugging with Opus", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Debugging with Opus", exact: true });
+  const spend = dialog.getByRole("region", { name: "Spend", exact: true });
+  await expect(spend.locator("dd")).toHaveText(["—", "—", "—"]);
+  await expect(spend.getByText("Payment cap progress unavailable", { exact: true })).toBeVisible();
+  await expect(spend.getByRole("progressbar")).toHaveCount(0);
+  for (const viewport of [
+    { width: 1512, height: 982 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(viewport);
+    await spend.scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: testInfo.outputPath(`unavailable-detail-money-${viewport.width}.png`),
+      fullPage: true,
+    });
+    expect(
+      await dialog.evaluate((element) => element.scrollWidth - element.clientWidth),
+    ).toBeLessThanOrEqual(1);
+  }
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("partial-detail-history"));
+  await expect(
+    dialog.getByText("Some records could not be included. These figures are partial.", {
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(spend.locator("dd")).toHaveText(["$300", "$133", "$433"]);
+  await expect(spend.getByRole("progressbar", { name: "Payment cap", exact: true })).toBeVisible();
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("unpaid"));
+  await expect(spend.locator("dd")).toHaveText(["$0", "$0", "$0"]);
+  await expect(
+    spend.getByRole("progressbar", { name: "Payment cap", exact: true }),
+  ).toHaveAttribute("aria-valuenow", "0");
 });
 
 test("loads a reactive detail lazily and opens authorized company assignment and dispute flows", async ({
@@ -1075,8 +1287,12 @@ test("tracks posts through paused and closed campaigns until their individual wi
   await expect(dialog.getByText("Tracking ended", { exact: true })).toBeVisible();
   await captureTracking("expired", "Tracking ended");
   // Removal can still stop this post even while the campaign itself remains open.
+  await page.evaluate(() => window.campaignAnalyticsFixture.setMode("ongoing"));
+  await expect(dialog.getByText("Tracking ends in 32 days", { exact: true })).toBeVisible();
   await page.evaluate(() => window.campaignAnalyticsFixture.setMode("tracking-post-removed"));
   await expect(dialog.getByText("Tracking ended", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(analyticsHeader(page)).toContainText("Updated 2 hours ago from");
 });
 
 test("shows analytics and post loading states and recovers from a failed detail read", async ({

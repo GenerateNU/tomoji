@@ -1023,6 +1023,29 @@ describe("updatePostViews", () => {
 });
 
 describe("updatePostEngagement", () => {
+  test("replaying an observation does not overwrite a distinct reading at the same time", async () => {
+    const t = convexTest(schema, modules);
+    const { postId } = await seedFixturePost(t);
+    await t.run((ctx) => verifyPost(ctx, postId, { postedAt: POSTED_AT }));
+
+    await t.run((ctx) => updatePostEngagement(ctx, postId, { likes: 5 }));
+    await t.run((ctx) => updatePostEngagement(ctx, postId, { likes: 6 }));
+    expect(await t.run((ctx) => ctx.db.get("posts", postId))).toMatchObject({ likes: 6 });
+
+    await t.run((ctx) => updatePostEngagement(ctx, postId, { likes: 5 }));
+    expect(await t.run((ctx) => ctx.db.get("posts", postId))).toMatchObject({
+      likes: 6,
+      engagementUpdatedAt: { likes: Date.now() },
+    });
+    const snapshots = await t.run((ctx) =>
+      ctx.db
+        .query("postMetricSnapshots")
+        .withIndex("by_postId_and_observedAt", (q) => q.eq("postId", postId))
+        .take(3),
+    );
+    expect(snapshots.map(({ likes }) => likes)).toEqual([5, 6]);
+  });
+
   test("stores the counts without touching views or when they were fetched", async () => {
     const t = convexTest(schema, modules);
     const { postId } = await seedFixturePost(t);

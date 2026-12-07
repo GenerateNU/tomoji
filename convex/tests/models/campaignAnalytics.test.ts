@@ -262,6 +262,7 @@ describe("campaign Analytics overview", () => {
       api.campaignAnalytics.listPosts,
       listArgs,
     );
+    expect(completePayments.page).toHaveLength(100);
     expect(completePayments.page.every((row) => row.spentAmount === 0)).toBe(true);
     await t.run(async (ctx) => {
       const payout = (await ctx.db
@@ -275,6 +276,7 @@ describe("campaign Analytics overview", () => {
     });
     const cappedPayments = await fixture.asCompany.query(api.campaignAnalytics.listPosts, listArgs);
     expect(cappedPayments.isPartial).toBe(true);
+    expect(cappedPayments.page).toHaveLength(100);
     expect(cappedPayments.page.every((row) => row.spentAmount === 0)).toBe(true);
   }, 15_000);
 });
@@ -407,17 +409,26 @@ describe("campaign Analytics financial history", () => {
       paymentStatus: "processing",
       transferredAt: START,
     });
-    await seedPayout(t, assignment._id, { postId, amount: 600, paymentStatus: "transferred" });
-    const result = await fixture.asCompany.query(api.campaignAnalytics.spendHistory, {
+    const range = {
       campaignId,
       from: START,
       to: START + 14 * DAY,
-    });
+    };
+    const result = await fixture.asCompany.query(api.campaignAnalytics.spendHistory, range);
     expect(result.points).toEqual([
       { at: START, spentAmount: 200 },
       { at: START + 7 * DAY, spentAmount: 300 },
     ]);
-    expect(result.isPartial).toBe(true);
+    expect(result.isPartial).toBe(false);
+    await seedPayout(t, assignment._id, { postId, amount: 600, paymentStatus: "transferred" });
+    const undated = await fixture.asCompany.query(api.campaignAnalytics.spendHistory, range);
+    expect(undated).toMatchObject({
+      points: [
+        { at: START, spentAmount: null },
+        { at: START + 7 * DAY, spentAmount: null },
+      ],
+      isPartial: true,
+    });
     expect(
       (await fixture.asCompany.query(api.campaignAnalytics.overview, { campaignId })).spentAmount,
     ).toBe(1_600);
@@ -439,14 +450,117 @@ describe("campaign Analytics financial history", () => {
     });
     const overview = await fixture.asCompany.query(api.campaignAnalytics.overview, { campaignId });
     expect(overview.isPartial).toBe(true);
-    expect(overview.spentAmount).toBeLessThan(100_100);
+    expect(overview).toMatchObject({ spentAmount: null, baseAmount: null, cpmAmount: null });
+    expect(overview.opportunities).toHaveLength(1);
+    expect(overview.opportunities[0]).toMatchObject({
+      spentAmount: null,
+      baseAmount: null,
+      cpmAmount: null,
+    });
     const history = await fixture.asCompany.query(api.campaignAnalytics.spendHistory, {
       campaignId,
       from: START,
       to: START + DAY,
     });
     expect(history.isPartial).toBe(true);
-    expect(history.points[0].spentAmount).toBeLessThan(100_100);
+    expect(history.points).toEqual([{ at: START, spentAmount: null }]);
+    const detail = await fixture.asCompany.query(api.campaignAnalytics.getPost, {
+      campaignId,
+      postId,
+      from: START,
+      to: START + DAY,
+    });
+    expect(detail).toMatchObject({
+      spentAmount: null,
+      baseAmount: null,
+      cpmAmount: null,
+      isPartial: true,
+    });
+  });
+
+  test("does not turn omitted invalid payments into zero or a financial subtotal", async () => {
+    const { t, fixture, postId, assignment, campaignId } = await setup();
+    const payoutId = await seedPayout(t, assignment._id, {
+      postId,
+      amount: 200,
+      paymentStatus: "transferred",
+      transferredAt: START,
+    });
+    await t.run((ctx) => ctx.db.patch("payouts", payoutId, { amount: -200 }));
+    for (const validAmount of [0, 100]) {
+      if (validAmount > 0)
+        await seedPayout(t, assignment._id, {
+          postId,
+          amount: validAmount,
+          paymentStatus: "transferred",
+          transferredAt: START,
+        });
+      const overview = await fixture.asCompany.query(api.campaignAnalytics.overview, {
+        campaignId,
+      });
+      expect(overview).toMatchObject({
+        spentAmount: null,
+        baseAmount: null,
+        cpmAmount: null,
+        isPartial: true,
+      });
+      expect(overview.opportunities[0]).toMatchObject({
+        spentAmount: null,
+        baseAmount: null,
+        cpmAmount: null,
+      });
+      const detail = await fixture.asCompany.query(api.campaignAnalytics.getPost, {
+        campaignId,
+        postId,
+        from: START,
+        to: START + DAY,
+      });
+      expect(detail).toMatchObject({
+        spentAmount: null,
+        baseAmount: null,
+        cpmAmount: null,
+        isPartial: true,
+      });
+      const history = await fixture.asCompany.query(api.campaignAnalytics.spendHistory, {
+        campaignId,
+        from: START,
+        to: START + DAY,
+      });
+      expect(history).toMatchObject({
+        points: [{ at: START, spentAmount: null }],
+        isPartial: true,
+      });
+    }
+  });
+
+  test("keeps confirmed unpaid totals and weekly buckets at zero", async () => {
+    const { fixture, postId, campaignId } = await setup();
+    const overview = await fixture.asCompany.query(api.campaignAnalytics.overview, { campaignId });
+    expect(overview).toMatchObject({
+      spentAmount: 0,
+      baseAmount: 0,
+      cpmAmount: 0,
+      isPartial: false,
+    });
+    const detail = await fixture.asCompany.query(api.campaignAnalytics.getPost, {
+      campaignId,
+      postId,
+      from: START,
+      to: START + DAY,
+    });
+    expect(detail).toMatchObject({ spentAmount: 0, baseAmount: 0, cpmAmount: 0, isPartial: false });
+    const history = await fixture.asCompany.query(api.campaignAnalytics.spendHistory, {
+      campaignId,
+      from: START,
+      to: START + 14 * DAY,
+    });
+    expect(history).toMatchObject({
+      points: [
+        { at: START, spentAmount: 0 },
+        { at: START + 7 * DAY, spentAmount: 0 },
+      ],
+      isPartial: false,
+    });
   });
 
   test("keeps truncated post spend unknown and sorts it after proven zero spend", async () => {
@@ -978,6 +1092,12 @@ describe("campaign Analytics scope and pagination", () => {
 
   test("only verified rows consume the current-post bound and larger results declare partial", async () => {
     const { t, fixture, postId, campaignId } = await setup();
+    await seedPayout(t, fixture.assignmentId, {
+      postId,
+      amount: 2_345,
+      paymentStatus: "transferred",
+      transferredAt: START,
+    });
     await t.run(async (ctx) => {
       const post = (await ctx.db.get("posts", postId))!;
       for (let index = 0; index < 201; index++)
@@ -1003,7 +1123,7 @@ describe("campaign Analytics scope and pagination", () => {
     });
     expect(
       await fixture.asCompany.query(api.campaignAnalytics.overview, { campaignId }),
-    ).toMatchObject({ postCount: 200, isPartial: true });
+    ).toMatchObject({ postCount: 200, spentAmount: 2_345, isPartial: true });
   });
 
   test("rejects reversed, oversized, or non-UTC ranges", async () => {

@@ -67,11 +67,16 @@ export function BudgetProgress({
   budget,
   label,
 }: {
-  spent: number;
+  spent: number | null;
   budget: number;
   label: string;
 }) {
-  if (budget <= 0) return <span className="text-body-sm text-gray-500">—</span>;
+  if (spent === null || budget <= 0)
+    return (
+      <span aria-label={`${label} unavailable`} className="text-body-sm text-gray-500">
+        —
+      </span>
+    );
   const percentage = (spent / budget) * 100;
   return (
     <Progress

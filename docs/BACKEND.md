@@ -534,19 +534,24 @@ visible. Values are USD minor units; unsupported currency rows are excluded and
 flag the result as partial. Opportunity budget use is opportunity paid spend divided
 by the shared campaign budget, not a separate opportunity allocation.
 
-When campaign payment reads are incomplete, post-list spend and component amounts
-are null rather than a possibly omitted or partial total. An indexed per-post
+When campaign payment reads are incomplete, overview, opportunity, and post-list
+spend and component amounts are null rather than a possibly omitted or partial total. An indexed per-post
 existence check still proves zero for posts with no successful transfers. Unknown
 spend sorts last in either direction and displays as unavailable; opening a post
-uses its separate bounded payment query. Complete campaign reads keep exact row
-amounts, including real zeros.
+uses its separate bounded payment query, which also returns null amounts when its
+own payment read is incomplete. Unrelated post, catalog, or metric-history limits
+do not invalidate complete payment totals. Complete reads keep exact amounts,
+including real zeros. Spend history returns null weekly amounts when successful
+transfers are omitted, invalid, or undated: those transfers cannot safely be
+assigned to a week, so neither a partial subtotal nor zero establishes weekly spend.
 
 **Performance and history.** Current verified active posts contribute their last
 stored counters even when their collection window has ended. No query initializes
 earnings, fetches X, or moves a collection cutoff. `postMetricSnapshots` stores the
 five optional counters with `observedAt`, `receivedAt`, and a stable per-post
-`sourceKey`. A retry reuses the original observation; changed payloads with the same
-key conflict. Missing counters remain absent. Internal `posts.engagementUpdatedAt` timestamps track
+`sourceKey`. A retry reuses the original observation without reapplying its counters;
+changed payloads with the same key conflict. This prevents an old delivery from
+overwriting a distinct observation with the same timestamp. Missing counters remain absent. Internal `posts.engagementUpdatedAt` timestamps track
 each engagement counter independently, so a newer views-only reading cannot block a
 delayed but newer likes observation. Existing `postViewSnapshots` continue
 to serve as immutable earnings evidence and can supply legacy views history; there
@@ -566,7 +571,10 @@ recovers to the prior known total; they do not replace it with an invented maxim
 History reads include pre-range evidence within the shared observation budget so
 changing the date range does not forget an unresolved regression. When that bounded
 read cannot establish the earlier views baseline, views remain unavailable and the
-result is partial rather than accepting a potentially lower total. Overview and post summaries
+result is partial rather than accepting a potentially lower total. Each in-range
+stream also checks its first omitted timestamp; views are unknown from that point
+onward, including days that would otherwise carry a stale total forward. Earlier
+fully observed points remain usable. Overview and post summaries
 still show the latest stored provider counters, so they can differ from a chart
 with an unavailable corrected reading. Engagement counters use the latest observed
 values, including corrections. The earnings regression hold and payment rules are
@@ -589,12 +597,22 @@ arriving after its window expires cannot refresh Analytics totals. Reads near th
 30-day earnings cutoff remain scheduled independently of campaign closure.
 Stored financial evidence and earned obligations remain available. Analytics
 history excludes observations beyond each post's known collection cutoff,
-including legacy views and the baseline used for a selected range. For posts with
+including legacy views and the baseline used for a selected range. Legacy financial
+views before the original `firstVerifiedAt` are also excluded. For posts with
 unknown original verification timing, it retains existing Analytics snapshots
 without importing ambiguous financial views. Tracking details return
 `trackingStopped` for persisted ineligibility separately from the nullable
 `trackingEndsAt`; the client handles elapsed time. Earnings agreements, settlement
 cutoffs, and their 30-day calculation window are unchanged.
+
+Video caption checks retain the provider counters and their original observation
+time on the verification record while content matching is pending. A successful
+match can promote them into current totals if the post is still eligible and no
+newer counter is stored. Failed or repeated completion cannot promote them again.
+These pre-verification counts are not fabricated into Analytics history or an
+earnings baseline at completion time; a later scheduled observation supplies
+in-window evidence. This does not fetch X again or restart the 32-day clock. Older
+pending records without retained counts rely on the normal scheduled collection.
 
 **Bounded reads.** The initial read model caps current posts at 200, successful
 payouts at 1,000, opportunities at 200, assignments at 500, and history
@@ -606,7 +624,8 @@ and authorization reads, below Convex's 4,096-range transaction limit. Freshness
 comes from the per-counter clocks written atomically with new metric observations;
 clockless legacy posts remain unknown because this table has no historical backfill.
 Post filtering/sorting applies to the bounded campaign dataset before page slicing,
-not just the browser's loaded rows. Cursors retain the remaining ordered IDs and bind company, campaign, filters, and
+not just the browser's loaded rows. Search is trimmed and lowercased before enforcing
+its 200-character limit. Cursors retain the remaining ordered IDs and bind company, campaign, filters, and
 sort. Later pages recheck current visibility, skipping removals without skipping the
 next surviving row. New posts enter on a return to the first page.
 These are deliberate initial scale limits; larger campaigns need persisted

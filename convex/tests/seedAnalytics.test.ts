@@ -65,8 +65,12 @@ test("seeds real Analytics queries with history and reconciled paid totals, keep
   const today = Math.floor(Date.now() / DAY) * DAY;
   const range = { campaignId: seeded.campaignId, from: today - 41 * DAY, to: today + DAY };
   const spend = await owner.query(api.campaignAnalytics.spendHistory, range);
-  expect(spend.points.filter((row) => row.spentAmount > 0).length).toBeGreaterThanOrEqual(5);
-  expect(spend.points.reduce((sum, row) => sum + row.spentAmount, 0)).toBe(175_840);
+  const knownSpend = spend.points.flatMap((row) =>
+    row.spentAmount === null ? [] : [row.spentAmount],
+  );
+  expect(knownSpend).toHaveLength(spend.points.length);
+  expect(knownSpend.filter((amount) => amount > 0).length).toBeGreaterThanOrEqual(5);
+  expect(knownSpend.reduce((sum, amount) => sum + amount, 0)).toBe(175_840);
   const performance = await owner.query(api.campaignAnalytics.performanceHistory, range);
   expect(performance.isPartial).toBe(false);
   expect(performance.points).toHaveLength(42);

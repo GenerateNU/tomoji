@@ -48,8 +48,9 @@ export function SpendTab({
     ...spendRange(now, Number(weeks)),
   });
   const points = history?.points ?? [];
-  const lastWeek = points.at(-1)?.spentAmount ?? 0;
-  const hasSpend = points.some((point) => point.spentAmount > 0);
+  const lastWeek = points.at(-1)?.spentAmount ?? null;
+  const hasSpend = points.some((point) => point.spentAmount !== null && point.spentAmount > 0);
+  const hasMissingSpend = history?.isPartial || points.some((point) => point.spentAmount === null);
   const money = (amount: number | null) => formatAmount(amount, data.currency);
   const axisMoney = (amount: number) =>
     new Intl.NumberFormat("en-US", {
@@ -59,14 +60,20 @@ export function SpendTab({
       maximumFractionDigits: 1,
     }).format(amount / 100);
   const maximum = chartCeiling(points.map((point) => point.spentAmount));
-  const baseDetail = `across ${data.paidPostCount} ${data.paidPostCount === 1 ? "post" : "posts"}`;
+  const baseDetail =
+    data.spentAmount === null
+      ? "Payment data unavailable"
+      : `across ${data.paidPostCount} ${data.paidPostCount === 1 ? "post" : "posts"}`;
   const opportunities = useAnalyticsSort(data.opportunities, {
     title: (row) => row.title,
     creators: (row) => row.creatorCount,
     base: (row) => row.baseAmount,
     cpm: (row) => row.cpmAmount,
     spent: (row) => row.spentAmount,
-    budget: (row) => (data.budgetAmount > 0 ? row.spentAmount / data.budgetAmount : null),
+    budget: (row) =>
+      row.spentAmount !== null && data.budgetAmount > 0
+        ? row.spentAmount / data.budgetAmount
+        : null,
   });
 
   return (
@@ -135,8 +142,12 @@ export function SpendTab({
           />
         ) : (
           <AnalyticsEmpty
-            title="No spend yet"
-            detail="Weekly spend appears once creators are paid."
+            title={hasMissingSpend ? "Spend history unavailable" : "No spend yet"}
+            detail={
+              hasMissingSpend
+                ? "Complete payment records are needed to show weekly spend."
+                : "Weekly spend appears once creators are paid."
+            }
           />
         )}
       </section>

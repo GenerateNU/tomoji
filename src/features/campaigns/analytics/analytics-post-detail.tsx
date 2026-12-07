@@ -355,11 +355,15 @@ export function AnalyticsPostDetail({
                     {money(spent)} of {money(post.paymentCapAmount)}
                   </span>
                 </div>
-                <Progress
-                  value={Math.min(100, Math.max(0, (spent / post.paymentCapAmount) * 100))}
-                  aria-label="Payment cap"
-                  aria-valuetext={`${money(spent)} of ${money(post.paymentCapAmount)}`}
-                />
+                {spent === null ? (
+                  <p className="text-body-xs text-gray-500">Payment cap progress unavailable</p>
+                ) : (
+                  <Progress
+                    value={Math.min(100, Math.max(0, (spent / post.paymentCapAmount) * 100))}
+                    aria-label="Payment cap"
+                    aria-valuetext={`${money(spent)} of ${money(post.paymentCapAmount)}`}
+                  />
+                )}
               </div>
             )}
           </div>

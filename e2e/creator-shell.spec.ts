@@ -163,8 +163,14 @@ for (const section of ["analytics", "creators"]) {
     page,
   }, testInfo) => {
     await page.setViewportSize({ width: 1512, height: 982 });
-    await page.addInitScript(() => localStorage.setItem("sidebar-collapsed", "false"));
+    await page.addInitScript(() => {
+      if (localStorage.getItem("sidebar-collapsed") === null)
+        localStorage.setItem("sidebar-collapsed", "false");
+    });
     await openShell(page, `campaigns/campaign-fixture/${section}?role=company`);
+    await page.evaluate(() => {
+      document.documentElement.dataset.shellDocument = "original";
+    });
 
     const sidebar = page.locator("aside[data-sidebar]");
     await expect(sidebar).toHaveAttribute("data-collapsed", "true");
@@ -188,9 +194,19 @@ for (const section of ["analytics", "creators"]) {
     });
 
     await page.setViewportSize({ width: 1512, height: 982 });
-    await page.goto("http://shell.test/?role=company");
+    await sidebar.getByRole("link", { name: "Company home", exact: true }).click();
+    await expect(page).toHaveURL("http://shell.test/");
+    expect(await page.evaluate(() => document.documentElement.dataset.shellDocument)).toBe(
+      "original",
+    );
+    expect(await page.evaluate(() => localStorage.getItem("sidebar-collapsed"))).toBe("false");
     await expect(sidebar).not.toHaveAttribute("data-collapsed", "true");
     await expect(sidebar.getByText("Fixture company", { exact: true })).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath(`company-${section}-restored-desktop.png`),
+      fullPage: true,
+      animations: "disabled",
+    });
   });
 }
 

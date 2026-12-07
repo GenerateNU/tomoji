@@ -1,5 +1,9 @@
 import { defineTable } from "convex/server";
 import { v } from "convex/values";
+import { postMetricCounters } from "./postMetricSnapshots.schema";
+
+/** The actual caption-check reading, retained until the video can be attributed. */
+export const postVerificationMetrics = postMetricCounters.extend({ observedAt: v.number() });
 
 export const postVerificationFailureReason = v.union(
   v.literal("transcription_failed"),
@@ -44,6 +48,7 @@ export const postVerificationsTable = defineTable({
   workflowId: v.optional(v.string()),
   deadlineAt: v.optional(v.number()),
   postedAt: v.number(),
+  initialMetrics: v.optional(postVerificationMetrics),
   startedAt: v.optional(v.number()),
   finishedAt: v.optional(v.number()),
   failureReason: v.optional(postVerificationFailureReason),

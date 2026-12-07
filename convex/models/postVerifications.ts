@@ -6,6 +6,8 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { apiError } from "../lib/errors";
 import { TRANSCRIPTION_TIMEOUT_MS } from "../lib/ai/transcriptionPolicy";
 import { compareTranscripts, durationsMatch } from "../lib/ai/transcriptMatch";
+import { isPostCollectingAnalytics } from "../lib/metricCollection";
+import { postVerificationMetrics } from "../schemas/postVerifications.schema";
 import type {
   postVerificationFailureReason,
   postVerificationOutcome,
@@ -21,6 +23,7 @@ export const publishedVideoEvidence = v.object({
   durationMs: v.number(),
   url: v.string(),
   postedAt: v.number(),
+  initialMetrics: v.optional(postVerificationMetrics),
 });
 
 export async function getPostVerification(
@@ -53,6 +56,7 @@ export async function startPostVerification(
     publishedDurationMs: published.durationMs,
     publishedVideoUrl: published.url,
     postedAt: published.postedAt,
+    initialMetrics: published.initialMetrics,
     status: "pending",
   });
   const deadlineAt = Date.now() + TRANSCRIPTION_TIMEOUT_MS;
@@ -143,6 +147,8 @@ export async function comparePostVerification(
   ctx: MutationCtx,
   verificationId: Id<"postVerifications">,
 ): Promise<void> {
+  // A workflow retry must not re-verify the post or promote its old counts again.
+  if ((await ctx.db.get("postVerifications", verificationId))?.status === "completed") return;
   const verification = await requireCurrentPostVerification(ctx, verificationId, "running");
   const approved = verification.approvedTranscriptId
     ? await ctx.db.get("mediaTranscripts", verification.approvedTranscriptId)
@@ -186,8 +192,49 @@ async function applyPostVerificationOutcome(
     videoCheck:
       outcome === "match" ? "match" : outcome === "uncertain" ? "manualReview" : "mismatch",
   });
-  if (outcome === "match")
+  if (outcome === "match") {
     await verifyPost(ctx, verification.postId, { postedAt: verification.postedAt });
+    await promoteVerifiedVideoCounts(ctx, verification);
+  }
+}
+
+/**
+ * A successful content match makes the earlier caption counts attributable to
+ * this post. Keep their real clock in current totals only: they were not observed
+ * at verification and cannot create post-verification history or an earnings baseline.
+ */
+async function promoteVerifiedVideoCounts(
+  ctx: MutationCtx,
+  verification: Doc<"postVerifications">,
+): Promise<void> {
+  const observed = verification.initialMetrics;
+  if (observed === undefined) return;
+  const post = await ctx.db.get("posts", verification.postId);
+  if (post === null) return;
+  const submission = await ctx.db.get("submissions", post.submissionId);
+  const assignment = submission ? await ctx.db.get("assignments", submission.assignmentId) : null;
+  const campaign = await ctx.db.get("campaigns", post.campaignId);
+  if (!isPostCollectingAnalytics(post, assignment, campaign, Date.now())) return;
+
+  const patch: Partial<Doc<"posts">> = {};
+  if (
+    observed.views !== undefined &&
+    (post.viewsUpdatedAt === undefined || observed.observedAt > post.viewsUpdatedAt)
+  ) {
+    patch.views = observed.views;
+    patch.viewsUpdatedAt = observed.observedAt;
+  }
+  const engagementUpdatedAt = { ...post.engagementUpdatedAt };
+  for (const field of ["likes", "comments", "reposts", "quotes"] as const) {
+    const value = observed[field];
+    const currentTime = engagementUpdatedAt[field];
+    if (value === undefined || (currentTime !== undefined && observed.observedAt <= currentTime))
+      continue;
+    patch[field] = value;
+    engagementUpdatedAt[field] = observed.observedAt;
+    patch.engagementUpdatedAt = engagementUpdatedAt;
+  }
+  if (Object.keys(patch).length > 0) await ctx.db.patch("posts", post._id, patch);
 }
 
 /** A terminal failure leaves the post for a person and is safe to repeat. */

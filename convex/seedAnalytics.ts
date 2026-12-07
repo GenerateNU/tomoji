@@ -261,7 +261,7 @@ export const run = internalMutation({
     historicalPosts: v.number(),
     successfulPayments: v.number(),
     pendingPayments: v.number(),
-    spentAmount: v.number(),
+    spentAmount: v.union(v.number(), v.null()),
     baseAmount: v.union(v.number(), v.null()),
     cpmAmount: v.union(v.number(), v.null()),
   }),

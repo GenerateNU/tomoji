@@ -49,8 +49,8 @@ export function PerformanceTab({
   const hasMetric = values.some((value) => value !== null && value > 0);
   const hasMissing = values.some((value) => value === null);
   const metricLabel = ANALYTICS_METRICS.find((item) => item.value === metric)!.label;
-  const costPerThousand = (spent: number, views: number | null) =>
-    views !== null && views > 0 ? (spent / views) * 1000 : null;
+  const costPerThousand = (spent: number | null, views: number | null) =>
+    spent !== null && views !== null && views > 0 ? (spent / views) * 1000 : null;
   const opportunities = useAnalyticsSort(data.opportunities, {
     title: (row) => row.title,
     posts: (row) => row.postCount,

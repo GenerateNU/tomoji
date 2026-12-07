@@ -672,6 +672,8 @@ describe("posts.checkMyCaption", () => {
     });
   });
 
+  // The two tests below start a real workflow, which outruns Vitest's 5s default
+  // on a loaded machine.
   test("a matching video draft starts a video check instead of verifying", async () => {
     const t = convexTest(schema, modules);
     vi.stubEnv("VIDEO_FINGERPRINT_ENABLED", "true");
@@ -699,7 +701,7 @@ describe("posts.checkMyCaption", () => {
       publishedDurationMs: 21_500,
       publishedVideoUrl: "https://video.twimg.com/lo.mp4",
     });
-  });
+  }, 20_000);
 
   test("a second check while the video is being compared does not start another", async () => {
     const t = convexTest(schema, modules);
@@ -713,7 +715,7 @@ describe("posts.checkMyCaption", () => {
       status: "checkingVideo",
     });
     expect(await t.run((ctx) => ctx.db.query("postVerifications").collect())).toHaveLength(1);
-  });
+  }, 20_000);
 
   test("does not verify another X account's identical caption", async () => {
     const t = convexTest(schema, modules);

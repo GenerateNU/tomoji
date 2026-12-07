@@ -18,6 +18,7 @@ export function BirthdateField({
   disabled,
   error,
   autoFocus,
+  onBlur,
 }: {
   id: string;
   value: string;
@@ -25,6 +26,8 @@ export function BirthdateField({
   disabled?: boolean;
   error?: string;
   autoFocus?: boolean;
+  /** Called when focus leaves the whole field, not when moving between its parts. */
+  onBlur?: () => void;
 }) {
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const calendar = useRef<HTMLInputElement>(null);
@@ -58,6 +61,9 @@ export function BirthdateField({
         className="flex h-11.75 items-center rounded-sm border border-gray-300 bg-gray-0 px-2.5 text-body transition-shadow focus-within:border-blue-primary focus-within:inset-ring focus-within:inset-ring-blue-primary focus-within:ring-4 focus-within:ring-blue-primary/25 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-40 data-[invalid=true]:border-red-600 data-[invalid=true]:bg-red-50 data-[invalid=true]:inset-ring data-[invalid=true]:inset-ring-red-600 data-[invalid=true]:focus-within:ring-red-600/25"
         onClick={(event) => {
           if (event.target === event.currentTarget) focusSegment(0);
+        }}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) onBlur?.();
         }}
       >
         <span className="relative mr-2 size-7 shrink-0">

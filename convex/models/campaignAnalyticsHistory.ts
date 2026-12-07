@@ -22,7 +22,6 @@ import {
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
 const SNAPSHOT_LIMIT = 6_000;
-const BASELINE_LIMIT = 8;
 
 export function requireAnalyticsRange({ from, to }: Pick<AnalyticsRange, "from" | "to">) {
   if (
@@ -100,6 +99,14 @@ export async function getCampaignSpendHistory(
 type Observation = { at: number; metrics: Partial<Record<(typeof metricNames)[number], number>> };
 type HistoryBudget = { remaining: number; isPartial: boolean };
 
+function withinHistoryBudget<T>(rows: T[], budget: HistoryBudget) {
+  const isComplete = rows.length <= budget.remaining;
+  if (!isComplete) budget.isPartial = true;
+  const retained = rows.slice(0, budget.remaining);
+  budget.remaining -= retained.length;
+  return { rows: retained, isComplete };
+}
+
 /** Financial evidence can continue after analytics stops; only known in-window readings belong here. */
 export function analyticsHistoryWindow(
   post: Doc<"posts">,
@@ -126,22 +133,30 @@ async function observationsForPost(
   // Collection includes the exact 32-day boundary; range.to remains exclusive.
   const to = Math.min(range.to, window.endsAt === null ? range.to : window.endsAt + 1);
   const baselineEnd = Math.min(range.from, to);
-  const baselineRows = await ctx.db
-    .query("postMetricSnapshots")
-    .withIndex("by_postId_and_observedAt", (q) =>
-      q.eq("postId", postId).lt("observedAt", baselineEnd),
-    )
-    .order("desc")
-    .take(BASELINE_LIMIT + 1);
+  // The latest baseline alone cannot prove that a views regression recovered.
+  // Read its prior evidence within the same budget as the selected range.
+  const baseline = withinHistoryBudget(
+    await ctx.db
+      .query("postMetricSnapshots")
+      .withIndex("by_postId_and_observedAt", (q) =>
+        q.eq("postId", postId).lt("observedAt", baselineEnd),
+      )
+      .order("desc")
+      .take(budget.remaining + 1),
+    budget,
+  );
   const viewBaseline = window.allowLegacyViews
-    ? await ctx.db
-        .query("postViewSnapshots")
-        .withIndex("by_postId_and_observedAt", (q) =>
-          q.eq("postId", postId).lt("observedAt", baselineEnd),
-        )
-        .order("desc")
-        .first()
-    : null;
+    ? withinHistoryBudget(
+        await ctx.db
+          .query("postViewSnapshots")
+          .withIndex("by_postId_and_observedAt", (q) =>
+            q.eq("postId", postId).lt("observedAt", baselineEnd),
+          )
+          .order("desc")
+          .take(budget.remaining + 1),
+        budget,
+      )
+    : { rows: [], isComplete: true };
   const map = new Map<number, Observation>();
   function add(at: number, values: Partial<Record<(typeof metricNames)[number], number>>) {
     const current = map.get(at) ?? { at, metrics: {} };
@@ -152,15 +167,8 @@ async function observationsForPost(
     }
     map.set(at, current);
   }
-  if (viewBaseline) add(viewBaseline.observedAt, { views: viewBaseline.views });
-  // More old rows don't imply a missing baseline if the retained readings cover every counter.
-  const baselineKnown = new Set<string>();
-  for (const row of baselineRows.slice(0, BASELINE_LIMIT).reverse()) {
-    add(row.observedAt, row);
-    for (const key of metricNames) if (row[key] !== undefined) baselineKnown.add(key);
-  }
-  if (baselineRows.length > BASELINE_LIMIT && baselineKnown.size < metricNames.length)
-    budget.isPartial = true;
+  for (const row of viewBaseline.rows.reverse()) add(row.observedAt, { views: row.views });
+  for (const row of baseline.rows.reverse()) add(row.observedAt, row);
   if (to > range.from && budget.remaining > 0) {
     const rows = await ctx.db
       .query("postMetricSnapshots")
@@ -188,16 +196,25 @@ async function observationsForPost(
     }
     budget.remaining -= Math.min(rows.length, budget.remaining);
   } else if (window.allowLegacyViews && to > range.from) budget.isPartial = true;
-  return [...map.values()].sort((a, b) => a.at - b.at);
+  return {
+    observations: [...map.values()].sort((a, b) => a.at - b.at),
+    // If earlier evidence was omitted, no retained value can prove recovery.
+    viewsBaselineComplete: baseline.isComplete && viewBaseline.isComplete,
+  };
 }
 
 /** Keep regressing views unknown until the previously observed total is recovered. */
-function applyObservation(metrics: Metrics, observation: Observation, highestViews: number | null) {
+function applyObservation(
+  metrics: Metrics,
+  observation: Observation,
+  highestViews: number | null,
+  viewsBaselineComplete: boolean,
+) {
   for (const key of metricNames) {
     const value = observation.metrics[key];
     if (value === undefined) continue;
     if (key === "views") {
-      if (highestViews !== null && value < highestViews) {
+      if (!viewsBaselineComplete || (highestViews !== null && value < highestViews)) {
         metrics.views = null;
         continue;
       }
@@ -212,6 +229,7 @@ function applyObservation(metrics: Metrics, observation: Observation, highestVie
 function dailyRecordedTotals(
   observations: Observation[],
   range: Pick<AnalyticsRange, "from" | "to">,
+  viewsBaselineComplete: boolean,
 ): MetricPoint[] {
   const metrics = unknownMetrics();
   let highestViews: number | null = null;
@@ -219,7 +237,12 @@ function dailyRecordedTotals(
   const result: MetricPoint[] = [];
   for (let at = range.from; at < range.to; at += DAY) {
     for (; index < observations.length && observations[index].at < at + DAY; index++)
-      highestViews = applyObservation(metrics, observations[index], highestViews);
+      highestViews = applyObservation(
+        metrics,
+        observations[index],
+        highestViews,
+        viewsBaselineComplete,
+      );
     // A missed collection or an expired window retains the last recorded total.
     // This is not an estimate of activity on X since that observation.
     result.push({ at, metrics: { ...metrics } });
@@ -243,14 +266,14 @@ export async function getCampaignPerformanceHistory(
   for (const post of posts) {
     const submission = await ctx.db.get("submissions", post.submissionId);
     const assignment = submission ? await joins.assignment(submission.assignmentId) : null;
-    const observations = await observationsForPost(
+    const { observations, viewsBaselineComplete } = await observationsForPost(
       ctx,
       post._id,
       args,
       budget,
       analyticsHistoryWindow(post, assignment, campaign),
     );
-    const daily = dailyRecordedTotals(observations, args);
+    const daily = dailyRecordedTotals(observations, args, viewsBaselineComplete);
     updateTimes.push(observations.at(-1)?.at ?? null);
     for (const [index, point] of daily.entries()) {
       for (const key of metricNames) {
@@ -283,17 +306,28 @@ export async function getPostMetricHistory(
 ) {
   requireAnalyticsRange(range);
   const budget: HistoryBudget = { remaining: SNAPSHOT_LIMIT, isPartial: false };
-  const observations = await observationsForPost(ctx, post._id, range, budget, window);
+  const { observations, viewsBaselineComplete } = await observationsForPost(
+    ctx,
+    post._id,
+    range,
+    budget,
+    window,
+  );
   const points: MetricPoint[] = [];
+  const baselineMetrics = unknownMetrics();
   let highestViews: number | null = null;
-  for (const observation of observations) {
+  for (const [index, observation] of observations.entries()) {
+    const isBaseline = observation.at < range.from;
+    const metrics = isBaseline ? baselineMetrics : unknownMetrics();
+    highestViews = applyObservation(metrics, observation, highestViews, viewsBaselineComplete);
+    // Earlier readings establish recovery state, not extra points outside the
+    // selected range. Keep only the last known cumulative baseline on the chart.
+    if (isBaseline && (observations[index + 1]?.at ?? Infinity) < range.from) continue;
     const previous = points.at(-1);
     if (previous && Math.floor(observation.at / DAY) - Math.floor(previous.at / DAY) > 1) {
       points.push({ at: Math.floor(previous.at / DAY) * DAY + DAY, metrics: unknownMetrics() });
     }
-    const metrics = unknownMetrics();
-    highestViews = applyObservation(metrics, observation, highestViews);
-    points.push({ at: observation.at, metrics });
+    points.push({ at: observation.at, metrics: { ...metrics } });
   }
   return { history: points, isPartial: budget.isPartial };
 }

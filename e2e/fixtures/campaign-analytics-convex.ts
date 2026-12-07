@@ -134,11 +134,23 @@ function submissionRounds(): Submission[] {
   }).reverse();
 }
 
+/** Synthetic pagination IDs retain their source so detail reads resolve the same record. */
+function postSources() {
+  return fixture.mode === "pagination"
+    ? Array.from({ length: 23 }, (_, index) => ({
+        source: sampleAnalytics.posts[index % sampleAnalytics.posts.length],
+        id: `post${index}`,
+        title: `Assignment ${String(index + 1).padStart(2, "0")}`,
+      }))
+    : sampleAnalytics.posts.map((source) => ({ source, id: source.id, title: source.title }));
+}
+
 function postRows(): PostRow[] {
   if (fixture.mode === "empty" || fixture.mode === "closed-empty") return [];
-  const posts = sampleAnalytics.posts.map((post): PostRow => ({
+  return postSources().map(({ source: post, id, title }): PostRow => ({
     ...post,
-    id: post.id as Id<"posts">,
+    id: id as Id<"posts">,
+    title,
     xPostId: `190000000000${post.id.slice(-1)}`,
     assignmentId: `assignment-${post.id}` as Id<"assignments">,
     deliverableId: `deliverable-${post.id}` as Id<"deliverables">,
@@ -157,16 +169,14 @@ function postRows(): PostRow[] {
       fixture.mode === "missing"
         ? missingMetrics
         : { ...post.metrics, views: post.metrics.views + viewIncrease },
-    spentAmount: post.baseAmount + post.cpmAmount,
+    spentAmount:
+      fixture.mode === "partial-spend" && post.id === "sample-priya-debugging"
+        ? null
+        : fixture.mode === "partial-spend" && post.id === "sample-linda-launch"
+          ? 0
+          : post.baseAmount + post.cpmAmount,
     updatedAt: fixtureNow - 7_200_000,
   }));
-  return fixture.mode === "pagination"
-    ? Array.from({ length: 23 }, (_, index) => ({
-        ...posts[index % 3],
-        id: `post${index}` as Id<"posts">,
-        title: `Assignment ${String(index + 1).padStart(2, "0")}`,
-      }))
-    : posts;
 }
 function overview(): Overview {
   const empty = fixture.mode === "empty" || fixture.mode === "closed-empty";
@@ -191,7 +201,7 @@ function overview(): Overview {
     trackingStopped: empty,
     trackingEndsAt: empty ? null : trackingEnd(),
     missingMetricPosts: fixture.mode === "missing" ? 3 : 0,
-    isPartial: fixture.mode === "partial",
+    isPartial: fixture.mode === "partial" || fixture.mode === "partial-spend",
     opportunities: groupOpportunities(
       empty ? [] : sampleAnalytics.posts,
       empty ? [] : sampleAnalytics.opportunities,
@@ -331,6 +341,7 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
     posts = posts.sort((a, b) => {
       const x = value(a),
         y = value(b);
+      if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
       return (
         (typeof x === "string" && typeof y === "string"
           ? x.localeCompare(y)
@@ -344,16 +355,19 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
       totalCount: posts.length,
       isDone: next >= posts.length,
       continueCursor: String(next),
-      isPartial: false,
+      isPartial: fixture.mode === "partial-spend",
     };
   }
   if (name === "campaignAnalytics:getPost") {
     if (fixture.mode === "detail-loading") return undefined;
     if (fixture.mode === "detail-error") throw new ConvexError({ code: "not_found" });
     const post = postRows().find((item) => item.id === params.postId)!;
-    const original = sampleAnalytics.posts.find((item) => item.id === post.id)!;
+    const original = postSources().find((item) => item.id === post.id)!.source;
     return {
       ...post,
+      spentAmount: post.spentAmount ?? original.baseAmount + original.cpmAmount,
+      baseAmount: post.spentAmount === 0 ? 0 : original.baseAmount,
+      cpmAmount: post.spentAmount === 0 ? 0 : original.cpmAmount,
       caption: original.caption,
       mediaId: fixture.mode === "media" ? ("video1" as Id<"mediaUploads">) : null,
       fixedFeeAmount: original.baseAmount,

@@ -255,6 +255,25 @@ describe("campaign Analytics overview", () => {
       isPartial: true, // The opportunity/assignment catalogs exceed their own bounds.
     });
     expect(result.creators).toHaveLength(200);
+    const listArgs = { campaignId, paginationOpts: { cursor: null, numItems: 100 } };
+    const completePayments = await fixture.asCompany.query(
+      api.campaignAnalytics.listPosts,
+      listArgs,
+    );
+    expect(completePayments.page.every((row) => row.spentAmount === 0)).toBe(true);
+    await t.run(async (ctx) => {
+      const payout = (await ctx.db
+        .query("payouts")
+        .withIndex("by_campaignId_and_paymentStatus", (q) =>
+          q.eq("campaignId", campaignId).eq("paymentStatus", "transferred"),
+        )
+        .first())!;
+      const { _id, _creationTime, ...fields } = payout;
+      await ctx.db.insert("payouts", { ...fields, sourceKey: "overflow-payment" });
+    });
+    const cappedPayments = await fixture.asCompany.query(api.campaignAnalytics.listPosts, listArgs);
+    expect(cappedPayments.isPartial).toBe(true);
+    expect(cappedPayments.page.every((row) => row.spentAmount === 0)).toBe(true);
   });
 });
 
@@ -426,6 +445,65 @@ describe("campaign Analytics financial history", () => {
     });
     expect(history.isPartial).toBe(true);
     expect(history.points[0].spentAmount).toBeLessThan(100_100);
+  });
+
+  test("keeps truncated post spend unknown and sorts it after proven zero spend", async () => {
+    const { t, fixture, postId, assignment, campaignId } = await setup();
+    const unpaidPostId = await seedPost(t, assignment._id);
+    const newerPaidPostId = await seedPost(t, assignment._id);
+    const payoutId = await seedPayout(t, assignment._id, {
+      postId,
+      amount: 10_000,
+      paymentStatus: "transferred",
+      transferredAt: START,
+    });
+    await seedPayout(t, assignment._id, { postId: unpaidPostId, paymentStatus: "processing" });
+    const complete = await fixture.asCompany.query(api.campaignAnalytics.listPosts, {
+      campaignId,
+      sort: "spent",
+      direction: "desc",
+      paginationOpts: { cursor: null, numItems: 10 },
+    });
+    expect(complete.isPartial).toBe(false);
+    expect(complete.page[0]).toMatchObject({ id: postId, spentAmount: 10_000 });
+    expect(complete.page.find((row) => row.id === unpaidPostId)?.spentAmount).toBe(0);
+    await t.run(async (ctx) => {
+      const payout = (await ctx.db.get("payouts", payoutId))!;
+      const { _id, _creationTime, ...fields } = payout;
+      for (let index = 0; index < 1_000; index++)
+        await ctx.db.insert("payouts", {
+          ...fields,
+          postId: newerPaidPostId,
+          transferredAt: START + index + 1,
+          sourceKey: `newer-payment:${index}`,
+        });
+    });
+
+    for (const direction of ["asc", "desc"] as const) {
+      const result = await fixture.asCompany.query(api.campaignAnalytics.listPosts, {
+        campaignId,
+        sort: "spent",
+        direction,
+        paginationOpts: { cursor: null, numItems: 10 },
+      });
+      expect(result.isPartial).toBe(true);
+      expect(result.page[0]).toMatchObject({ id: unpaidPostId, spentAmount: 0 });
+      for (const id of [postId, newerPaidPostId])
+        expect(result.page.find((row) => row.id === id)).toMatchObject({
+          spentAmount: null,
+          baseAmount: null,
+          cpmAmount: null,
+        });
+    }
+    // The separate post lookup can still establish the omitted post's actual total.
+    expect(
+      await fixture.asCompany.query(api.campaignAnalytics.getPost, {
+        campaignId,
+        postId,
+        from: START,
+        to: START + DAY,
+      }),
+    ).toMatchObject({ spentAmount: 10_000, isPartial: false });
   });
 });
 

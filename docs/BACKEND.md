@@ -534,6 +534,13 @@ visible. Values are USD minor units; unsupported currency rows are excluded and
 flag the result as partial. Opportunity budget use is opportunity paid spend divided
 by the shared campaign budget, not a separate opportunity allocation.
 
+When campaign payment reads are incomplete, post-list spend and component amounts
+are null rather than a possibly omitted or partial total. An indexed per-post
+existence check still proves zero for posts with no successful transfers. Unknown
+spend sorts last in either direction and displays as unavailable; opening a post
+uses its separate bounded payment query. Complete campaign reads keep exact row
+amounts, including real zeros.
+
 **Performance and history.** Current verified active posts contribute their last
 stored counters even when their collection window has ended. No query initializes
 earnings, fetches X, or moves a collection cutoff. `postMetricSnapshots` stores the
@@ -555,9 +562,11 @@ never copied into earlier history.
 
 A lower views observation remains untouched in provider and earnings evidence.
 Campaign and post-detail view charts leave it unavailable until an observation
-recovers to the prior known total in the retained evidence; they do not replace it
-with an invented maximum. This conservative display check is bounded by the loaded
-history and baseline, not a global historical maximum. Overview and post summaries
+recovers to the prior known total; they do not replace it with an invented maximum.
+History reads include pre-range evidence within the shared observation budget so
+changing the date range does not forget an unresolved regression. When that bounded
+read cannot establish the earlier views baseline, views remain unavailable and the
+result is partial rather than accepting a potentially lower total. Overview and post summaries
 still show the latest stored provider counters, so they can differ from a chart
 with an unavailable corrected reading. Engagement counters use the latest observed
 values, including corrections. The earnings regression hold and payment rules are
@@ -588,7 +597,7 @@ without importing ambiguous financial views. Tracking details return
 cutoffs, and their 30-day calculation window are unchanged.
 
 **Bounded reads.** The initial read model caps current posts at 200, successful
-payouts at 1,000, opportunities at 200, assignments at 500, and in-range history
+payouts at 1,000, opportunities at 200, assignments at 500, and history
 observations at 6,000 across a request. It reports `isPartial` on truncation or
 unsupported/inconsistent financial data; the UI must keep that warning visible.
 Overview joins only the parent and creator-name fields it needs. At the full payout

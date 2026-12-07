@@ -22,7 +22,14 @@ test.use({
 });
 
 /** Production components with local service responses; these are fixture-based previews. */
-async function openAnalytics(page: Page, scenario = "company") {
+async function openAnalytics(
+  page: Page,
+  scenario = "company",
+  { useInstalledClock = false }: { useInstalledClock?: boolean } = {},
+) {
+  // Keep fixed sample history inside the reporting range, regardless of the run date.
+  // Freshness tests install their own advancing clock before opening the fixture.
+  if (!useInstalledClock) await page.clock.setFixedTime(new Date("2026-12-05T17:00:00Z"));
   await page.route("http://campaign-analytics.test/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/mock-upload") await route.fulfill({ status: 204 });
@@ -131,7 +138,7 @@ test("ages passive freshness through rounded buckets and receives scheduled obse
   page,
 }, testInfo) => {
   await page.clock.install({ time: new Date("2026-12-05T17:00:00Z") });
-  await openAnalytics(page, "ongoing");
+  await openAnalytics(page, "ongoing", { useInstalledClock: true });
   const header = analyticsHeader(page);
   const observedAt = Date.parse("2026-12-05T17:01:00Z");
   await page.clock.pauseAt(observedAt);
@@ -184,7 +191,7 @@ test("switches to the last observation date when post windows expire and keeps i
   page,
 }, testInfo) => {
   await page.clock.install({ time: new Date("2026-12-05T17:00:00Z") });
-  await openAnalytics(page, "ongoing");
+  await openAnalytics(page, "ongoing", { useInstalledClock: true });
   const header = analyticsHeader(page);
   // Just after midnight UTC verifies that the date is independent of the viewer's timezone.
   await page.evaluate(() =>
@@ -215,7 +222,7 @@ test("keeps collecting after campaign closure until the posts own windows expire
   page,
 }) => {
   await page.clock.install({ time: new Date("2026-12-05T17:00:00Z") });
-  await openAnalytics(page, "ongoing");
+  await openAnalytics(page, "ongoing", { useInstalledClock: true });
   const header = analyticsHeader(page);
   await expect(header).toContainText("Updated 2 hours ago from");
   await page.clock.pauseAt(Date.parse("2026-12-05T17:10:01Z"));
@@ -402,6 +409,19 @@ test("opens post performance and spend details and restores keyboard focus", asy
     await dialog.getByRole("heading", { name: "Spend", exact: true }).scrollIntoViewIfNeeded();
     await expect(dialog.getByRole("heading", { name: "Spend", exact: true })).toBeInViewport();
   }
+});
+
+test("keeps fixture post history visible after the sample dates have aged out", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date("2027-01-13T14:00:00Z"));
+  await openAnalytics(page);
+  await page.getByRole("tab", { name: /^Posts/ }).click();
+  await page.getByRole("button", { name: "Debugging with Opus", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Debugging with Opus", exact: true });
+  await expect(
+    dialog.getByRole("figure", { name: "Post views over time", exact: true }),
+  ).toBeVisible();
 });
 
 test("withholds campaign reads until a company account is ready", async ({ page }) => {
@@ -632,6 +652,16 @@ test("keeps transferred spend independent of paginated current posts and uses th
   await expect(rows).toHaveCount(20);
   await page.getByRole("button", { name: "Next", exact: true }).click();
   await expect(rows).toHaveCount(3);
+  const detailTrigger = rows.first().getByRole("button").first();
+  const detailTitle = await detailTrigger.textContent();
+  await detailTrigger.click();
+  const detail = page.getByRole("dialog", { name: detailTitle!, exact: true });
+  await expect(detail.getByRole("heading", { name: "Performance", exact: true })).toBeVisible();
+  await expect(
+    detail.getByRole("figure", { name: "Post views over time", exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(detail).toBeHidden();
   await page.getByRole("searchbox").fill("Assignment 01");
   await expect(rows).toHaveCount(1);
   await expect(page.getByRole("navigation", { name: "Campaign posts pages" })).toBeHidden();
@@ -688,6 +718,46 @@ test("shows missing observations as unavailable and gaps rather than fabricated 
       exact: true,
     }),
   ).toBeVisible();
+});
+
+test("distinguishes unavailable post spend from known zero when payment history is partial", async ({
+  page,
+}, testInfo) => {
+  await openAnalytics(page, "partial-spend");
+  await page.getByRole("tab", { name: /^Posts/ }).click();
+  const table = page.getByRole("table", { name: /Campaign posts/ });
+  const unknown = table.getByRole("row", {
+    name: "Debugging with Opus by Priya Raman",
+    exact: true,
+  });
+  const unpaid = table.getByRole("row", {
+    name: "Launch-day thread by Linda Alvarez",
+    exact: true,
+  });
+  await expect(unknown.getByRole("cell").last()).toHaveText("—");
+  await expect(unpaid.getByRole("cell").last()).toHaveText("$0");
+  await expect(
+    page
+      .getByText("Some records could not be included. These figures are partial.", { exact: true })
+      .first(),
+  ).toBeVisible();
+  for (const direction of ["ascending", "descending"]) {
+    await table.getByRole("button", { name: "Spent", exact: true }).click();
+    await expect(table.getByRole("columnheader", { name: "Spent", exact: true })).toHaveAttribute(
+      "aria-sort",
+      direction,
+    );
+    await expect(table.locator("tbody tr").last()).toHaveAttribute(
+      "aria-label",
+      "Debugging with Opus by Priya Raman",
+    );
+  }
+  await page.screenshot({ path: testInfo.outputPath("partial-spend-desktop.png"), fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await unknown.getByRole("cell").last().scrollIntoViewIfNeeded();
+  await expect(unknown.getByRole("cell").last()).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath("partial-spend-mobile.png"), fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
 test("loads a reactive detail lazily and opens authorized company assignment and dispute flows", async ({

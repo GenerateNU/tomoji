@@ -243,6 +243,10 @@ the shared campaign budget. Performance uses current verified active posts, reta
 their last stored counters after regular collection ends. Missing counters and
 unavailable payment-component splits display as unavailable, not zero. Partial
 results are labeled rather than silently treated as complete campaign totals.
+When campaign payment reads are incomplete, the Posts table shows **—** for
+unestablished spend totals and sorts those rows last in either direction. Posts
+proven to have no successful transfers still show **$0**. Opening a post reads its
+payments separately, so its detail may establish an amount unavailable in the list.
 
 Amounts are currency minor units. Spend range selection covers the past 4, 6, or
 12 UTC weeks; summary cards cover the campaign's full retained payment history.

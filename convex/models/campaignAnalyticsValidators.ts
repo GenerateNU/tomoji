@@ -84,7 +84,7 @@ export const analyticsPostRow = v.object({
   postedAt: nullableNumber,
   url: v.string(),
   metrics: analyticsMetrics,
-  spentAmount: v.number(),
+  spentAmount: nullableNumber,
   baseAmount: nullableNumber,
   cpmAmount: nullableNumber,
   updatedAt: nullableNumber,
@@ -115,6 +115,8 @@ export type PostPage = Infer<typeof analyticsPostPage>;
 export const analyticsPostLookup = analyticsRange.extend({ postId: v.id("posts") });
 export type PostLookup = Infer<typeof analyticsPostLookup>;
 export const analyticsPostDetail = analyticsPostRow.extend({
+  // Details read payments by post rather than relying on the campaign-wide cap.
+  spentAmount: v.number(),
   caption: v.union(v.string(), v.null()),
   mediaId: v.union(v.id("mediaUploads"), v.null()),
   fixedFeeAmount: nullableNumber,

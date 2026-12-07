@@ -268,14 +268,23 @@ export const run = internalMutation({
   handler: async (ctx, { companyAdminEmail }) => {
     requireDevSeed();
     const { user, admin, company } = await requireAdmin(ctx, companyAdminEmail);
+    const seed = await ctx.db
+      .query("analyticsDemoSeeds")
+      .withIndex("by_companyId", (q) => q.eq("companyId", company._id))
+      .unique();
+    if (seed) {
+      const campaign = await ctx.db.get("campaigns", seed.campaignId);
+      if (!campaign || campaign.companyId !== company._id)
+        throw apiError("invalid_state", { reason: "analytics_demo_changed" });
+      return { created: false, ...(await summary(ctx, company._id, campaign._id)) };
+    }
     const campaigns = bounded(
       await ctx.db
         .query("campaigns")
         .withIndex("by_companyId", (q) => q.eq("companyId", company._id))
         .take(LIMIT + 1),
     );
-    const existing = campaigns.find((row) => row.description === MARKER);
-    if (existing) return { created: false, ...(await summary(ctx, company._id, existing._id)) };
+    // Never adopt unregistered campaigns, including demos made before the registry existed.
     if (campaigns.some((row) => row.title === TITLE))
       throw apiError("conflict", { reason: "analytics_demo_title_in_use" });
     const today = Math.floor(Date.now() / DAY) * DAY;
@@ -288,6 +297,7 @@ export const run = internalMutation({
       budgetCents: 2_500_000,
       closedAt: today - DAY,
     });
+    await ctx.db.insert("analyticsDemoSeeds", { companyId: company._id, campaignId });
     const campaign = (await ctx.db.get("campaigns", campaignId))!;
     const creatorIds = [];
     for (let index = 0; index < 3; index++)
@@ -372,7 +382,7 @@ export const run = internalMutation({
   },
 });
 
-/** Removes this marked demo and its rows; refuses real campaigns and changed provider state. */
+/** Removes a registered demo and its rows; refuses real campaigns and changed provider state. */
 export const clear = internalMutation({
   args: { ...accountArgs, campaignId: v.id("campaigns") },
   returns: v.object({ deleted: v.boolean() }),
@@ -382,7 +392,11 @@ export const clear = internalMutation({
     const campaign = await ctx.db.get("campaigns", campaignId);
     if (!campaign) return { deleted: false };
     if (campaign.companyId !== company._id) throw apiError("not_found", { resource: "campaign" });
-    if (campaign.description !== MARKER)
+    const seed = await ctx.db
+      .query("analyticsDemoSeeds")
+      .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+      .unique();
+    if (!seed || seed.companyId !== company._id)
       throw apiError("invalid_state", { reason: "not_analytics_demo" });
     const assignments = bounded(
       await ctx.db
@@ -522,6 +536,7 @@ export const clear = internalMutation({
       await ctx.db.delete("users", user._id);
     }
     await ctx.db.delete("campaigns", campaignId);
+    await ctx.db.delete("analyticsDemoSeeds", seed._id);
     return { deleted: true };
   },
 });

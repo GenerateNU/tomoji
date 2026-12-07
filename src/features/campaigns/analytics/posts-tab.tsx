@@ -24,7 +24,7 @@ import {
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { AnalyticsPostDetail } from "./analytics-post-detail";
-import { formatMetric, formatMoney } from "./data";
+import { formatMetric, formatAmount } from "./data";
 import type { AnalyticsPostRow, AnalyticsOverview } from "./api-types";
 
 type SortColumn = "assignment" | "creator" | "opportunity" | "postedAt" | "views" | "spent";
@@ -252,7 +252,7 @@ export function PostsTab({
                 <TableCell title={post.metrics.views?.toLocaleString("en-US")}>
                   {formatMetric(post.metrics.views)}
                 </TableCell>
-                <TableCell>{formatMoney(post.spentAmount, data.currency)}</TableCell>
+                <TableCell>{formatAmount(post.spentAmount, data.currency)}</TableCell>
               </TableRow>
             ))}
         </TableBody>

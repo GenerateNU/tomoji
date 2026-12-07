@@ -8,7 +8,7 @@ import { getDueEarningsSchedules } from "../models/earningsSchedules";
 import { claimDuePayouts } from "../models/payments";
 import { listEarningPosts } from "../models/posts";
 import schema from "../schema";
-import { expectApiError, seedUser } from "./helpers";
+import { expectApiError, opportunityArgs, seedUser } from "./helpers";
 
 const modules = import.meta.glob("../**/*.ts");
 const DAY = 86_400_000;
@@ -31,6 +31,8 @@ afterEach(() => {
 });
 
 async function setup() {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.UTC(2026, 11, 5));
   vi.stubEnv("TOMOJI_DEV_SEED", "true");
   const t = convexTest(schema, modules);
   const owner = await seedUser(t, {
@@ -122,8 +124,6 @@ test("seeds real Analytics queries with history and reconciled paid totals, keep
 });
 
 test("keeps the ended demo out of scheduled X collection without releasing dispute holds", async () => {
-  vi.useFakeTimers();
-  vi.setSystemTime(Date.UTC(2026, 11, 5));
   vi.stubEnv("X_METRICS_SYNC_ENABLED", "true");
   vi.stubEnv("X_BEARER_TOKEN", "synthetic-test-token");
   const fetch = vi.fn();
@@ -150,6 +150,66 @@ test("keeps the ended demo out of scheduled X collection without releasing dispu
   expect(state.scheduled).toEqual([]);
   expect(state.disputes).toHaveLength(2);
   expect(state.disputes.every((dispute) => dispute.status === "open")).toBe(true);
+});
+
+async function copiedMarkerCampaign() {
+  const { t, owner } = await setup();
+  const campaignId = await owner.mutation(api.campaigns.create, {
+    title: "Authored campaign",
+    description: "Synthetic Analytics dataset v1. No real X posts, media, or payments.",
+    status: "draft",
+    budgetCents: 10_000,
+  });
+  const opportunityId = await owner.mutation(
+    api.opportunities.create,
+    opportunityArgs(campaignId, { status: "draft" }),
+  );
+  const deliverables = await owner.query(api.deliverables.list, { opportunityId });
+  expect(deliverables).toHaveLength(1);
+  return { t, owner, campaignId, opportunityId, deliverableId: deliverables[0]._id };
+}
+
+test("cleanup preserves authored campaigns and children with a copied demo description", async () => {
+  const { t, campaignId, opportunityId, deliverableId } = await copiedMarkerCampaign();
+  await expectApiError(
+    () => t.mutation(clear, { ...args, campaignId }),
+    "invalid_state",
+    "not_analytics_demo",
+  );
+  const rows = await t.run(async (ctx) => [
+    await ctx.db.get("campaigns", campaignId),
+    await ctx.db.get("opportunities", opportunityId),
+    await ctx.db.get("deliverables", deliverableId),
+  ]);
+  expect(rows.every((row) => row !== null)).toBe(true);
+});
+
+test("seeding never adopts an authored campaign with a copied demo description", async () => {
+  const { t, campaignId } = await copiedMarkerCampaign();
+  const seeded = await t.mutation(run, args);
+  expect(seeded.created).toBe(true);
+  expect(seeded.campaignId).not.toBe(campaignId);
+  expect(await t.mutation(run, args)).toMatchObject({ ...seeded, created: false });
+});
+
+test("legacy demos without a registry entry are neither adopted nor deleted", async () => {
+  const { t } = await setup();
+  const seeded = await t.mutation(run, args);
+  await t.run(async (ctx) => {
+    const seed = (await ctx.db
+      .query("analyticsDemoSeeds")
+      .withIndex("by_campaignId", (q) => q.eq("campaignId", seeded.campaignId))
+      .unique())!;
+    await ctx.db.delete("analyticsDemoSeeds", seed._id);
+  });
+  await expectApiError(() => t.mutation(run, args), "conflict", "analytics_demo_title_in_use");
+  await expectApiError(
+    () => t.mutation(clear, { ...args, campaignId: seeded.campaignId }),
+    "invalid_state",
+    "not_analytics_demo",
+  );
+  expect(await t.run((ctx) => ctx.db.get("campaigns", seeded.campaignId))).not.toBeNull();
+  expect(await t.run((ctx) => ctx.db.query("postMetricSnapshots").collect())).toHaveLength(107);
 });
 
 test("reruns preserve the dataset and cleanup removes only the selected demo", async () => {

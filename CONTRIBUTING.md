@@ -316,30 +316,22 @@ To remove only this demo, supply its returned ID and the same company admin:
 bunx convex run seedAnalytics:clear '{"companyAdminEmail":"admin@example.com","campaignId":"<campaignId>"}'
 ```
 
-Cleanup validates the campaign's demo marker and company, preserves other campaigns
+Cleanup requires the internal seed registry entry and matching company, preserves other campaigns
 and your real account, and refuses a demo whose creators were linked to providers,
 reused elsewhere, or whose payouts acquired payment attempts or scheduled work.
 Clear and rerun to rebuild the dates relative to today.
 
-#### Campaign closing-rule demo
+Campaign titles and descriptions do not establish seed ownership. Demos created
+before the registry was introduced remain untouched: `clear` rejects them with
+`not_analytics_demo`, and `run` reports `analytics_demo_title_in_use` if an
+unregistered campaign already uses the reserved demo title. Use a fresh personal
+dev dataset, or inspect the old campaign and its related records before arranging
+manual cleanup. Do not register an existing campaign merely because its description
+matches the demo marker.
 
-To see the 32-day closing restriction in the local app, keep `TOMOJI_DEV_SEED=true`
-on your personal dev deployment and leave `X_METRICS_SYNC_ENABLED` unset or `false`.
-With the current backend synced, run:
-
-```bash
-bunx convex run seedCampaignClosure:run '{"companyAdminEmail":"admin@example.com"}'
-```
-
-Sign in as that company admin, open `http://localhost:3000/campaigns`, and find
-**[Demo] 32-day closing rule** under **Live**. Open that campaign, then choose
-**⋯ → End Campaign** beside its name in the campaign sidebar.
-The dialog shows the earliest closing date and disables **Yes** until 32 elapsed
-days after the demo post's first verification.
-
-This separate fixture creates an open campaign, a paused opportunity, and one
-synthetic verified post with its supporting assignment/submission records. It
-creates no earnings, payouts, provider connections, or scheduled work. Keep X
-collection disabled while this synthetic open campaign is present. Rerunning the
-seed preserves the original verification time and deadline; it does not reset
-the waiting period or change existing campaigns.
+Campaigns can close immediately through the normal confirmation. There is no
+32-day closing warning or separate closing-rule seed. Each post instead collects
+metrics for 32 days from its original first verification, even after campaign
+closure; accepted creators can still finish and verify their work. The separate
+30-day earnings window is unchanged. Backend regressions cover closing with recent
+posts, verification after closing, and the exact per-post collection boundary.

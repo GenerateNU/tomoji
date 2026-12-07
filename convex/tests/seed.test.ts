@@ -36,7 +36,9 @@ test("seeds demo tables without earnings evidence and preserves existing data on
   // Synthetic demo posts have no verified earnings clock or X observations, and
   // their videos were never uploaded, so there is nothing to transcribe. Keep
   // those tables empty rather than inventing payable earnings evidence.
+  // The workspace seed must not claim ownership in the separate Analytics demo registry.
   expect(tables.filter((_, index) => counts[index] === 0).sort()).toEqual([
+    "analyticsDemoSeeds",
     "deliverableEarnings",
     "earningCalculations",
     "earningsSchedules",

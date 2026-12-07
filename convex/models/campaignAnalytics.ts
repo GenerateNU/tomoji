@@ -253,7 +253,7 @@ export async function toPostRow(
   ctx: QueryCtx,
   post: Doc<"posts">,
   joins: CampaignJoins,
-  money: Money = zeroMoney(),
+  money: Pick<PostRow, "spentAmount" | "baseAmount" | "cpmAmount"> = zeroMoney(),
 ): Promise<PostRow> {
   const identity = await postIdentity(ctx, post, joins);
   return {
@@ -447,7 +447,7 @@ export async function listCampaignAnalyticsPosts(
 ): Promise<PostPage> {
   const current = await currentCampaignPosts(ctx, companyId, args.campaignId);
   const paid = await campaignPayments(ctx, companyId, args.campaignId);
-  const money = await moneyByPost(ctx, paid.payments);
+  const money = paid.isPartial ? null : await moneyByPost(ctx, paid.payments);
   const joins = campaignJoins(ctx, companyId, args.campaignId);
   const search = (args.search ?? "").trim().toLocaleLowerCase();
   if (search.length > 200) throw apiError("invalid_state", { reason: "analytics_search_invalid" });
@@ -455,7 +455,25 @@ export async function listCampaignAnalyticsPosts(
   const direction = args.direction ?? "desc";
   const rows: PostRow[] = [];
   for (const post of current.posts) {
-    const row = await toPostRow(ctx, post, joins, money.get(post._id));
+    // A campaign cap can omit any post's older transfers. Do not report that
+    // subtotal (or its absence) as an exact amount. One indexed existence read
+    // still proves a genuinely unpaid post is zero without unbounded fan-out.
+    const hasTransfers =
+      money === null
+        ? await ctx.db
+            .query("payouts")
+            .withIndex("by_postId_and_paymentStatus", (q) =>
+              q.eq("postId", post._id).eq("paymentStatus", "transferred"),
+            )
+            .first()
+        : null;
+    const rowMoney =
+      money === null
+        ? hasTransfers
+          ? { spentAmount: null, baseAmount: null, cpmAmount: null }
+          : zeroMoney()
+        : money.get(post._id);
+    const row = await toPostRow(ctx, post, joins, rowMoney);
     if (args.creatorId && row.creator.id !== args.creatorId) continue;
     const haystack = [row.title, row.creator.name, row.creator.handle ?? "", row.opportunity.title]
       .join(" ")

@@ -471,6 +471,31 @@ assignments start `termsPending`, so `assignments.acceptTerms`, `declineTerms` a
 apply only to those; on an accepted offer's assignment they fail with
 `assignment_not_pending`. Declining an offer is `applications.decline`.
 
+## Campaign creators
+
+`assignments.listCampaignCreators` returns one row per creator on a campaign for the
+company's Creators tab (model in `convex/models/campaignCreators.ts`).
+
+- Each row has an `opportunities` breakdown (never empty, one entry per assignment with its own
+  `posts` and `earnings`), ordered by earnings descending, then newest assignment first. Row
+  `posts` and `earnings` are the sums of that breakdown. Rows are ordered by total earnings, then
+  by their newest assignment.
+- `avgLikes` is the unrounded mean of synced `likes` over the creator's active, non-removed posts
+  on the campaign, from the same capped post read; it is `null` when no post has synced likes.
+- The row carries no email or profile fields. The UI reads those from `creators.get` when a
+  company member opens the profile or copies the email.
+
+- Included statuses are `active`, `completed`, and `cancelled`; `termsPending` assignments are
+  excluded.
+- Per-opportunity `posts` counts posts that are active and not removed, whether or not they are verified.
+- Per-opportunity `earnings` is the sum of the assignment's payout amounts in cents, in any status. It assumes
+  every payout is USD.
+- Reads are capped at 200 assignments, 500 posts, and 1000 payouts. `isCapped` is true when any
+  cap was hit, so the totals may be partial.
+- The assignment cap counts assignments, not creators: the newest 200 are kept, so a creator's
+  `opportunities` breakdown, totals, and `avgLikes` can be truncated. `isCapped` flags it.
+- A missing campaign, or one owned by another company, fails with `not_found`.
+
 ## Payout records
 
 The [earnings rules and payment contract](EARNINGS.md) defines the calculator's

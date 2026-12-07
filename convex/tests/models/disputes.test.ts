@@ -124,6 +124,7 @@ async function insertPost(t: TestConvex, submissionId: Id<"submissions">) {
     return await ctx.db.insert("posts", {
       submissionId,
       campaignId: assignment.campaignId,
+      creatorId: assignment.creatorId,
       url: "https://x.com/julia/status/1",
       xPostId: "1",
       isActive: true,

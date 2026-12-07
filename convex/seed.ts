@@ -455,6 +455,7 @@ async function seedScenario(
     const postId = await ctx.db.insert("posts", {
       submissionId,
       campaignId: campaign._id,
+      creatorId: creator._id,
       url: "https://tomoji-seed.example/posts/launch-recap",
       xPostId: `fixture-${submissionId}`,
       isActive: true,

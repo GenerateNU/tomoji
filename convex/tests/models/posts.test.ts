@@ -70,6 +70,7 @@ describe("createPost", () => {
         _creationTime: expect.any(Number),
         submissionId,
         campaignId,
+        creatorId: fixture.creatorId,
         url: POST_URL,
         xPostId: POST_ID,
         isActive: true,
@@ -194,6 +195,7 @@ describe("createPost", () => {
         await ctx.db.insert("posts", {
           submissionId: otherSubmissionId,
           campaignId: (await ctx.db.get("assignments", fixture.assignmentId))!.campaignId,
+          creatorId: fixture.creatorId,
           url: POST_URL,
           xPostId: POST_ID,
           isActive: true,
@@ -356,6 +358,47 @@ async function seedFixturePost(t: TestConvex) {
   );
   return { fixture, postId, campaignId };
 }
+
+describe("post creatorId", () => {
+  test("a new post records the creator who posted it", async () => {
+    const t = convexTest(schema, modules);
+    const { fixture, postId } = await seedFixturePost(t);
+
+    const post = await t.run(async (ctx) => await ctx.db.get("posts", postId));
+
+    expect(post?.creatorId).toBe(fixture.creatorId);
+  });
+
+  test("a replacement carries the creator across", async () => {
+    const t = convexTest(schema, modules);
+    const { fixture, postId } = await seedFixturePost(t);
+
+    const replacement = await t.run(
+      async (ctx) => await replacePost(ctx, fixture.creatorId, postId, { url: NEW_URL }),
+    );
+
+    expect(replacement.creatorId).toBe(fixture.creatorId);
+  });
+
+  test("the index finds a creator's active posts and not another creator's", async () => {
+    const t = convexTest(schema, modules);
+    const { fixture } = await seedFixturePost(t);
+    await addPost(t, fixture, "other_creator");
+
+    const mine = await t.run(
+      async (ctx) =>
+        await ctx.db
+          .query("posts")
+          .withIndex("by_creatorId_and_isActive_and_postedAt", (q) =>
+            q.eq("creatorId", fixture.creatorId).eq("isActive", true),
+          )
+          .collect(),
+    );
+
+    expect(mine).toHaveLength(1);
+    expect(mine[0]?.creatorId).toBe(fixture.creatorId);
+  });
+});
 
 const ids = (page: { _id: Id<"posts"> }[]) => page.map((post) => post._id);
 
@@ -670,6 +713,7 @@ describe("replacePost", () => {
       _creationTime: expect.any(Number),
       submissionId: old!.submissionId,
       campaignId: old!.campaignId,
+      creatorId: fixture.creatorId,
       url: NEW_URL,
       xPostId: "1843000000000000009",
       isActive: true,

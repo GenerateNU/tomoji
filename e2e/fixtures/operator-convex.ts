@@ -5,7 +5,11 @@ import type { Doc, Id } from "@convex/_generated/dataModel";
 /** A local reactive service double for the operator dashboard: no deployment, no live writes. */
 
 type User = Doc<"users"> & {
-  company?: { companyId: Id<"companies">; name: string; role: "admin" | "member" };
+  company?: {
+    companyId: Id<"companies">;
+    name: string;
+    role: "admin" | "member";
+  };
 };
 
 const ACME = "company-acme" as Id<"companies">;
@@ -25,8 +29,18 @@ function user(
 }
 
 let users: User[] = [
-  user(0, { firstName: "Ada", lastName: "Lovelace", email: "ada@example.com", role: "creator" }),
-  user(1, { firstName: "Grace", lastName: "Hopper", email: "grace@example.com", role: "creator" }),
+  user(0, {
+    firstName: "Ada",
+    lastName: "Lovelace",
+    email: "ada@example.com",
+    role: "creator",
+  }),
+  user(1, {
+    firstName: "Grace",
+    lastName: "Hopper",
+    email: "grace@example.com",
+    role: "creator",
+  }),
   user(2, {
     firstName: "Alan",
     lastName: "Turing",
@@ -48,7 +62,12 @@ let users: User[] = [
     role: "company",
     company: { companyId: LUMEN, name: "Lumen Labs", role: "member" },
   }),
-  user(5, { firstName: "Robin", lastName: "Shaw", email: "robin@ohani.com", role: "operator" }),
+  user(5, {
+    firstName: "Robin",
+    lastName: "Shaw",
+    email: "robin@ohani.com",
+    role: "operator",
+  }),
 ];
 
 type Company = Omit<Doc<"companies">, "workosId">;
@@ -84,8 +103,10 @@ type Dispute = {
   _id: Id<"disputes">;
   _creationTime: number;
   status: "open" | "resolved";
-  outcome?: "approved" | "denied" | "withdrawn";
-  resolvedByRole?: "creator" | "company" | "operator";
+  outcome?: "approved" | "denied" | "closed";
+  reviewerEmail?: string;
+  // True for the operator only while they review it.
+  actionNeeded: boolean;
   reason: string;
   customReason?: string;
   description: string;
@@ -103,6 +124,7 @@ let disputes: Dispute[] = [
     description: "The payout shows the base fee without the view bonus.",
     companyName: "Acme Robotics",
     openedByRole: "creator",
+    actionNeeded: false,
   },
   {
     _id: "dispute-1" as Id<"disputes">,
@@ -112,13 +134,17 @@ let disputes: Dispute[] = [
     description: "The published post is missing the #ad tag the brief requires.",
     companyName: "Lumen Labs",
     openedByRole: "company",
+    // Another admin is reviewing it.
+    reviewerEmail: "morgan@ohani.com",
+    actionNeeded: false,
   },
   {
     _id: "dispute-2" as Id<"disputes">,
     _creationTime: Date.parse("2026-09-21T12:00:00Z"),
     status: "resolved",
     outcome: "denied",
-    resolvedByRole: "company",
+    reviewerEmail: "morgan@ohani.com",
+    actionNeeded: false,
     reason: "unfairReview",
     description: "The brief allows the deploy log the review asked me to cut.",
     companyName: "Acme Robotics",
@@ -227,7 +253,10 @@ export function usePaginatedQuery(reference: FunctionReference<"query">, args: u
     );
   }
   if (name === "companies:list") {
-    const { search, isActive } = args as { search?: string; isActive?: boolean };
+    const { search, isActive } = args as {
+      search?: string;
+      isActive?: boolean;
+    };
     const term = search?.trim().toLowerCase();
     return exhausted(
       companies.filter(
@@ -257,14 +286,21 @@ function record(name: string) {
         row._id === args.userId ? { ...row, isActive: args.isActive === true } : row,
       );
     }
-    if (name === "disputes:resolve" || name === "disputes:override") {
+    if (name === "disputes:claim") {
+      disputes = disputes.map((row) =>
+        row._id === args.disputeId
+          ? { ...row, reviewerEmail: "operator@ohani.com", actionNeeded: true }
+          : row,
+      );
+    }
+    if (name === "disputes:resolve") {
       disputes = disputes.map((row) =>
         row._id === args.disputeId
           ? {
               ...row,
               status: "resolved",
               outcome: args.outcome as Dispute["outcome"],
-              resolvedByRole: "operator",
+              actionNeeded: false,
               note: args.note as string | undefined,
             }
           : row,

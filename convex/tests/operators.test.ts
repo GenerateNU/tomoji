@@ -40,7 +40,10 @@ describe("operators.overview", () => {
     const asOperator = await seedOperator(t, "overview_counts");
     await seedCreatorId(t, "overview_creator_a");
     await seedCreatorId(t, "overview_creator_b");
-    await seedOpportunity(t, { subject: "overview_owner", orgId: "org_overview" });
+    await seedOpportunity(t, {
+      subject: "overview_owner",
+      orgId: "org_overview",
+    });
 
     const overview = await asOperator.query(api.operators.overview, {});
 
@@ -86,13 +89,14 @@ describe("operators.overview", () => {
       {},
       {
         resolvedBy: fixture.creatorUserId,
-        resolvedByRole: "creator",
         resolvedAt: Date.now(),
-        outcome: "withdrawn",
+        outcome: "closed",
       },
     );
     await t.run(async (ctx) => {
-      await ctx.db.patch("assignments", fixture.assignmentId, { status: "active" });
+      await ctx.db.patch("assignments", fixture.assignmentId, {
+        status: "active",
+      });
     });
     const otherCreator = await seedCreatorId(t, "overview_other_creator");
     const assignment = await t.run(
@@ -130,11 +134,17 @@ describe("operators.overview", () => {
   });
 
   test.each([
-    { who: "a creator", seed: (t: TestConvex) => seedUser(t, { subject: "overview_creator" }) },
+    {
+      who: "a creator",
+      seed: (t: TestConvex) => seedUser(t, { subject: "overview_creator" }),
+    },
     {
       who: "a company user",
       seed: (t: TestConvex) =>
-        seedUser(t, { subject: "overview_company", org: { id: "org_deny", role: "admin" } }),
+        seedUser(t, {
+          subject: "overview_company",
+          org: { id: "org_deny", role: "admin" },
+        }),
     },
   ])("rejects $who", async ({ seed }) => {
     const t = convexTest(schema, modules);

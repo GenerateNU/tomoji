@@ -4,14 +4,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../../_generated/dataModel";
 import type { AssignmentViewer } from "../../models/assignments";
 import {
+  claimDispute,
   createDispute,
   listDisputes,
   requireDispute,
-  overrideDispute,
   resolveDispute,
   type DisputeCreate,
   type DisputeListFilters,
-  type DisputeOverride,
   type DisputeResolution,
 } from "../../models/disputes";
 import schema from "../../schema";
@@ -56,6 +55,9 @@ function companyOf(fixture: AssignmentFixture): AssignmentViewer {
 
 const operator: AssignmentViewer = { role: "operator" };
 
+// Only an operator's `actionNeeded` depends on who's signed in; list tests don't check it.
+const unusedCaller = "users_unused" as Id<"users">;
+
 /** Opens a dispute on the fixture's assignment, as its creator unless `viewer` says otherwise. */
 async function open(
   t: TestConvex,
@@ -72,10 +74,14 @@ async function open(
   return await t.run(async (ctx) => await createDispute(ctx, viewer, fixture.creatorUserId, input));
 }
 
-/** Resolves a dispute as `viewer`, approved with a note unless `overrides` says otherwise. */
+/** Claims a dispute as the operator `reviewerId`. */
+async function claim(t: TestConvex, reviewerId: Id<"users">, disputeId: Id<"disputes">) {
+  return await t.run(async (ctx) => await claimDispute(ctx, reviewerId, disputeId));
+}
+
+/** Resolves a dispute as its reviewer, approved with a note unless `overrides` says otherwise. */
 async function resolve(
   t: TestConvex,
-  viewer: AssignmentViewer,
   resolvedBy: Id<"users">,
   disputeId: Id<"disputes">,
   overrides: Partial<DisputeResolution> = {},
@@ -85,29 +91,27 @@ async function resolve(
     note: "  Paid over email on Oct 9.  ",
     ...overrides,
   };
-  return await t.run(
-    async (ctx) => await resolveDispute(ctx, viewer, resolvedBy, disputeId, resolution),
-  );
+  return await t.run(async (ctx) => await resolveDispute(ctx, resolvedBy, disputeId, resolution));
 }
 
-async function override(
+/** A dispute as `viewer` sees it, with `callerId` as the signed-in user. */
+async function view(
   t: TestConvex,
-  resolvedBy: Id<"users">,
+  viewer: AssignmentViewer,
+  callerId: Id<"users">,
   disputeId: Id<"disputes">,
-  overrides: Partial<DisputeOverride> = {},
 ) {
-  const ruling: DisputeOverride = {
-    outcome: "denied",
-    note: "  The brief required the disclosure in the first 5 seconds.  ",
-    ...overrides,
-  };
-  return await t.run(async (ctx) => await overrideDispute(ctx, resolvedBy, disputeId, ruling));
+  return await t.run(async (ctx) => await requireDispute(ctx, viewer, callerId, disputeId));
 }
 
 async function list(t: TestConvex, viewer: AssignmentViewer, filters: Partial<DisputeListFilters>) {
   const { page } = await t.run(
     async (ctx) =>
-      await listDisputes(ctx, viewer, { status: "open", paginationOpts: firstPage, ...filters }),
+      await listDisputes(ctx, viewer, unusedCaller, {
+        status: "open",
+        paginationOpts: firstPage,
+        ...filters,
+      }),
   );
   return page.map((dispute) => dispute._id);
 }
@@ -129,9 +133,8 @@ async function insertPost(t: TestConvex, submissionId: Id<"submissions">) {
   });
 }
 
-/** The creator's result from an earlier day, for seeding disputes that are already resolved. */
+/** A ruling from an earlier day, for seeding disputes that are already resolved. */
 const pastRuling = {
-  resolvedByRole: "creator",
   resolvedAt: Date.parse("2026-10-07T12:00:00Z"),
   outcome: "approved",
   note: "Sorted over email.",
@@ -155,7 +158,9 @@ describe("createDispute", () => {
       }),
     );
 
-    const disputeId = await open(t, fixture, { evidenceMediaIds: [evidence, evidence] });
+    const disputeId = await open(t, fixture, {
+      evidenceMediaIds: [evidence, evidence],
+    });
 
     expect(await t.run((ctx) => ctx.db.get("disputes", disputeId))).toMatchObject({
       evidenceMediaIds: [evidence],
@@ -222,9 +227,7 @@ describe("createDispute", () => {
     );
 
     expect((await storedDisputes(t))[0].postId).toBe(postId);
-    const creatorView = await t.run(
-      async (ctx) => await requireDispute(ctx, creatorOf(fixture), disputeId),
-    );
+    const creatorView = await view(t, creatorOf(fixture), fixture.creatorUserId, disputeId);
     expect(creatorView.postId).toBe(postId);
   });
 
@@ -298,14 +301,16 @@ describe("createDispute", () => {
     },
   );
 
-  test("lets an operator give either side's reason", async () => {
+  test("refuses an operator, since Tomoji reviews disputes rather than opening them", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t);
 
-    await open(t, fixture, { reason: "missingDisclosure" }, operator);
-    await open(t, fixture, { reason: "payoutAmount" }, operator);
-
-    expect(await storedDisputes(t)).toHaveLength(2);
+    await expect(open(t, fixture, { reason: "missingDisclosure" }, operator)).rejects.toMatchObject(
+      {
+        data: { code: "forbidden", reason: "operator_cannot_open" },
+      },
+    );
+    expect(await storedDisputes(t)).toEqual([]);
   });
 
   test.each(["creator", "company"] as const)(
@@ -318,7 +323,10 @@ describe("createDispute", () => {
       await open(
         t,
         fixture,
-        { reason: "other", customReason: "  Posted outside the agreed window  " },
+        {
+          reason: "other",
+          customReason: "  Posted outside the agreed window  ",
+        },
         viewer,
       );
 
@@ -395,243 +403,48 @@ describe("createDispute", () => {
   });
 });
 
-describe("resolveDispute", () => {
-  test("lets the opener's side close it with an outcome and a trimmed note", async () => {
-    const t = convexTest(schema, modules);
-    const fixture = await seedAssignmentFixture(t);
-    const disputeId = await seedDispute(t, fixture);
-
-    await resolve(t, creatorOf(fixture), fixture.creatorUserId, disputeId);
-
-    const [stored] = await storedDisputes(t);
-    expect(stored).toMatchObject({
-      status: "resolved",
-      resolvedBy: fixture.creatorUserId,
-      resolvedByRole: "creator",
-      resolvedAt: Date.now(),
-      outcome: "approved",
-      note: "Paid over email on Oct 9.",
-    });
-  });
-
-  test("lets any member of a company close the company's dispute", async () => {
-    const t = convexTest(schema, modules);
-    const fixture = await seedAssignmentFixture(t);
-    const disputeId = await seedDispute(t, fixture, {
-      openedBy: fixture.membership.userId,
-      openedByRole: "company",
-      reason: "missingDisclosure",
-    });
-    const teammate = await seedMembership(t, "teammate", "org_fixture");
-
-    await resolve(t, companyOf(fixture), teammate.membership.userId, disputeId, {
-      outcome: "denied",
-    });
-
-    expect((await storedDisputes(t))[0]).toMatchObject({
-      resolvedBy: teammate.membership.userId,
-      resolvedByRole: "company",
-      outcome: "denied",
-    });
-  });
-
-  test("leaves a blank note out", async () => {
-    const t = convexTest(schema, modules);
-    const fixture = await seedAssignmentFixture(t);
-    const disputeId = await seedDispute(t, fixture);
-
-    await resolve(t, creatorOf(fixture), fixture.creatorUserId, disputeId, { note: "   " });
-
-    expect((await storedDisputes(t))[0]).not.toHaveProperty("note");
-  });
-
-  test("lets the opener withdraw", async () => {
-    const t = convexTest(schema, modules);
-    const fixture = await seedAssignmentFixture(t);
-    const disputeId = await seedDispute(t, fixture);
-
-    await resolve(t, creatorOf(fixture), fixture.creatorUserId, disputeId, {
-      outcome: "withdrawn",
-    });
-
-    expect((await storedDisputes(t))[0]).toMatchObject({ outcome: "withdrawn" });
-  });
-
-  test("lets an operator resolve an open dispute directly", async () => {
+describe("claimDispute", () => {
+  test("makes the operator the reviewer of an open dispute", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t);
     const disputeId = await seedDispute(t, fixture);
     const operatorId = await seedOperatorId(t, "operator");
 
-    await resolve(t, operator, operatorId, disputeId, { outcome: "denied" });
+    const result = await claim(t, operatorId, disputeId);
 
     expect((await storedDisputes(t))[0]).toMatchObject({
-      resolvedBy: operatorId,
-      resolvedByRole: "operator",
-      outcome: "denied",
+      status: "open",
+      reviewerId: operatorId,
+    });
+    expect(result).toMatchObject({
+      reviewerId: operatorId,
+      actionNeeded: true,
     });
   });
 
-  test("refuses the other side without changing it", async () => {
+  test("lets another operator take over, replacing the reviewer", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t);
-    const disputeId = await seedDispute(t, fixture);
+    const first = await seedOperatorId(t, "operator");
+    const second = await seedOperatorId(t, "other-operator");
+    const disputeId = await seedDispute(t, fixture, { reviewerId: first });
 
-    await expect(
-      resolve(t, companyOf(fixture), fixture.membership.userId, disputeId),
-    ).rejects.toMatchObject({ data: { code: "forbidden", reason: "not_opener" } });
-    expect((await storedDisputes(t))[0].status).toBe("open");
-  });
+    await claim(t, second, disputeId);
 
-  test("refuses an operator withdrawing a dispute they didn't open", async () => {
-    const t = convexTest(schema, modules);
-    const fixture = await seedAssignmentFixture(t);
-    const disputeId = await seedDispute(t, fixture);
-    const operatorId = await seedOperatorId(t, "operator");
-
-    await expect(
-      resolve(t, operator, operatorId, disputeId, { outcome: "withdrawn" }),
-    ).rejects.toMatchObject({
-      data: { code: "invalid_state", reason: "withdraw_by_opener_only" },
-    });
+    expect((await storedDisputes(t))[0]).toMatchObject({ reviewerId: second });
   });
 
   test("refuses a resolved dispute without changing it", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t);
-    const disputeId = await seedDispute(
-      t,
-      fixture,
-      {},
-      { ...pastRuling, resolvedBy: fixture.creatorUserId },
-    );
+    const operatorId = await seedOperatorId(t, "operator");
+    const disputeId = await seedDispute(t, fixture, {}, { ...pastRuling, resolvedBy: operatorId });
     const before = await storedDisputes(t);
 
-    await expect(
-      resolve(t, creatorOf(fixture), fixture.creatorUserId, disputeId, { outcome: "denied" }),
-    ).rejects.toMatchObject({ data: { code: "invalid_state", reason: "already_resolved" } });
-    expect(await storedDisputes(t)).toEqual(before);
-  });
-
-  test("refuses a note over 2000 characters", async () => {
-    const t = convexTest(schema, modules);
-    const fixture = await seedAssignmentFixture(t);
-    const disputeId = await seedDispute(t, fixture);
-
-    await expect(
-      resolve(t, creatorOf(fixture), fixture.creatorUserId, disputeId, {
-        note: "x".repeat(2001),
-      }),
-    ).rejects.toMatchObject({ data: { code: "invalid_state", reason: "note_too_long" } });
-  });
-
-  test("conceals another company's dispute", async () => {
-    const t = convexTest(schema, modules);
-    const fixture = await seedAssignmentFixture(t);
-    const disputeId = await seedDispute(t, fixture);
-    const { membership } = await seedMembership(t, "outsider");
-
-    await expectApiError(
-      () =>
-        resolve(
-          t,
-          { role: "company", companyId: membership.companyId },
-          membership.userId,
-          disputeId,
-        ),
-      "not_found",
-    );
-  });
-});
-
-describe("overrideDispute", () => {
-  test("replaces the opener's result and keeps it on record", async () => {
-    const t = convexTest(schema, modules);
-    const fixture = await seedAssignmentFixture(t);
-    const disputeId = await seedDispute(
-      t,
-      fixture,
-      {},
-      { ...pastRuling, resolvedBy: fixture.creatorUserId },
-    );
-    const operatorId = await seedOperatorId(t, "operator");
-
-    const result = await override(t, operatorId, disputeId);
-
-    const [stored] = await storedDisputes(t);
-    expect(result).toEqual(stored);
-    expect(stored).toMatchObject({
-      status: "resolved",
-      resolvedBy: operatorId,
-      resolvedByRole: "operator",
-      resolvedAt: Date.now(),
-      outcome: "denied",
-      note: "The brief required the disclosure in the first 5 seconds.",
-      overriddenResolution: { ...pastRuling, resolvedBy: fixture.creatorUserId },
-    });
-  });
-
-  test("refuses an open dispute", async () => {
-    const t = convexTest(schema, modules);
-    const fixture = await seedAssignmentFixture(t);
-    const disputeId = await seedDispute(t, fixture);
-    const operatorId = await seedOperatorId(t, "operator");
-
-    await expect(override(t, operatorId, disputeId)).rejects.toMatchObject({
-      data: { code: "invalid_state", reason: "dispute_not_resolved" },
-    });
-  });
-
-  test("refuses to override Tomoji's own ruling without changing it", async () => {
-    const t = convexTest(schema, modules);
-    const fixture = await seedAssignmentFixture(t);
-    const operatorId = await seedOperatorId(t, "operator");
-    const disputeId = await seedDispute(
-      t,
-      fixture,
-      {},
-      { ...pastRuling, resolvedBy: operatorId, resolvedByRole: "operator" },
-    );
-    const before = await storedDisputes(t);
-
-    await expect(override(t, operatorId, disputeId)).rejects.toMatchObject({
-      data: { code: "invalid_state", reason: "operator_ruling_final" },
+    await expect(claim(t, operatorId, disputeId)).rejects.toMatchObject({
+      data: { code: "invalid_state", reason: "already_resolved" },
     });
     expect(await storedDisputes(t)).toEqual(before);
-  });
-
-  test("refuses to override a withdrawal without changing it", async () => {
-    const t = convexTest(schema, modules);
-    const fixture = await seedAssignmentFixture(t);
-    const disputeId = await seedDispute(
-      t,
-      fixture,
-      {},
-      { ...pastRuling, resolvedBy: fixture.creatorUserId, outcome: "withdrawn" },
-    );
-    const operatorId = await seedOperatorId(t, "operator");
-    const before = await storedDisputes(t);
-
-    await expect(override(t, operatorId, disputeId)).rejects.toMatchObject({
-      data: { code: "invalid_state", reason: "dispute_withdrawn" },
-    });
-    expect(await storedDisputes(t)).toEqual(before);
-  });
-
-  test("requires a reason", async () => {
-    const t = convexTest(schema, modules);
-    const fixture = await seedAssignmentFixture(t);
-    const disputeId = await seedDispute(
-      t,
-      fixture,
-      {},
-      { ...pastRuling, resolvedBy: fixture.creatorUserId },
-    );
-    const operatorId = await seedOperatorId(t, "operator");
-
-    await expect(override(t, operatorId, disputeId, { note: "  " })).rejects.toMatchObject({
-      data: { code: "invalid_state", reason: "note_blank" },
-    });
   });
 
   test("reports a missing dispute as not found", async () => {
@@ -641,24 +454,125 @@ describe("overrideDispute", () => {
     const operatorId = await seedOperatorId(t, "operator");
     await t.run(async (ctx) => await ctx.db.delete("disputes", disputeId));
 
-    await expectApiError(() => override(t, operatorId, disputeId), "not_found");
+    await expectApiError(() => claim(t, operatorId, disputeId), "not_found");
+  });
+});
+
+describe("resolveDispute", () => {
+  test("lets the reviewer end it with an outcome and a trimmed note", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const operatorId = await seedOperatorId(t, "operator");
+    const disputeId = await seedDispute(t, fixture, { reviewerId: operatorId });
+
+    await resolve(t, operatorId, disputeId);
+
+    const [stored] = await storedDisputes(t);
+    expect(stored).toMatchObject({
+      status: "resolved",
+      resolvedBy: operatorId,
+      resolvedAt: Date.now(),
+      outcome: "approved",
+      note: "Paid over email on Oct 9.",
+    });
+    expect(stored).not.toHaveProperty("reviewerId");
+  });
+
+  test.each(["denied", "closed"] as const)("records %s", async (outcome) => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const operatorId = await seedOperatorId(t, "operator");
+    const disputeId = await seedDispute(t, fixture, { reviewerId: operatorId });
+
+    await resolve(t, operatorId, disputeId, { outcome });
+
+    expect((await storedDisputes(t))[0]).toMatchObject({ outcome });
+  });
+
+  test("leaves a blank note out", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const operatorId = await seedOperatorId(t, "operator");
+    const disputeId = await seedDispute(t, fixture, { reviewerId: operatorId });
+
+    await resolve(t, operatorId, disputeId, { note: "   " });
+
+    expect((await storedDisputes(t))[0]).not.toHaveProperty("note");
+  });
+
+  test.each([
+    ["an unclaimed dispute", undefined],
+    ["another operator's dispute", "other-operator"],
+  ] as const)("refuses %s without changing it", async (_case, reviewer) => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const operatorId = await seedOperatorId(t, "operator");
+    const reviewerId = reviewer && (await seedOperatorId(t, reviewer));
+    const disputeId = await seedDispute(t, fixture, { reviewerId });
+    const before = await storedDisputes(t);
+
+    await expect(resolve(t, operatorId, disputeId)).rejects.toMatchObject({
+      data: { code: "forbidden", reason: "not_reviewer" },
+    });
+    expect(await storedDisputes(t)).toEqual(before);
+  });
+
+  test("refuses a resolved dispute without changing it", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const operatorId = await seedOperatorId(t, "operator");
+    const disputeId = await seedDispute(t, fixture, {}, { ...pastRuling, resolvedBy: operatorId });
+    const before = await storedDisputes(t);
+
+    await expect(resolve(t, operatorId, disputeId, { outcome: "denied" })).rejects.toMatchObject({
+      data: { code: "invalid_state", reason: "already_resolved" },
+    });
+    expect(await storedDisputes(t)).toEqual(before);
+  });
+
+  test("refuses a note over 2000 characters", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const operatorId = await seedOperatorId(t, "operator");
+    const disputeId = await seedDispute(t, fixture, { reviewerId: operatorId });
+
+    await expect(
+      resolve(t, operatorId, disputeId, { note: "x".repeat(2001) }),
+    ).rejects.toMatchObject({
+      data: { code: "invalid_state", reason: "note_too_long" },
+    });
   });
 });
 
 describe("requireDispute", () => {
-  test("gives company users and operators the stored row and the company's name", async () => {
+  test("gives company users and operators the IDs, the creator's name and email", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t);
-    await t.run(
-      async (ctx) =>
-        await ctx.db.patch("companies", fixture.membership.companyId, { name: "Datadog" }),
-    );
+    await t.run(async (ctx) => {
+      await ctx.db.patch("companies", fixture.membership.companyId, {
+        name: "Datadog",
+      });
+      await ctx.db.patch("users", fixture.creatorUserId, {
+        firstName: "Riley",
+        lastName: "Chen",
+        email: "riley@example.com",
+      });
+    });
     const disputeId = await seedDispute(t, fixture);
     const [stored] = await storedDisputes(t);
+    const operatorId = await seedOperatorId(t, "operator");
 
-    for (const viewer of [companyOf(fixture), operator]) {
-      const view = await t.run(async (ctx) => await requireDispute(ctx, viewer, disputeId));
-      expect(view).toEqual({ ...stored, companyName: "Datadog" });
+    for (const [viewer, callerId] of [
+      [companyOf(fixture), fixture.membership.userId],
+      [operator, operatorId],
+    ] as const) {
+      expect(await view(t, viewer, callerId, disputeId)).toEqual({
+        ...stored,
+        companyName: "Datadog",
+        creatorName: "Riley Chen",
+        creatorEmail: "riley@example.com",
+        actionNeeded: false,
+      });
     }
   });
 
@@ -678,23 +592,20 @@ describe("requireDispute", () => {
         grantExpiresAt: Date.now() + 60_000,
       }),
     );
-    const disputeId = await seedDispute(t, fixture, { evidenceMediaIds: [evidence] });
+    const disputeId = await seedDispute(t, fixture, {
+      evidenceMediaIds: [evidence],
+    });
 
-    const view = await t.run(
-      async (ctx) => await requireDispute(ctx, creatorOf(fixture), disputeId),
-    );
+    const result = await view(t, creatorOf(fixture), fixture.creatorUserId, disputeId);
 
-    expect(view.evidenceMediaIds).toEqual([evidence]);
+    expect(result.evidenceMediaIds).toEqual([evidence]);
   });
 
-  test("gives creators who closed it and how, but no user IDs", async () => {
+  test("gives creators the reviewer's email and the outcome, but no user IDs", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t);
-    const companyResult = {
-      ...pastRuling,
-      resolvedBy: fixture.membership.userId,
-      resolvedByRole: "company",
-    } as const;
+    const operatorId = await seedOperatorId(t, "operator");
+    await t.run(async (ctx) => ctx.db.patch("users", operatorId, { email: "sam@ohani.com" }));
     const disputeId = await seedDispute(
       t,
       fixture,
@@ -703,27 +614,43 @@ describe("requireDispute", () => {
         openedByRole: "company",
         reason: "missingDisclosure",
       },
-      companyResult,
-    );
-    const operatorId = await seedOperatorId(t, "operator");
-    await override(t, operatorId, disputeId);
-
-    const view = await t.run(
-      async (ctx) => await requireDispute(ctx, creatorOf(fixture), disputeId),
+      { ...pastRuling, resolvedBy: operatorId, outcome: "denied" },
     );
 
-    expect(view).not.toHaveProperty("openedBy");
-    expect(view).not.toHaveProperty("resolvedBy");
-    expect(view).toMatchObject({
+    const result = await view(t, creatorOf(fixture), fixture.creatorUserId, disputeId);
+
+    for (const hidden of ["openedBy", "resolvedBy", "creatorEmail"]) {
+      expect(result).not.toHaveProperty(hidden);
+    }
+    expect(result).toMatchObject({
       openedByRole: "company",
       status: "resolved",
-      resolvedByRole: "operator",
       outcome: "denied",
-      overriddenResolution: { resolvedByRole: "company", outcome: "approved" },
+      reviewerEmail: "sam@ohani.com",
     });
-    expect(view.status === "resolved" && view.overriddenResolution).not.toHaveProperty(
-      "resolvedBy",
-    );
+  });
+
+  test("shows a claimed dispute's reviewer email to every side, and none before", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const operatorId = await seedOperatorId(t, "operator");
+    await t.run(async (ctx) => ctx.db.patch("users", operatorId, { email: "sam@ohani.com" }));
+    const disputeId = await seedDispute(t, fixture);
+    const sides = [
+      [creatorOf(fixture), fixture.creatorUserId],
+      [companyOf(fixture), fixture.membership.userId],
+      [operator, operatorId],
+    ] as const;
+
+    for (const [viewer, callerId] of sides) {
+      expect(await view(t, viewer, callerId, disputeId)).not.toHaveProperty("reviewerEmail");
+    }
+    await claim(t, operatorId, disputeId);
+    for (const [viewer, callerId] of sides) {
+      expect(await view(t, viewer, callerId, disputeId)).toMatchObject({
+        reviewerEmail: "sam@ohani.com",
+      });
+    }
   });
 
   test("reports another company's dispute and a missing one the same way", async () => {
@@ -731,7 +658,10 @@ describe("requireDispute", () => {
     const fixture = await seedAssignmentFixture(t);
     const disputeId = await seedDispute(t, fixture);
     const { membership } = await seedMembership(t, "outsider");
-    const outsider: AssignmentViewer = { role: "company", companyId: membership.companyId };
+    const outsider: AssignmentViewer = {
+      role: "company",
+      companyId: membership.companyId,
+    };
     const missingId = await seedDispute(t, fixture);
     await t.run(async (ctx) => await ctx.db.delete("disputes", missingId));
 
@@ -739,10 +669,72 @@ describe("requireDispute", () => {
       [outsider, disputeId],
       [companyOf(fixture), missingId],
     ] as const) {
-      await expect(
-        t.run(async (ctx) => await requireDispute(ctx, viewer, id)),
-      ).rejects.toMatchObject({ data: { code: "not_found", resource: "dispute" } });
+      await expect(view(t, viewer, membership.userId, id)).rejects.toMatchObject({
+        data: { code: "not_found", resource: "dispute" },
+      });
     }
+  });
+});
+
+describe("actionNeeded", () => {
+  /** Who sees "Action needed" for a dispute `opener` opened, before and after a claim. */
+  async function actionsFor(opener: "creator" | "company") {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const reviewerId = await seedOperatorId(t, "operator");
+    const otherOperatorId = await seedOperatorId(t, "other-operator");
+    const disputeId = await seedDispute(
+      t,
+      fixture,
+      opener === "company"
+        ? {
+            openedBy: fixture.membership.userId,
+            openedByRole: "company",
+            reason: "missingDisclosure",
+          }
+        : {},
+    );
+    const read = async () => ({
+      creator: (await view(t, creatorOf(fixture), fixture.creatorUserId, disputeId)).actionNeeded,
+      company: (await view(t, companyOf(fixture), fixture.membership.userId, disputeId))
+        .actionNeeded,
+      reviewer: (await view(t, operator, reviewerId, disputeId)).actionNeeded,
+      otherOperator: (await view(t, operator, otherOperatorId, disputeId)).actionNeeded,
+    });
+    const before = await read();
+    await claim(t, reviewerId, disputeId);
+    const claimed = await read();
+    await resolve(t, reviewerId, disputeId);
+    const resolved = await read();
+    return { before, claimed, resolved };
+  }
+
+  const nobody = {
+    creator: false,
+    company: false,
+    reviewer: false,
+    otherOperator: false,
+  };
+
+  test("a creator's dispute needs the company and the reviewer once claimed", async () => {
+    const { before, claimed, resolved } = await actionsFor("creator");
+
+    expect(before).toEqual(nobody);
+    expect(claimed).toEqual({ ...nobody, company: true, reviewer: true });
+    expect(resolved).toEqual(nobody);
+  });
+
+  test("a company's dispute needs every side but other operators once claimed", async () => {
+    const { before, claimed, resolved } = await actionsFor("company");
+
+    expect(before).toEqual(nobody);
+    expect(claimed).toEqual({
+      creator: true,
+      company: true,
+      reviewer: true,
+      otherOperator: false,
+    });
+    expect(resolved).toEqual(nobody);
   });
 });
 
@@ -763,11 +755,15 @@ describe("listDisputes", () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t);
     const operatorId = await seedOperatorId(t, "operator");
-    const closedFirst = await seedDispute(t, fixture);
-    const closedLast = await seedDispute(t, fixture);
-    await resolve(t, operator, operatorId, closedLast);
+    const closedFirst = await seedDispute(t, fixture, {
+      reviewerId: operatorId,
+    });
+    const closedLast = await seedDispute(t, fixture, {
+      reviewerId: operatorId,
+    });
+    await resolve(t, operatorId, closedLast);
     vi.advanceTimersByTime(1000);
-    await resolve(t, operator, operatorId, closedFirst);
+    await resolve(t, operatorId, closedFirst);
 
     expect(await list(t, companyOf(fixture), { status: "resolved" })).toEqual([
       closedFirst,
@@ -805,13 +801,19 @@ describe("listDisputes", () => {
     const fixture = await seedAssignmentFixture(t);
     const first = await seedDispute(t, fixture);
     vi.advanceTimersByTime(1000);
-    const other = await seedOpportunity(t, { subject: "other-owner", orgId: "org_other" });
+    const other = await seedOpportunity(t, {
+      subject: "other-owner",
+      orgId: "org_other",
+    });
     const otherAssignmentId = await seedAssignment(t, {
       opportunityId: other.opportunityId,
       creatorId: await seedCreatorId(t, "other-creator"),
       status: "active",
     });
-    const second = await seedDispute(t, { ...fixture, assignmentId: otherAssignmentId });
+    const second = await seedDispute(t, {
+      ...fixture,
+      assignmentId: otherAssignmentId,
+    });
 
     expect(await list(t, operator, {})).toEqual([first, second]);
     expect(await list(t, companyOf(fixture), {})).toEqual([first]);
@@ -822,14 +824,25 @@ describe("listDisputes", () => {
     const fixture = await seedAssignmentFixture(t);
     const disputeId = await seedDispute(t, fixture);
 
-    const { page, single } = await t.run(async (ctx) => ({
-      page: (
-        await listDisputes(ctx, creatorOf(fixture), { status: "open", paginationOpts: firstPage })
-      ).page,
-      single: await requireDispute(ctx, creatorOf(fixture), disputeId),
-    }));
+    const operatorId = await seedOperatorId(t, "operator");
+    await claim(t, operatorId, disputeId);
 
-    expect(page).toEqual([single]);
+    for (const [viewer, callerId] of [
+      [creatorOf(fixture), fixture.creatorUserId],
+      [companyOf(fixture), fixture.membership.userId],
+      [operator, operatorId],
+    ] as const) {
+      const { page, single } = await t.run(async (ctx) => ({
+        page: (
+          await listDisputes(ctx, viewer, callerId, {
+            status: "open",
+            paginationOpts: firstPage,
+          })
+        ).page,
+        single: await requireDispute(ctx, viewer, callerId, disputeId),
+      }));
+      expect(page).toEqual([single]);
+    }
   });
 });
 
@@ -886,79 +899,71 @@ describe("notifications", () => {
     expect(await memberNotifications(t, teammate.membership)).toEqual([]);
   });
 
-  test("the opener closing it tells everyone else the outcome and note", async () => {
+  test("claiming tells both sides who's reviewing, but no operators", async () => {
+    const t = convexTest(schema, modules);
+    const { fixture, operatorId } = await seedParties(t);
+    const otherOperatorId = await seedOperatorId(t, "other-operator");
+    const disputeId = await seedDispute(t, fixture);
+
+    await claim(t, operatorId, disputeId);
+
+    const claimed = {
+      type: "disputeClaimed",
+      title: `A Tomoji admin is reviewing the dispute on ${title}`,
+      target: { kind: "dispute", disputeId },
+    };
+    expect(await creatorNotifications(t, fixture.creatorId)).toEqual([claimed]);
+    expect(await memberNotifications(t, fixture.membership)).toEqual([claimed]);
+    expect(await notificationsForUser(t, operatorId)).toEqual([]);
+    expect(await notificationsForUser(t, otherOperatorId)).toEqual([]);
+  });
+
+  test("claiming a dispute you already review sends nothing new", async () => {
     const t = convexTest(schema, modules);
     const { fixture, operatorId } = await seedParties(t);
     const disputeId = await seedDispute(t, fixture);
 
-    await resolve(t, creatorOf(fixture), fixture.creatorUserId, disputeId);
+    await claim(t, operatorId, disputeId);
+    await claim(t, operatorId, disputeId);
 
-    const resolved = {
-      type: "disputeResolved",
-      title: `The dispute on ${title} was approved`,
-      body: "Paid over email on Oct 9.",
-      target: { kind: "dispute", disputeId },
-    };
-    expect(await memberNotifications(t, fixture.membership)).toEqual([resolved]);
-    expect(await notificationsForUser(t, operatorId)).toEqual([resolved]);
-    expect(await creatorNotifications(t, fixture.creatorId)).toEqual([]);
-  });
-
-  test("a withdrawal is reported as withdrawn", async () => {
-    const t = convexTest(schema, modules);
-    const { fixture } = await seedParties(t);
-    const disputeId = await seedDispute(t, fixture);
-
-    await resolve(t, creatorOf(fixture), fixture.creatorUserId, disputeId, {
-      outcome: "withdrawn",
-      note: undefined,
-    });
-
-    expect(await memberNotifications(t, fixture.membership)).toEqual([
-      {
-        type: "disputeResolved",
-        title: `The dispute on ${title} was withdrawn`,
-        target: { kind: "dispute", disputeId },
-      },
-    ]);
+    expect(await creatorNotifications(t, fixture.creatorId)).toHaveLength(1);
   });
 
   test("notifies a company member who is both opener and opportunity owner once", async () => {
     const t = convexTest(schema, modules);
-    const { fixture } = await seedParties(t);
+    const { fixture, operatorId } = await seedParties(t);
     const disputeId = await seedDispute(t, fixture, {
       openedBy: fixture.membership.userId,
       openedByRole: "company",
       reason: "missingDisclosure",
+      reviewerId: operatorId,
     });
-    const teammate = await seedMembership(t, "teammate", "org_fixture");
 
-    await resolve(t, companyOf(fixture), teammate.membership.userId, disputeId, {
+    await resolve(t, operatorId, disputeId, {
       outcome: "denied",
       note: undefined,
     });
 
     const resolved = {
       type: "disputeResolved",
-      title: `The dispute on ${title} was denied`,
+      title: `Tomoji denied the dispute on ${title}`,
       target: { kind: "dispute", disputeId },
     };
     expect(await memberNotifications(t, fixture.membership)).toEqual([resolved]);
     expect(await creatorNotifications(t, fixture.creatorId)).toEqual([resolved]);
-    expect(await memberNotifications(t, teammate.membership)).toEqual([]);
   });
 
-  test("Tomoji resolving it tells both sides but no operators", async () => {
+  test("resolving tells both sides the outcome and note, but no operators", async () => {
     const t = convexTest(schema, modules);
     const { fixture, operatorId } = await seedParties(t);
     const otherOperatorId = await seedOperatorId(t, "other-operator");
-    const disputeId = await seedDispute(t, fixture);
+    const disputeId = await seedDispute(t, fixture, { reviewerId: operatorId });
 
-    await resolve(t, operator, operatorId, disputeId, { outcome: "denied" });
+    await resolve(t, operatorId, disputeId, { outcome: "closed" });
 
     const ruled = {
       type: "disputeResolved",
-      title: `Tomoji denied the dispute on ${title}`,
+      title: `Tomoji closed the dispute on ${title}`,
       body: "Paid over email on Oct 9.",
       target: { kind: "dispute", disputeId },
     };
@@ -966,29 +971,6 @@ describe("notifications", () => {
     expect(await memberNotifications(t, fixture.membership)).toEqual([ruled]);
     expect(await notificationsForUser(t, operatorId)).toEqual([]);
     expect(await notificationsForUser(t, otherOperatorId)).toEqual([]);
-  });
-
-  test("Tomoji overriding the result tells both sides the new outcome and reason", async () => {
-    const t = convexTest(schema, modules);
-    const { fixture, operatorId } = await seedParties(t);
-    const disputeId = await seedDispute(
-      t,
-      fixture,
-      {},
-      { resolvedBy: fixture.creatorUserId, ...pastRuling },
-    );
-
-    await override(t, operatorId, disputeId);
-
-    const overridden = {
-      type: "disputeOverridden",
-      title: `Tomoji changed the result of the dispute on ${title} to denied`,
-      body: "The brief required the disclosure in the first 5 seconds.",
-      target: { kind: "dispute", disputeId },
-    };
-    expect(await creatorNotifications(t, fixture.creatorId)).toEqual([overridden]);
-    expect(await memberNotifications(t, fixture.membership)).toEqual([overridden]);
-    expect(await notificationsForUser(t, operatorId)).toEqual([]);
   });
 
   test("sends nothing when the opportunity is missing", async () => {
@@ -1030,27 +1012,26 @@ describe("notifications", () => {
       reason: "missingDisclosure",
     });
     await t.run(async (ctx) =>
-      ctx.db.patch("companyUsers", teammate.membership._id, { isActive: false }),
+      ctx.db.patch("companyUsers", teammate.membership._id, {
+        isActive: false,
+      }),
     );
 
-    await resolve(t, operator, operatorId, disputeId, { outcome: "denied" });
+    await claim(t, operatorId, disputeId);
 
     expect(await memberNotifications(t, teammate.membership)).toEqual([]);
     expect(await memberNotifications(t, fixture.membership)).toHaveLength(1);
     expect(await creatorNotifications(t, fixture.creatorId)).toHaveLength(1);
   });
 
-  test("a refused close sends nothing", async () => {
+  test("a refused resolve sends nothing", async () => {
     const t = convexTest(schema, modules);
     const { fixture, operatorId } = await seedParties(t);
     const disputeId = await seedDispute(t, fixture);
 
-    await expectApiError(
-      () => resolve(t, companyOf(fixture), fixture.membership.userId, disputeId),
-      "forbidden",
-    );
+    await expectApiError(() => resolve(t, operatorId, disputeId), "forbidden");
 
     expect(await memberNotifications(t, fixture.membership)).toEqual([]);
-    expect(await notificationsForUser(t, operatorId)).toEqual([]);
+    expect(await creatorNotifications(t, fixture.creatorId)).toEqual([]);
   });
 });

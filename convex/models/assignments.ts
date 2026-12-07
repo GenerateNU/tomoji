@@ -555,6 +555,62 @@ export async function searchCreatorAssignments(
   return options;
 }
 
+export const companyAssignmentSearch = v.object({
+  creatorName: v.optional(v.string()),
+});
+
+/** A company's assignment, labeled with its creator for a picker. */
+export const companyAssignmentOption = v.object({
+  assignmentId: v.id("assignments"),
+  creatorId: v.id("creators"),
+  creatorName: v.string(),
+  opportunityTitle: v.string(),
+  status: assignmentStatus,
+});
+export type CompanyAssignmentOption = Infer<typeof companyAssignmentOption>;
+
+/** See `assignments.searchForCompany`. */
+export async function searchCompanyAssignments(
+  ctx: QueryCtx,
+  companyId: Id<"companies">,
+  name: string | undefined,
+): Promise<CompanyAssignmentOption[]> {
+  const needle = name?.trim().toLowerCase() ?? "";
+  const streams = [...PHASE_STATUSES.current, ...PHASE_STATUSES.past].map((status) =>
+    stream(ctx.db, schema)
+      .query("assignments")
+      .withIndex("by_companyId_and_status", (q) =>
+        q.eq("companyId", companyId).eq("status", status),
+      )
+      .order("desc"),
+  );
+  const assignments = await mergedStream(streams, ["_creationTime"]).take(
+    ASSIGNMENT_SEARCH_SCAN_LIMIT,
+  );
+
+  const creatorNames = new Map<Id<"creators">, string>();
+  const options: CompanyAssignmentOption[] = [];
+  for (const assignment of assignments) {
+    let fullName = creatorNames.get(assignment.creatorId);
+    if (fullName === undefined) {
+      fullName = await creatorName(ctx, assignment.creatorId);
+      creatorNames.set(assignment.creatorId, fullName);
+    }
+    if (fullName === "" || !fullName.toLowerCase().includes(needle)) continue;
+    const opportunity = await ctx.db.get("opportunities", assignment.opportunityId);
+    if (opportunity === null) continue;
+    options.push({
+      assignmentId: assignment._id,
+      creatorId: assignment.creatorId,
+      creatorName: fullName,
+      opportunityTitle: opportunity.title,
+      status: assignment.status,
+    });
+    if (options.length === ASSIGNMENT_SEARCH_RESULT_LIMIT) break;
+  }
+  return options;
+}
+
 /**
  * Accepts the terms on the creator's own assignment, making it active. Only
  * claimed (ungated) assignments are ever termsPending; an accepted offer is

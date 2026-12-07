@@ -14,8 +14,10 @@ import { Separator } from "@/components/ui/separator";
 import { errorMessage, errorReason } from "@/lib/errors";
 import { formatCompensation } from "@/lib/money";
 import { formatModalDate } from "./lib/format";
+import { PAYMENT_CARD_REQUIRED } from "@/features/payouts/lib/payout-errors";
 
 const REASONS: Record<string, string> = {
+  payment_method_required: PAYMENT_CARD_REQUIRED,
   opportunity_not_open: "Only a live opportunity can be paused.",
   opportunity_not_paused: "Only a paused opportunity can be resumed.",
   campaign_closed: "The campaign has ended, so this opportunity can't change.",

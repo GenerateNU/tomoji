@@ -27,6 +27,7 @@ import { iconProps, type IconComponent } from "@/lib/icons";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { ConfirmDialog } from "./confirm-dialog";
+import { PAYMENT_CARD_REQUIRED } from "@/features/payouts/lib/payout-errors";
 
 type Lifecycle = "pause" | "resume" | "close" | "remove" | "publish";
 
@@ -112,6 +113,7 @@ export function availableActions(
 }
 
 const REASONS: Record<string, string> = {
+  payment_method_required: PAYMENT_CARD_REQUIRED,
   campaign_not_open: "Its campaign isn’t live, so it can’t go live yet.",
   campaign_closed: "Its campaign has ended.",
   invalid_deadline: "Its deadline has passed. Edit the deadline first.",

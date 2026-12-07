@@ -37,6 +37,7 @@ import {
 } from "./opportunity-fields";
 import { OpportunityPreview } from "./opportunity-preview";
 import { OpportunityReview, reviewSectionOf } from "./opportunity-review";
+import { PAYMENT_CARD_REQUIRED } from "@/features/payouts/lib/payout-errors";
 
 const STEPS: { label: string; title: string; subtitle: string; step?: OpportunityStep }[] = [
   {
@@ -197,7 +198,9 @@ function Flow({ campaign }: { campaign: Doc<"campaigns"> }) {
             invalid_state:
               reason === "campaign_not_open"
                 ? "This campaign isn’t live, so the opportunity can only be saved as a draft."
-                : "Check the opportunity’s details, then try again.",
+                : reason === "payment_method_required"
+                  ? `${PAYMENT_CARD_REQUIRED} You can save it as a draft for now.`
+                  : "Check the opportunity’s details, then try again.",
             not_found: "This campaign is no longer available.",
           }),
         );

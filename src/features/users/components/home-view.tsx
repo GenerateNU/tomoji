@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import { OperatorHome } from "@/features/operator/components/operator-home";
+import { CompanyHome } from "@/features/company-home/components/company-home";
 import { useMe } from "../hooks/use-me";
 import { CreatorHome } from "./creator-home";
 import { Welcome } from "./welcome";
@@ -11,13 +12,22 @@ function Centered({ children }: { children: ReactNode }) {
 }
 
 /**
- * Home serves every account type. Operators and creators get their own
- * dashboards; companies keep the welcome panel until theirs exists. The
- * creator home lays out its own page, like the Opportunities feed.
+ * Home serves every account type. Creators, companies, and operators get their
+ * own dashboards. The creator home lays out its own page, like the
+ * Opportunities feed; the company key clears cached company data when
+ * accounts change.
  */
 export function HomeView() {
   const me = useMe();
   if (me?.synced && me.role === "creator") return <CreatorHome />;
+  if (me?.synced && me.role === "company")
+    return (
+      <CompanyHome
+        key={`${me.userId}:${me.orgId}`}
+        firstName={me.firstName}
+        canCreate={me.companyRole === "admin"}
+      />
+    );
   return (
     <Centered>{me?.synced && me.role === "operator" ? <OperatorHome /> : <Welcome />}</Centered>
   );

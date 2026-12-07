@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { CountdownButton } from "@/components/countdown-button";
 import { Modal } from "@/components/modal";
+import { ModalLoadBoundary } from "@/components/modal-load-boundary";
 import { TextAreaField } from "@/components/text-area-field";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,13 @@ import { OpportunityDetails, OpportunitySummary } from "./opportunity-details";
 
 const NOTE_MAX_LENGTH = 200;
 const NOTE_FORM_ID = "application-note-form";
+
+type OpportunityModalProps = {
+  /** A plain string: it can come from a link, and `opportunities.get` reports a bad one as not found. */
+  opportunityId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+};
 
 function Heading({ opportunity }: { opportunity: FeedOpportunity }) {
   // The creator's own progress if there is any, otherwise how to get in.
@@ -130,17 +138,7 @@ function Terms({ companyName }: { companyName: string }) {
  * instance: a claim or application still running for one can't change the
  * screen, or the busy state, of the next one opened.
  */
-export function OpportunityModal(props: OpportunityModalProps) {
-  return <OpportunityModalBody key={props.opportunityId} {...props} />;
-}
-
-type OpportunityModalProps = {
-  opportunityId: Id<"opportunities">;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-};
-
-function OpportunityModalBody({ opportunityId, open, onOpenChange }: OpportunityModalProps) {
+function OpportunityContent({ opportunityId, open, onOpenChange }: OpportunityModalProps) {
   const opportunity = useQuery(api.opportunities.get, open ? { opportunityId } : "skip");
   const [step, setStep] = useState<"details" | "terms" | "sent" | "claimed">("details");
   const [submitting, setSubmitting] = useState(false);
@@ -332,5 +330,23 @@ function OpportunityModalBody({ opportunityId, open, onOpenChange }: Opportunity
         />
       )}
     </Modal>
+  );
+}
+
+/**
+ * The creator's pop-up for one opportunity. It reads the opportunity itself, so
+ * it opens from a link even when the opportunity isn't on the loaded feed page;
+ * one that no longer exists or isn't visible to the creator says so instead.
+ */
+export function OpportunityModal(props: OpportunityModalProps) {
+  return (
+    <ModalLoadBoundary
+      noun="opportunity"
+      itemKey={props.opportunityId}
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+    >
+      <OpportunityContent {...props} />
+    </ModalLoadBoundary>
   );
 }

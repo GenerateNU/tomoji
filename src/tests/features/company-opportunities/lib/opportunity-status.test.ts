@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { opportunityTiming } from "@/features/company-opportunities/lib/opportunity-status";
+import {
+  opportunityCreated,
+  opportunityTiming,
+} from "@/features/company-opportunities/lib/opportunity-status";
 
 const DAY = 86_400_000;
 const now = Date.UTC(2026, 10, 14, 12);
@@ -45,5 +48,14 @@ describe("opportunityTiming", () => {
         now,
       ),
     ).toBe("Ended early");
+  });
+});
+
+describe("opportunityCreated", () => {
+  it("says this week, then weeks, then months", () => {
+    expect(opportunityCreated(now - 6 * DAY, now)).toBe("Created this week");
+    expect(opportunityCreated(now - 7 * DAY, now)).toBe("Created 1 week ago");
+    expect(opportunityCreated(now - 28 * DAY, now)).toBe("Created 4 weeks ago");
+    expect(opportunityCreated(now - 65 * DAY, now)).toBe("Created 2 months ago");
   });
 });

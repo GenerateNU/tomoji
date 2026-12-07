@@ -11,6 +11,7 @@ import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import {
   NOTIFICATION_ICONS,
+  formatCompanyNotificationTime,
   formatNotificationTime,
   notificationHref,
 } from "../lib/notification-display";
@@ -60,6 +61,7 @@ export function NotificationItem({
   reads,
   onNavigate,
   showDescription = true,
+  company,
 }: {
   notification: Doc<"notifications">;
   reads: ReturnType<typeof useNotificationReads>;
@@ -67,9 +69,14 @@ export function NotificationItem({
   onNavigate?: () => void;
   /** Home's card shows titles only; the panel shows the body too. */
   showDescription?: boolean;
+  /**
+   * Company members see relative times against `now`, and the title leaves room
+   * for the row's options menu, which the panel places over the item.
+   */
+  company?: { now: number };
 }) {
   const unread = !notification.isRead;
-  const href = notificationHref(notification.target);
+  const href = notificationHref(notification);
 
   function onKeyDown(event: KeyboardEvent) {
     if (event.key !== "Enter" && event.key !== " ") return;
@@ -80,9 +87,15 @@ export function NotificationItem({
   const item = (
     <ActivityItem
       icon={NOTIFICATION_ICONS[notification.type]}
-      title={notification.title}
+      title={
+        company ? <span className="block pr-6">{notification.title}</span> : notification.title
+      }
       description={showDescription ? notification.body : undefined}
-      timestamp={formatNotificationTime(notification._creationTime)}
+      timestamp={
+        company
+          ? formatCompanyNotificationTime(notification._creationTime, company.now)
+          : formatNotificationTime(notification._creationTime)
+      }
       status={
         !unread ? "read" : notification.type === "submissionChangesRequested" ? "warning" : "unread"
       }

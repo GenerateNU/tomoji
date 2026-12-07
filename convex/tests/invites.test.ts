@@ -46,12 +46,19 @@ async function seedInvite(
   t: TestConvex,
   workosId: string,
   organizationId?: string,
+  options: { roleSlug?: string; expiresAt?: number; email?: string } = {},
 ): Promise<Doc<"invites">> {
   await t.run(
     async (ctx) =>
       await recordInvite(
         ctx,
-        { workosId, email: `${workosId}@example.com`, organizationId, expiresAt: EXPIRES_AT },
+        {
+          workosId,
+          email: options.email ?? `${workosId}@example.com`,
+          organizationId,
+          roleSlug: options.roleSlug,
+          expiresAt: options.expiresAt ?? EXPIRES_AT,
+        },
         organizationId === "org_tomoji",
       ),
   );
@@ -443,6 +450,98 @@ describe("revokeMine", () => {
     expect(await t.run(async (ctx) => await ctx.db.get("invites", invite._id))).not.toBeNull();
   });
 
+  test("clears the row when WorkOS refuses because the invite is no longer pending", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "admin_expired",
+      org: { id: "org_acme", role: "admin" },
+    });
+    const invite = await seedInvite(t, "i_acme", "org_acme");
+    workos.revokeInvitation.mockRejectedValueOnce(workosError(400));
+    workos.getInvitation.mockResolvedValueOnce({
+      id: "i_acme",
+      state: "expired",
+    } as never);
+
+    await asAdmin.action(api.invites.revokeMine, { inviteId: invite._id });
+
+    expect(workos.getInvitation).toHaveBeenCalledWith("i_acme");
+    expect(await t.run(async (ctx) => await ctx.db.get("invites", invite._id))).toBeNull();
+  });
+
+  test("clears the row when WorkOS no longer has the invite", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "admin_missing",
+      org: { id: "org_acme", role: "admin" },
+    });
+    const invite = await seedInvite(t, "i_acme", "org_acme");
+    workos.revokeInvitation.mockRejectedValueOnce(workosError(404));
+
+    await asAdmin.action(api.invites.revokeMine, { inviteId: invite._id });
+
+    expect(workos.getInvitation).not.toHaveBeenCalled();
+    expect(await t.run(async (ctx) => await ctx.db.get("invites", invite._id))).toBeNull();
+  });
+
+  test.each([
+    ["a 500", () => workosError(500)],
+    ["an error with no status", () => new Error("boom")],
+  ])("keeps the row and reports upstream_failure on %s", async (_name, makeError) => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "admin_outage",
+      org: { id: "org_acme", role: "admin" },
+    });
+    const invite = await seedInvite(t, "i_acme", "org_acme");
+    workos.revokeInvitation.mockRejectedValueOnce(makeError());
+
+    await expectApiError(
+      () => asAdmin.action(api.invites.revokeMine, { inviteId: invite._id }),
+      "upstream_failure",
+      "workos_revoke_failed",
+    );
+
+    expect(workos.getInvitation).not.toHaveBeenCalled();
+    expect(await t.run(async (ctx) => await ctx.db.get("invites", invite._id))).not.toBeNull();
+  });
+
+  test("keeps the row when WorkOS refuses but the invite is still pending", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "admin_pending",
+      org: { id: "org_acme", role: "admin" },
+    });
+    const invite = await seedInvite(t, "i_acme", "org_acme");
+    workos.revokeInvitation.mockRejectedValueOnce(workosError(400));
+
+    await expectApiError(
+      () => asAdmin.action(api.invites.revokeMine, { inviteId: invite._id }),
+      "upstream_failure",
+      "workos_revoke_failed",
+    );
+
+    expect(await t.run(async (ctx) => await ctx.db.get("invites", invite._id))).not.toBeNull();
+  });
+
+  test("keeps the row when the state lookup after a refusal fails", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "admin_lookup_fail",
+      org: { id: "org_acme", role: "admin" },
+    });
+    const invite = await seedInvite(t, "i_acme", "org_acme");
+    workos.revokeInvitation.mockRejectedValueOnce(workosError(400));
+    workos.getInvitation.mockRejectedValueOnce(workosError(500));
+
+    await expectApiError(
+      () => asAdmin.action(api.invites.revokeMine, { inviteId: invite._id }),
+      "upstream_failure",
+    );
+
+    expect(await t.run(async (ctx) => await ctx.db.get("invites", invite._id))).not.toBeNull();
+  });
+
   test("rejects another company's invite", async () => {
     const t = convexTest(schema, modules);
     const asAdmin = await seedUser(t, {
@@ -493,6 +592,22 @@ describe("revoke", () => {
     );
   });
 
+  test("an operator clears an expired creator invite WorkOS will not revoke", async () => {
+    const t = convexTest(schema, modules);
+    const asOperator = await seedOperator(t, "op_expired");
+    const invite = await seedInvite(t, "i_creator");
+    workos.revokeInvitation.mockRejectedValueOnce(workosError(400));
+    workos.getInvitation.mockResolvedValueOnce({
+      id: "i_creator",
+      state: "expired",
+    } as never);
+
+    await asOperator.action(api.invites.revoke, { inviteId: invite._id });
+
+    expect(workos.getInvitation).toHaveBeenCalledWith("i_creator");
+    expect(await t.run(async (ctx) => await ctx.db.get("invites", invite._id))).toBeNull();
+  });
+
   test("reports a WorkOS revoke failure as upstream_failure", async () => {
     const t = convexTest(schema, modules);
     const asOperator = await seedOperator(t, "op16");
@@ -524,12 +639,233 @@ describe("resendMine", () => {
       organizationId: "org_acme",
     } as never);
 
-    await asAdmin.action(api.invites.resendMine, { inviteId: invite._id });
+    const result = await asAdmin.action(api.invites.resendMine, {
+      inviteId: invite._id,
+    });
 
+    expect(result).toBe("resent");
+    expect(workos.getInvitation).not.toHaveBeenCalled();
+    expect(workos.sendInvitation).not.toHaveBeenCalled();
     expect(workos.resendInvitation).toHaveBeenCalledOnce();
     expect(workos.resendInvitation.mock.calls[0][0]).toBe("i_acme");
     const stored = await t.run(async (ctx) => await ctx.db.get("invites", invite._id));
     expect(stored?.expiresAt).toBe(Date.parse(resentExpiresAt));
+  });
+
+  describe("when the invite is expired", () => {
+    const NEW_EXPIRES_AT = "2026-12-12T00:00:00.000Z";
+
+    async function seedExpired(subject: string, email = "late@acme.com") {
+      const t = convexTest(schema, modules);
+      const asAdmin = await seedUser(t, {
+        subject,
+        org: { id: "org_acme", role: "admin" },
+      });
+      const invite = await seedInvite(t, "i_old", "org_acme", {
+        roleSlug: "admin",
+        email,
+      });
+      workos.resendInvitation.mockRejectedValueOnce(workosError(400));
+      workos.getInvitation.mockResolvedValueOnce({
+        id: "i_old",
+        state: "expired",
+      } as never);
+      return { t, asAdmin, invite };
+    }
+
+    function companyInvites(t: TestConvex) {
+      return t.run(async (ctx) => await ctx.db.query("invites").collect());
+    }
+
+    test("issues a fresh invitation and swaps the local row", async () => {
+      const { t, asAdmin, invite } = await seedExpired("reissue_admin");
+      workos.sendInvitation.mockResolvedValueOnce({
+        id: "i_new",
+        email: "late@acme.com",
+        organizationId: "org_acme",
+        roleSlug: "admin",
+        state: "pending",
+        expiresAt: NEW_EXPIRES_AT,
+      } as never);
+
+      const result = await asAdmin.action(api.invites.resendMine, {
+        inviteId: invite._id,
+      });
+
+      expect(result).toBe("reissued");
+      expect(workos.sendInvitation).toHaveBeenCalledWith({
+        email: "late@acme.com",
+        organizationId: "org_acme",
+        roleSlug: "admin",
+        expiresInDays: 7,
+      });
+      expect(await t.run(async (ctx) => await ctx.db.get("invites", invite._id))).toBeNull();
+      const rows = await companyInvites(t);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        workosId: "i_new",
+        email: "late@acme.com",
+        kind: "companyUser",
+        role: "admin",
+        expiresAt: Date.parse(NEW_EXPIRES_AT),
+      });
+    });
+
+    test("a later invitation.created webhook for the new invite does not duplicate it", async () => {
+      const { t, asAdmin, invite } = await seedExpired("reissue_webhook_admin");
+      workos.sendInvitation.mockResolvedValueOnce({
+        id: "i_new",
+        email: "late@acme.com",
+        organizationId: "org_acme",
+        roleSlug: "admin",
+        state: "pending",
+        expiresAt: NEW_EXPIRES_AT,
+      } as never);
+      await asAdmin.action(api.invites.resendMine, { inviteId: invite._id });
+
+      await t.run(
+        async (ctx) =>
+          await recordInvite(
+            ctx,
+            {
+              workosId: "i_new",
+              email: "late@acme.com",
+              organizationId: "org_acme",
+              roleSlug: "admin",
+              expiresAt: Date.parse(NEW_EXPIRES_AT),
+            },
+            false,
+          ),
+      );
+
+      expect(await companyInvites(t)).toHaveLength(1);
+    });
+
+    test("refuses an email that now has an account and keeps the row", async () => {
+      const { t, asAdmin, invite } = await seedExpired("taken_admin");
+      await seedUser(t, { subject: "taken_creator", email: "late@acme.com" });
+
+      await expectApiError(
+        () => asAdmin.action(api.invites.resendMine, { inviteId: invite._id }),
+        "conflict",
+        "already_registered",
+      );
+
+      expect(workos.sendInvitation).not.toHaveBeenCalled();
+      expect(await t.run(async (ctx) => await ctx.db.get("invites", invite._id))).not.toBeNull();
+    });
+
+    test("refuses an email already on the team and keeps the row", async () => {
+      const { t, asAdmin, invite } = await seedExpired("team_admin");
+      await seedUser(t, {
+        subject: "team_member",
+        email: "late@acme.com",
+        org: { id: "org_acme", role: "member" },
+      });
+
+      await expectApiError(
+        () => asAdmin.action(api.invites.resendMine, { inviteId: invite._id }),
+        "conflict",
+        "already_in_company",
+      );
+
+      expect(workos.sendInvitation).not.toHaveBeenCalled();
+      expect(await t.run(async (ctx) => await ctx.db.get("invites", invite._id))).not.toBeNull();
+    });
+
+    test("drops the old row and reports a conflict when a pending invite already exists", async () => {
+      const { t, asAdmin, invite } = await seedExpired("dup_admin");
+      workos.sendInvitation.mockRejectedValueOnce(workosError(400, "email_already_invited"));
+
+      await expectApiError(
+        () => asAdmin.action(api.invites.resendMine, { inviteId: invite._id }),
+        "conflict",
+        "invite_already_pending",
+      );
+
+      expect(await t.run(async (ctx) => await ctx.db.get("invites", invite._id))).toBeNull();
+    });
+  });
+
+  test.each(["revoked", "accepted"])(
+    "drops the row and reports not_found when the invite was %s in WorkOS",
+    async (state) => {
+      const t = convexTest(schema, modules);
+      const asAdmin = await seedUser(t, {
+        subject: `gone_admin_${state}`,
+        org: { id: "org_acme", role: "admin" },
+      });
+      const invite = await seedInvite(t, "i_acme", "org_acme");
+      workos.resendInvitation.mockRejectedValueOnce(workosError(400));
+      workos.getInvitation.mockResolvedValueOnce({
+        id: "i_acme",
+        state,
+      } as never);
+
+      await expectApiError(
+        () => asAdmin.action(api.invites.resendMine, { inviteId: invite._id }),
+        "not_found",
+      );
+
+      expect(workos.sendInvitation).not.toHaveBeenCalled();
+      expect(await t.run(async (ctx) => await ctx.db.get("invites", invite._id))).toBeNull();
+    },
+  );
+
+  test("reports a WorkOS resend outage without looking up or reissuing", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "outage_admin",
+      org: { id: "org_acme", role: "admin" },
+    });
+    const invite = await seedInvite(t, "i_acme", "org_acme");
+    workos.resendInvitation.mockRejectedValueOnce(workosError(500));
+
+    await expectApiError(
+      () => asAdmin.action(api.invites.resendMine, { inviteId: invite._id }),
+      "upstream_failure",
+      "workos_resend_failed",
+    );
+
+    expect(workos.getInvitation).not.toHaveBeenCalled();
+    expect(workos.sendInvitation).not.toHaveBeenCalled();
+  });
+
+  test("reports invite_not_resendable when WorkOS refuses but the invite is still pending", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "pending_refusal_admin",
+      org: { id: "org_acme", role: "admin" },
+    });
+    const invite = await seedInvite(t, "i_acme", "org_acme");
+    workos.resendInvitation.mockRejectedValueOnce(workosError(400));
+
+    await expectApiError(
+      () => asAdmin.action(api.invites.resendMine, { inviteId: invite._id }),
+      "invalid_state",
+      "invite_not_resendable",
+    );
+
+    expect(workos.sendInvitation).not.toHaveBeenCalled();
+  });
+
+  test("rejects another company's invite without calling WorkOS", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "other_resend_admin",
+      org: { id: "org_acme", role: "admin" },
+    });
+    await seedCompany(t, "org_other");
+    const invite = await seedInvite(t, "i_other", "org_other");
+
+    await expectApiError(
+      () => asAdmin.action(api.invites.resendMine, { inviteId: invite._id }),
+      "not_found",
+    );
+
+    expect(workos.resendInvitation).not.toHaveBeenCalled();
+    expect(workos.getInvitation).not.toHaveBeenCalled();
+    expect(workos.sendInvitation).not.toHaveBeenCalled();
   });
 });
 

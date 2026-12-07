@@ -35,6 +35,8 @@ import { ProfileDialog } from "@/features/profile/components/profile-dialog";
 import { SettingsDialog } from "@/features/settings/components/settings-dialog";
 import type { SettingsTab } from "@/features/settings/lib/settings-tabs";
 import { useProfilePicture } from "@/features/profile/hooks/use-profile-picture";
+import { useSessionStatus } from "@/features/auth/hooks/use-session-status";
+import { signInAgainPath } from "@/features/auth/lib/session-expiry";
 import { CompanyBrand } from "@/features/users/components/company-brand";
 import type { Me } from "@/features/users/hooks/use-me";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -99,6 +101,40 @@ function PlainChrome({ children }: { children?: ReactNode }) {
       </Link>
       {children}
     </header>
+  );
+}
+
+/**
+ * The shell only renders on signed-in pages, so an empty account here means the
+ * session was lost after the page loaded. ConvexAuthProvider is already
+ * redirecting or retrying; this says which, and offers a way out.
+ */
+function SessionLost() {
+  const status = useSessionStatus();
+  if (status === "reconnecting") {
+    return (
+      <p role="status" className="text-sm text-gray-500">
+        Reconnecting…
+      </p>
+    );
+  }
+  return (
+    <div className="flex items-center gap-3 md:flex-col md:items-start">
+      <p role="status" className="text-sm text-gray-500">
+        Your session ended.
+      </p>
+      <Link
+        href="/login"
+        className={cn(buttonVariants({ size: "sm" }), "w-fit")}
+        onClick={(event) => {
+          // A full page load with the current page as `next`, so the user comes back here.
+          event.preventDefault();
+          window.location.assign(signInAgainPath(window.location));
+        }}
+      >
+        Sign in again
+      </Link>
+    </div>
   );
 }
 
@@ -337,9 +373,7 @@ function ShellChrome() {
   if (me === null) {
     return (
       <PlainChrome>
-        <Link href="/login" className={cn(buttonVariants({ size: "sm" }), "w-fit")}>
-          Sign in
-        </Link>
+        <SessionLost />
       </PlainChrome>
     );
   }

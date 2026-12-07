@@ -363,11 +363,7 @@ function OpportunityModalContent({
 function TabPanel({ className, ...props }: ComponentProps<typeof TabsContent>) {
   return (
     <TabsContent
-      className={cn(
-        "min-h-0 overflow-y-auto rounded-b-lg bg-gray-25 p-3 sm:p-4 md:p-6",
-        focusRing,
-        className,
-      )}
+      className={cn("min-h-0 overflow-y-auto py-4 md:py-6", focusRing, className)}
       {...props}
     />
   );

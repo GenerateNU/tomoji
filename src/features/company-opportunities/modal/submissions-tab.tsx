@@ -45,7 +45,7 @@ export function SubmissionsTab({
   }
   return (
     <div className="flex flex-col gap-3">
-      <TableCard title="Submissions" count={rows.length} hideTitle className="self-stretch">
+      <TableCard title="Submissions" count={rows.length} hideTitle bare className="self-stretch">
         <TableHeader>
           <TableHead>Assignment</TableHead>
           <TableHead className="max-sm:hidden">Creator</TableHead>

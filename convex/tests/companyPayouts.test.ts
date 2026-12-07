@@ -275,7 +275,6 @@ describe("company payout list", () => {
       fixture,
       {},
       {
-        resolvedByRole: "creator",
         resolvedBy: fixture.creatorUserId,
         resolvedAt: Date.now(),
         outcome: "approved",

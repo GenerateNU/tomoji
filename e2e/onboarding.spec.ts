@@ -27,6 +27,7 @@ async function openStep(page: Page, slug: string, extra = "") {
     else if (path === "/fixture.css") await route.fulfill({ contentType: "text/css", body: css });
     // The artwork is supplied by the app, not the fixture.
     else if (path.endsWith(".webp")) await route.fulfill({ status: 204 });
+    else if (path.endsWith(".png")) await route.fulfill({ path: join("public", path) });
     else
       await route.fulfill({
         contentType: "text/html",
@@ -35,6 +36,27 @@ async function openStep(page: Page, slug: string, extra = "") {
   });
   await page.goto(`http://onboarding.test/?slug=${slug}${extra}`);
 }
+
+/** Types a `MM/DD/YYYY` date into the date of birth's month, day, and year inputs. */
+async function fillBirthdate(page: Page, value: string) {
+  const [month, day, year] = value.split("/");
+  await page.getByRole("textbox", { name: "Month" }).fill(month);
+  await page.getByRole("textbox", { name: "Day" }).fill(day);
+  await page.getByRole("textbox", { name: "Year" }).fill(year);
+}
+
+test("the company hand-off screen fits the window without scrolling", async ({ page }) => {
+  for (const size of [
+    { width: 1470, height: 800 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size);
+    await openStep(page, "getting-ready");
+    await expect(page.getByRole("heading", { name: /Hang tight/ })).toBeVisible();
+    await page.waitForLoadState("load");
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(size.height);
+  }
+});
 
 test("the first step offers connecting X and skipping ahead", async ({ page }) => {
   await openStep(page, "connect-x");
@@ -65,10 +87,20 @@ test("correcting a field clears its own message", async ({ page }) => {
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText("Enter your date of birth as MM/DD/YYYY")).toBeVisible();
 
-  await page.getByPlaceholder("MM/DD/YYYY").fill("09/10/2004");
+  await fillBirthdate(page, "09/10/2004");
 
   await expect(page.getByText("Enter your date of birth as MM/DD/YYYY")).toHaveCount(0);
   await expect(page.getByText("Country required")).toBeVisible();
+});
+
+test("an incorrect date is flagged on leaving the field, before Continue", async ({ page }) => {
+  await openStep(page, "basic-info");
+  await fillBirthdate(page, "09/10/2020");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await page.keyboard.press("Tab");
+
+  await expect(page.getByRole("alert")).toHaveText(/You must be at least/);
 });
 
 test("the preview fills in as the creator types", async ({ page }, testInfo) => {
@@ -76,7 +108,7 @@ test("the preview fills in as the creator types", async ({ page }, testInfo) => 
   const preview = page.getByRole("article", { name: "Profile preview" });
   await expect(preview.getByText("Zahra Wibisana")).toBeVisible();
 
-  await page.getByPlaceholder("MM/DD/YYYY").fill("09/10/2004");
+  await fillBirthdate(page, "09/10/2004");
   await page.getByText("Select country", { exact: true }).click();
   await page.getByRole("option", { name: "United States" }).click();
 
@@ -89,7 +121,7 @@ test("the preview fills in as the creator types", async ({ page }, testInfo) => 
 
 test("saving basic info sends the date as a timestamp and moves on", async ({ page }) => {
   await openStep(page, "basic-info");
-  await page.getByPlaceholder("MM/DD/YYYY").fill("09/10/2004");
+  await fillBirthdate(page, "09/10/2004");
   await page.getByText("Select country", { exact: true }).click();
   await page.getByRole("option", { name: "United States" }).click();
   await page.getByText("Select one or more languages").click();

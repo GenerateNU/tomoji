@@ -131,7 +131,13 @@ export function PortfolioStep({
             inputMode="url"
             value={draft.githubLink}
             error={errors.github}
-            onBlur={() => setShowDuplicates(true)}
+            onBlur={() => {
+              setShowDuplicates(true);
+              setErrors((current) => ({
+                ...current,
+                github: linkError(draft.githubLink) ?? undefined,
+              }));
+            }}
             onChange={(event) => {
               setDraft({ githubLink: event.target.value });
               setShowDuplicates(false);
@@ -144,7 +150,13 @@ export function PortfolioStep({
             inputMode="url"
             value={draft.linkedinLink}
             error={errors.linkedin}
-            onBlur={() => setShowDuplicates(true)}
+            onBlur={() => {
+              setShowDuplicates(true);
+              setErrors((current) => ({
+                ...current,
+                linkedin: linkError(draft.linkedinLink) ?? undefined,
+              }));
+            }}
             onChange={(event) => {
               setDraft({ linkedinLink: event.target.value });
               setShowDuplicates(false);
@@ -161,7 +173,16 @@ export function PortfolioStep({
                 inputMode="url"
                 value={link}
                 error={errors.additional[index] ?? duplicateError(duplicates.includes(index))}
-                onBlur={() => setShowDuplicates(true)}
+                onBlur={() => {
+                  setShowDuplicates(true);
+                  const message = linkError(link);
+                  setErrors((current) => ({
+                    ...current,
+                    additional: message
+                      ? { ...current.additional, [index]: message }
+                      : current.additional,
+                  }));
+                }}
                 onChange={(event) => setLink(index, event.target.value)}
               />
               <button

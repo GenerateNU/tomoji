@@ -5,6 +5,7 @@
  */
 
 import { findDuplicateLinks } from "@convex/lib/links";
+import { parseBirthdate as checkBirthdate } from "@/features/profile/lib/birthdate";
 import { DUPLICATE_LINK_ERROR } from "@/features/profile/lib/links";
 
 /** Unix ms at UTC midnight for a `MM/DD/YYYY` date, or null if it isn't one. */
@@ -25,8 +26,11 @@ export function parseBirthdate(value: string): number | null {
   return timestamp;
 }
 
+/** Required here, with the profile's format and age rules. */
 export function birthdateError(value: string): string | null {
-  return parseBirthdate(value) === null ? "Enter your date of birth as MM/DD/YYYY" : null;
+  if (value.trim() === "") return "Enter your date of birth as MM/DD/YYYY";
+  const result = checkBirthdate(value);
+  return result.ok ? null : result.error;
 }
 
 export function requiredError(value: string, message: string): string | null {

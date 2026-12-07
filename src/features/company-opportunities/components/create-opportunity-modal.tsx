@@ -231,8 +231,6 @@ function ApplicationStep({
   );
 }
 
-const MONEY = /^\d+(\.\d{1,2})?$/;
-
 /** Base payment, CPM and the cap, with a worked example once the numbers are in. */
 function PaymentStep({ values, errors, onChange }: FieldsProps) {
   const dollar = <span className="text-body text-gray-500">$</span>;
@@ -263,22 +261,11 @@ function PaymentStep({ values, errors, onChange }: FieldsProps) {
   );
 }
 
-/** Dollars typed in a payment field, as cents; null when blank or malformed. */
-function cents(value: string): number | null {
-  const trimmed = value.trim().replaceAll(",", "");
-  return MONEY.test(trimmed) ? Math.round(Number(trimmed) * 100) : null;
-}
-
-/** The prototype requires all three amounts, and a cap no lower than the base. */
+/** The prototype requires all three amounts. */
 function paymentErrors(values: OpportunityFormValues): OpportunityFormErrors {
   const found: OpportunityFormErrors = {};
   for (const name of ["fixedFee", "cpmRate", "paymentCap"] as const) {
     if (values[name].trim() === "") found[name] = "Enter an amount.";
-  }
-  const base = cents(values.fixedFee);
-  const cap = cents(values.paymentCap);
-  if (!found.paymentCap && base !== null && cap !== null && cap < base) {
-    found.paymentCap = "The cap can’t be lower than the base payment.";
   }
   return found;
 }

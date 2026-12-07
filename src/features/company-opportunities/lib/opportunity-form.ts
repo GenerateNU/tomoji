@@ -252,11 +252,15 @@ export function validateOpportunityStep(
     }
   }
   if (step === "payment") {
-    if (parseCents(values.fixedFee) === null)
-      errors.fixedFee = "Enter dollars, like 300 or 300.00.";
+    const base = parseCents(values.fixedFee);
+    const cap = parseCents(values.paymentCap);
+    if (base === null) errors.fixedFee = "Enter dollars, like 300 or 300.00.";
     if (parseCents(values.cpmRate) === null) errors.cpmRate = "Enter dollars, like 3 or 3.50.";
-    if (parseCents(values.paymentCap) === null) {
+    if (cap === null) {
       errors.paymentCap = "Enter dollars, like 2000 or 2000.00.";
+    } else if (base !== null && cap < base) {
+      // A cap under the base pays nothing: every assignment copying it earns 0.
+      errors.paymentCap = "The cap can’t be lower than the base payment.";
     }
   }
   if (step === "review" && values.reviewPolicy.trim() === "") {

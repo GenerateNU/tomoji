@@ -73,6 +73,12 @@ describe("parseOpportunityForm", () => {
     });
   });
 
+  it("won't save a draft whose cap is below the base payment", () => {
+    const result = parseOpportunityForm({ ...filled, fixedFee: "300", paymentCap: "100" }, { now });
+    expect(result.input).toBeUndefined();
+    expect(result.errors).toHaveProperty("paymentCap");
+  });
+
   it("turns criteria lines into ids the backend accepts", () => {
     const { input } = parseOpportunityForm(
       {
@@ -144,6 +150,28 @@ describe("validateOpportunityStep", () => {
       { now },
     );
     expect(Object.keys(errors).sort()).toEqual(["cpmRate", "fixedFee"]);
+  });
+
+  it("rejects a cap below the base payment", () => {
+    const errors = validateOpportunityStep(
+      { ...filled, fixedFee: "300", paymentCap: "100" },
+      "payment",
+      {
+        now,
+      },
+    );
+    expect(Object.keys(errors)).toEqual(["paymentCap"]);
+  });
+
+  it("accepts a cap above the base payment", () => {
+    const errors = validateOpportunityStep(
+      { ...filled, fixedFee: "300", paymentCap: "500" },
+      "payment",
+      {
+        now,
+      },
+    );
+    expect(errors).toEqual({});
   });
 
   it("rejects a product link that isn't a web address", () => {

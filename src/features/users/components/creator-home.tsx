@@ -2,7 +2,12 @@
 
 import { useRef, useState, type ReactNode } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { Panel } from "@/components/panel";
 import { Button } from "@/components/ui/button";
+import { AssignmentsCard } from "@/features/assignments/components/assignments-card";
+import { EarningsCard } from "@/features/earnings/components/earnings-card";
+import { PostsCard } from "@/features/posts/components/posts-card";
+import { NotificationsCard } from "@/features/notifications/components/notifications-card";
 import { RecommendedOpportunities } from "@/features/opportunities/components/recommended-opportunities";
 import { ProfileCompletionCard } from "@/features/profile/components/profile-completion-card";
 import { errorMessage } from "@/lib/errors";
@@ -18,17 +23,14 @@ function HomeCard({ name, children }: { name: string; children: ReactNode }) {
     <ErrorBoundary
       key={attempt}
       fallback={(error) => (
-        <section
-          aria-label={name}
-          className="flex flex-col items-start gap-4 rounded-lg bg-gray-0 p-6 shadow-card"
-        >
+        <Panel aria-label={name} className="items-start">
           <p role="alert" className="text-body text-gray-700">
             {errorMessage(error, { not_found: `${name} isn't available right now.` })}
           </p>
           <Button variant="secondary-subtle" onClick={() => setAttempt((value) => value + 1)}>
             Retry
           </Button>
-        </section>
+        </Panel>
       )}
     >
       {children}
@@ -38,8 +40,10 @@ function HomeCard({ name, children }: { name: string; children: ReactNode }) {
 
 /**
  * The creator landing page: a nudge to finish the profile until it is
- * complete, then the opportunities that match them best. Page padding
- * matches the Opportunities feed.
+ * complete, then two columns as in the design: earnings, post performance and
+ * the opportunities that match them best, and beside them their latest
+ * notifications and current assignments. Below xl the columns stack. Page padding matches the
+ * Opportunities feed.
  */
 export function CreatorHome() {
   // Focusable from script only (tabIndex -1), so it's a landing spot without a tab stop.
@@ -53,9 +57,28 @@ export function CreatorHome() {
         <HomeCard name="Profile completion">
           <ProfileCompletionCard focusWhenDone={heading} />
         </HomeCard>
-        <HomeCard name="Opportunities for you">
-          <RecommendedOpportunities />
-        </HomeCard>
+        {/* The design's columns are about 713px and 444px wide at 1512px. */}
+        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+          <div className="flex min-w-0 flex-col gap-4">
+            <HomeCard name="Earnings">
+              <EarningsCard />
+            </HomeCard>
+            <HomeCard name="Posts">
+              <PostsCard />
+            </HomeCard>
+            <HomeCard name="Opportunities for you">
+              <RecommendedOpportunities />
+            </HomeCard>
+          </div>
+          <div className="flex min-w-0 flex-col gap-4">
+            <HomeCard name="Notifications">
+              <NotificationsCard />
+            </HomeCard>
+            <HomeCard name="Assignments">
+              <AssignmentsCard />
+            </HomeCard>
+          </div>
+        </div>
       </div>
     </div>
   );

@@ -217,7 +217,9 @@ export async function requireCreatorProfileCompletion(
 ): Promise<ProfileCompletion> {
   const profile = await requireCreatorProfile(ctx, user);
   const account = await getXAccountByCreatorId(ctx, profile.creatorId);
-  return measureProfileCompletion(profile, { xConnected: account?.status === "connected" });
+  return measureProfileCompletion(profile, {
+    xConnected: account?.status === "connected",
+  });
 }
 
 /** Returns one cursor-paginated page of active creator profiles. */
@@ -252,7 +254,10 @@ export async function listCreators(
 export function requireAdditionalLinks(links: string[]): string[] {
   const trimmed = links.map((link) => link.trim()).filter((link) => link !== "");
   if (trimmed.length > MAX_ADDITIONAL_LINKS) {
-    throw apiError("invalid_state", { reason: "too_many_links", max: MAX_ADDITIONAL_LINKS });
+    throw apiError("invalid_state", {
+      reason: "too_many_links",
+      max: MAX_ADDITIONAL_LINKS,
+    });
   }
   return trimmed.map((link) => requireUrl(link, { reason: "invalid_link" }));
 }
@@ -298,7 +303,10 @@ export async function completeCreatorOnboarding(
     ...(skills.length === 0 ? ["skills"] : []),
   ];
   if (missing.length > 0) {
-    throw apiError("invalid_state", { reason: "onboarding_incomplete", missing });
+    throw apiError("invalid_state", {
+      reason: "onboarding_incomplete",
+      missing,
+    });
   }
   const onboardingCompletedAt = Date.now();
   await ctx.db.patch("creators", creator._id, { onboardingCompletedAt });

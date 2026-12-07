@@ -6,6 +6,7 @@ import { RiArrowLeftSLine, RiArrowRightSLine } from "@remixicon/react";
 import { usePaginatedQuery } from "convex/react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Panel } from "@/components/panel";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { iconProps } from "@/lib/icons";
@@ -70,18 +71,11 @@ export function RecommendedOpportunities() {
   }
 
   return (
-    <section
-      aria-labelledby="recommended-heading"
-      className="flex min-w-0 flex-col gap-4 rounded-lg bg-gray-0 p-6 shadow-card"
-    >
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex flex-col gap-1">
-          <h2 id="recommended-heading" className="text-body-lg font-medium text-gray-950">
-            Opportunities for you
-          </h2>
-          <p className="text-body-sm text-gray-500">New opportunities we think you&apos;d like</p>
-        </div>
-        {opportunities.length > 1 && (
+    <Panel
+      title="Opportunities for you"
+      description="New opportunities we think you'd like"
+      actions={
+        opportunities.length > 1 && (
           <div className="flex gap-1">
             <Button
               variant="secondary-ghost"
@@ -104,9 +98,9 @@ export function RecommendedOpportunities() {
               <RiArrowRightSLine {...iconProps} />
             </Button>
           </div>
-        )}
-      </div>
-
+        )
+      }
+    >
       {loading ? (
         <div className="flex gap-4 overflow-hidden" aria-hidden>
           {[0, 1, 2].map((key) => (
@@ -152,6 +146,6 @@ export function RecommendedOpportunities() {
       {selectedId !== null && (
         <OpportunityModal opportunityId={selectedId} open={modalOpen} onOpenChange={setModalOpen} />
       )}
-    </section>
+    </Panel>
   );
 }

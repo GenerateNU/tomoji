@@ -3,6 +3,7 @@
 import { api } from "@convex/_generated/api";
 import { useQuery } from "convex/react";
 import { useRef, useState, type RefObject } from "react";
+import { Panel } from "@/components/panel";
 import { ProgressRing } from "@/components/progress-ring";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -28,12 +29,12 @@ export function ProfileCompletionCard({
 
   if (completion === undefined) {
     return (
-      <div className="flex flex-col gap-4 rounded-lg bg-gray-0 p-6 shadow-card">
+      <Panel aria-label="Profile completion" aria-busy>
         <Skeleton className="size-14 rounded-full" />
         <Skeleton className="h-5 w-48" />
         <Skeleton className="h-4 w-full max-w-md" />
         <Skeleton className="h-11 w-40" />
-      </div>
+      </Panel>
     );
   }
   // Hide a finished card only once the editor is closed. X linking saves on its
@@ -42,10 +43,7 @@ export function ProfileCompletionCard({
   if (completion.percent >= 100 && !open) return null;
 
   return (
-    <section
-      aria-labelledby="profile-completion-heading"
-      className="flex flex-col items-start gap-4 rounded-lg bg-gray-0 p-6 shadow-card"
-    >
+    <Panel aria-labelledby="profile-completion-heading" className="items-start">
       <ProgressRing value={completion.percent} size="md" label="Profile completion" />
       <div className="flex flex-col gap-1">
         <h2 id="profile-completion-heading" className="text-body-lg font-medium text-gray-950">
@@ -65,6 +63,6 @@ export function ProfileCompletionCard({
         finalFocus={completion.percent >= 100 && focusWhenDone ? focusWhenDone : trigger}
         startEditing
       />
-    </section>
+    </Panel>
   );
 }

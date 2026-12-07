@@ -146,8 +146,10 @@ test("creator home on desktop and mobile", async ({ page }, testInfo) => {
     ["mobile", { width: 390, height: 844 }],
   ] as const) {
     await page.setViewportSize(size);
-    await openHome(page);
+    // Sample notifications too, so the screenshots show every card filled.
+    await openHome(page, "?notifications=sample");
     await expect(page.getByRole("list", { name: "Recommended opportunities" })).toBeVisible();
+    await expect(page.getByRole("list", { name: "Recent notifications" })).toBeVisible();
     // No sideways page scroll; only the row itself scrolls.
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
@@ -159,19 +161,179 @@ test("creator home on desktop and mobile", async ({ page }, testInfo) => {
   }
 });
 
-test("three opportunity cards fill the row on desktop", async ({ page }) => {
+test("on wide screens notifications and assignments sit beside the main column", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1512, height: 982 });
-  await openHome(page);
-  const row = page.getByRole("list", { name: "Recommended opportunities", exact: true });
-  const { rowWidth, cardWidths } = await row.evaluate((element) => {
-    const padding = parseFloat(getComputedStyle(element).paddingLeft) * 2;
-    return {
-      rowWidth: element.clientWidth - padding,
-      cardWidths: [...element.children].map((card) => card.getBoundingClientRect().width),
-    };
+  await openHome(page, "?notifications=sample");
+  const opportunities = await page
+    .getByRole("region", { name: "Opportunities for you" })
+    .boundingBox();
+  const earnings = await page.getByRole("region", { name: "Earnings" }).boundingBox();
+  const notifications = await page.getByRole("region", { name: "Notifications" }).boundingBox();
+  const assignments = await page.getByRole("region", { name: "Assignments" }).boundingBox();
+  expect(notifications!.x).toBeGreaterThan(opportunities!.x + opportunities!.width);
+  // Both columns start level, as in the design.
+  expect(notifications!.y).toBeCloseTo(earnings!.y, 0);
+  expect(assignments!.x).toBeCloseTo(notifications!.x, 0);
+  expect(assignments!.y).toBeGreaterThan(notifications!.y + notifications!.height);
+  // The narrower column still shows a full card and part of the next, so the row
+  // reads as scrollable; cards keep their 300px minimum.
+  const cardWidths = await page
+    .getByRole("list", { name: "Recommended opportunities", exact: true })
+    .getByRole("listitem")
+    .evaluateAll((cards) => cards.map((card) => card.getBoundingClientRect().width));
+  for (const width of cardWidths) expect(width).toBeGreaterThanOrEqual(300);
+  await expect(page.getByRole("button", { name: "Next opportunities" })).toBeEnabled();
+});
+
+test("notifications show the newest four with the unread count", async ({ page }) => {
+  await openHome(page, "?notifications=sample");
+  const card = page.getByRole("region", { name: "Notifications" });
+  await expect(card.getByText("2 unread")).toBeVisible();
+  const items = card.getByRole("list", { name: "Recent notifications" }).getByRole("listitem");
+  await expect(items).toHaveCount(4);
+  await expect(items.first()).toContainText(
+    "Your November 1, 2026 – November 7, 2026 earnings have been deposited",
+  );
+  // Titles only: the body is for the full panel.
+  await expect(card.getByText("Open it to see what changed.")).toHaveCount(0);
+  await expect(card.getByText("An older notification the card leaves to the panel")).toHaveCount(0);
+});
+
+test("an unread notification without a page is marked read from Home", async ({ page }) => {
+  await openHome(page, "?notifications=sample");
+  const card = page.getByRole("region", { name: "Notifications" });
+  await card
+    .getByRole("button", { name: "Your dispute needs updated information. Mark as read" })
+    .click();
+  await expect(card.getByText("1 unread")).toBeVisible();
+  expect(
+    await page.evaluate(() =>
+      window.shellFixture.calls.filter((call) => call.name === "notifications:markRead"),
+    ),
+  ).toEqual([{ name: "notifications:markRead", args: { notificationId: "notification-1" } }]);
+});
+
+test("View all notifications opens the panel on Unreads and returns focus on close", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1512, height: 982 });
+  await openHome(page, "?notifications=sample");
+  const viewAll = page.getByRole("button", { name: "View all notifications", exact: true });
+  await viewAll.click();
+  const panel = page.getByRole("dialog", { name: "Notifications", exact: true });
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole("button", { name: /Unreads/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  // Only the two unread ones, with their bodies.
+  await expect(panel.getByRole("listitem")).toHaveCount(2);
+  await expect(panel.getByText("Open it to see what changed.").first()).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(viewAll).toBeFocused();
+});
+
+// The bell sits at the top of the page. Opened from Home's card once the page is
+// scrolled down, the panel still lines up with the bell, held on screen until the
+// bell scrolls back into view, and then hangs off the bell again.
+for (const [name, size] of [
+  ["desktop", { width: 1512, height: 982 }],
+  ["short desktop", { width: 1280, height: 720 }],
+  ["mobile", { width: 390, height: 844 }],
+] as const) {
+  test(`View all notifications opens the bell's panel fully on screen (${name})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(size);
+    await openHome(page, "?notifications=sample");
+    const bell = page.getByRole("button", { name: /^Notifications/ });
+    const panel = page.getByRole("dialog", { name: "Notifications", exact: true });
+    const viewAll = page.getByRole("button", { name: "View all notifications", exact: true });
+    await viewAll.scrollIntoViewIfNeeded();
+    await viewAll.click();
+    await expect(panel).toBeVisible();
+    await expect(panel).toBeInViewport({ ratio: 1 });
+    await page.screenshot({
+      path: test.info().outputPath(`view-all-notifications-${name.replace(" ", "-")}.png`),
+    });
+    // Lined up with the bell's right edge, kept 16px inside the window, as the bell
+    // itself places it, and 8px below the bell once the bell is back in view.
+    async function expectUnderBell({ belowBell }: { belowBell: boolean }) {
+      const [box, bellBox] = [await panel.boundingBox(), await bell.boundingBox()];
+      if (!box || !bellBox) throw new Error("panel or bell has no box");
+      const bellRight = Math.min(bellBox.x + bellBox.width, size.width - 16);
+      expect(box.x).toBeCloseTo(Math.max(16, bellRight - box.width), 0);
+      if (belowBell)
+        expect(Math.abs(box.y - (bellBox.y + bellBox.height) - 8)).toBeLessThanOrEqual(1);
+    }
+    await expectUnderBell({ belowBell: false });
+
+    // Scrolled back to the top, it hangs off the bell again.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(async () => expectUnderBell({ belowBell: true })).toPass();
   });
-  // Three cards and two 16px gaps span the row exactly, as in the design.
-  for (const width of cardWidths) expect(width).toBeCloseTo((rowWidth - 32) / 3, 0);
+}
+
+test("assignments list each current assignment's stage and link to it", async ({ page }) => {
+  await openHome(page);
+  const card = page.getByRole("region", { name: "Assignments" });
+  await expect(card.getByText("3 current")).toBeVisible();
+  const rows = card.getByRole("list", { name: "Current assignments" }).getByRole("link");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.first()).toContainText("How-To Tutorial: Writing UX Copy on a Mobile App");
+  await expect(rows.first()).toContainText("Not started");
+  await expect(rows.first()).toHaveAttribute("href", "/assignments/assignment-1?status=notStarted");
+  await expect(rows.nth(1)).toContainText("Changes needed");
+  // The one the creator must act on is flagged red, and says so to screen readers.
+  await expect(rows.nth(1)).toHaveAttribute("data-status", "changesNeeded");
+  await expect(rows.nth(1)).toContainText("Needs your attention:");
+  await expect(rows.first()).toHaveAttribute("data-status", "todo");
+  await expect(rows.nth(2)).toContainText("In review");
+  await expect(card.getByRole("link", { name: "View all assignments" })).toHaveAttribute(
+    "href",
+    "/assignments",
+  );
+});
+
+test("assignments show five and say there are more", async ({ page }) => {
+  await openHome(page, "?assignments=many");
+  const card = page.getByRole("region", { name: "Assignments" });
+  await expect(card.getByText("5+ current")).toBeVisible();
+  await expect(
+    card.getByRole("list", { name: "Current assignments" }).getByRole("listitem"),
+  ).toHaveCount(5);
+});
+
+// The server filters before paging, so a first page can be short with more to come.
+test("a short first page counts what's shown, not five", async ({ page }) => {
+  await openHome(page, "?assignments=short");
+  const card = page.getByRole("region", { name: "Assignments" });
+  await expect(
+    card.getByRole("list", { name: "Current assignments" }).getByRole("listitem"),
+  ).toHaveCount(3);
+  await expect(card.getByText("3+ current")).toBeVisible();
+});
+
+test("no current assignments explains how to get one", async ({ page }) => {
+  await openHome(page, "?assignments=empty");
+  const card = page.getByRole("region", { name: "Assignments" });
+  await expect(
+    card.getByText("No current assignments. Claim a spot on an opportunity to start one."),
+  ).toBeVisible();
+  await expect(card.getByText(/current$/)).toHaveCount(0);
+});
+
+test("a failed assignments read stays inside its card", async ({ page }) => {
+  await openHome(page, "?failedQuery=assignments:listMineSummaries&notifications=sample");
+  const card = page.getByRole("region", { name: "Assignments" });
+  await expect(card.getByRole("alert")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Retry" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Recent notifications" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Recommended opportunities" })).toBeVisible();
 });
 
 test("card banners keep the design's fixed 118px height", async ({ page }) => {
@@ -315,4 +477,87 @@ test("an application that finishes after another opportunity opens leaves that p
   await expect(page.getByText("Application successfully sent!")).toHaveCount(0);
   await expect(dialog).toContainText("Bard AI");
   await expect(dialog.getByRole("button", { name: "Claim spot", exact: true })).toBeVisible();
+});
+
+test("earnings show the total, its change, and cheer the creator on when ahead", async ({
+  page,
+}) => {
+  await openHome(page);
+  const card = page.getByRole("region", { name: "Earnings" });
+  await expect(card.getByText("Total earnings this month")).toBeVisible();
+  await expect(
+    card.getByRole("group", { name: "Earnings this month. Use the arrow keys to read values." }),
+  ).toBeVisible();
+  await expect(card.getByRole("link", { name: "View all earnings" })).toHaveAttribute(
+    "href",
+    "/earnings",
+  );
+
+  // The sample's latest week earned more than the one before.
+  await card.getByRole("combobox").click();
+  await page.getByRole("option", { name: "This week" }).click();
+  await expect(card.getByText("Total earnings this week")).toBeVisible();
+  const cheer = card.getByRole("status").filter({ hasText: "Way to go!" });
+  await expect(cheer).toHaveText("Way to go! You're making more than you made last week.");
+  // $1,400 against $1,250 the week before, read out with its direction.
+  await expect(card.getByText("$1,400", { exact: true }).first()).toBeVisible();
+  await expect(card.getByText("Up +12% from the previous week")).toBeVisible();
+  await cheer.getByRole("button", { name: "Dismiss" }).click();
+  await expect(cheer).toHaveCount(0);
+});
+
+test("posts show average views and likes and the best earner, with their change", async ({
+  page,
+}) => {
+  await openHome(page);
+  const card = page.getByRole("region", { name: "Posts" });
+  await expect(card.getByText("Average performance per post, last 30 days")).toBeVisible();
+  const views = card.locator('[data-slot="stat-tile"]').filter({ hasText: "Avg. views" });
+  await expect(views).toContainText("356,930");
+  await expect(views).toContainText("Up +429.3%");
+  await expect(
+    card.locator('[data-slot="stat-tile"]').filter({ hasText: "Avg. likes" }),
+  ).toContainText("19,785");
+  const best = card.locator('[data-slot="stat-tile"]').filter({ hasText: "Highest performing" });
+  await expect(best).toContainText("$1,211");
+  await expect(best).toContainText("Down −47.3%");
+  await expect(card.getByText("Data pulled from X. Updates daily.")).toBeVisible();
+});
+
+test("without recent posts the posts card says so", async ({ page }) => {
+  await openHome(page, "?earnings=empty");
+  await expect(
+    page
+      .getByRole("region", { name: "Posts" })
+      .getByText("No posts went live in the last 30 days.", { exact: false }),
+  ).toBeVisible();
+});
+
+test("the left column runs earnings, posts, then opportunities", async ({ page }) => {
+  await page.setViewportSize({ width: 1512, height: 982 });
+  await openHome(page);
+  const top = async (name: string) =>
+    (await page.getByRole("region", { name, exact: true }).boundingBox())!.y;
+  expect(await top("Earnings")).toBeLessThan(await top("Posts"));
+  expect(await top("Posts")).toBeLessThan(await top("Opportunities for you"));
+});
+
+// Each post tile is narrow beside the right column; a long amount and its tag
+// must wrap inside the tile rather than spill past its edge.
+test("post stat tags stay inside their tiles at every two-column width", async ({ page }) => {
+  for (const width of [1280, 1366, 1512]) {
+    await page.setViewportSize({ width, height: 982 });
+    await openHome(page, "?earnings=long");
+    const tiles = page.getByRole("region", { name: "Posts" }).locator('[data-slot="stat-tile"]');
+    await expect(tiles).toHaveCount(3);
+    const overflow = await tiles.evaluateAll((elements) =>
+      elements.flatMap((tile) => {
+        const edge = tile.getBoundingClientRect().right;
+        return [...tile.querySelectorAll("*")]
+          .filter((child) => child.getBoundingClientRect().right > edge + 0.5)
+          .map((child) => child.textContent);
+      }),
+    );
+    expect(overflow, `at ${width}px`).toEqual([]);
+  }
 });

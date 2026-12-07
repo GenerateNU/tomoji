@@ -307,6 +307,24 @@ ineligible creator (`invalid_state` `not_eligible`), since a claim skips company
 results can't be streamed, so it reads the top 200 matches, filters them, and pages by
 position; its cursor is a count, not a stream cursor.
 
+## Creator statistics
+
+`getCreatorStats` sums up what a creator has published: verified, still-active
+posts, read through `posts.by_creatorId_and_isActive_and_postedAt`, plus the
+average likes across them.
+
+A post the X sync hasn't measured yet has no `likes`. It counts in `posts` but
+stays out of the average, so an unmeasured post can't drag the average down. With
+nothing measured, `averageLikes` is `null`, not `0`: the two mean different
+things and the UI shows them differently.
+
+`creators.myStats` serves the signed-in creator their own figures.
+`creators.stats` serves a company someone else's, through
+`getVisibleCreatorStats`, which applies the same visibility rule as
+`creators.get` first — otherwise a post count would reveal a deactivated creator
+that `get` hides. Stats are their own route rather than part of `creators.get`,
+so listing profiles doesn't read every creator's posts.
+
 ## Opportunity recommendations
 
 `opportunityScores` stores how well an open opportunity fits a creator, from 0 to 1.

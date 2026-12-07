@@ -128,12 +128,14 @@ the email (someone took it in between), the form goes back to the email step and
 The creator account menu opens Profile in a dialog over the current page; `/profile`
 also provides a direct page entry. Profile owns the creator's editable personal
 details, content preferences, and portfolio links. Save uses `creators.update` for
-supported fields; Cancel discards the draft. The joined date, follower/post/like
-statistics, and content type currently use hardcoded frontend demo data
-to match the design. Content-type edits stay in the open profile session and
-reset when it is reopened or refreshed; they are never sent to Convex. A save
-that only changes preview data does not call a backend mutation. Country, language,
-niche, and skill options reuse the shared predefined catalogs bundled with the app.
+supported fields; Cancel discards the draft. The joined date comes from the
+profile. `CreatorStatTiles` renders the three figures below it: the self-reported
+follower range, and the measured post count and average likes from
+`creators.myStats`. The same component serves a company reading someone else's
+profile, from `creators.stats`, so both sides read the same numbers. Measured
+figures show a skeleton while they load, and an em-dash where nothing has been
+recorded; only the post count is ever a real zero. Country, language, niche, and
+skill options reuse the shared predefined catalogs bundled with the app.
 The profile editor keeps space below its fixed header while fields scroll. Date of
 birth uses separate month, day, and year inputs with fixed slash separators and
 text-sized widths, including placeholders. A calendar control on the left offers

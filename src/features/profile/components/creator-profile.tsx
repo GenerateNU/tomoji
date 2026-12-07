@@ -4,24 +4,20 @@ import { useState } from "react";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import {
-  RiAddLine,
   RiCake2Line,
   RiEditLine,
   RiExternalLinkLine,
   RiFlagLine,
   RiGithubFill,
-  RiHeartLine,
   RiLinkedinBoxFill,
   RiTranslate2,
   RiTwitterXLine,
-  RiUser3Line,
 } from "@remixicon/react";
 import { api } from "@convex/_generated/api";
 import { COUNTRIES } from "@convex/models/countries";
 import { LANGUAGES } from "@convex/models/languages";
 import { NICHES } from "@convex/models/niches";
 import { SKILLS } from "@convex/models/skills";
-import { StatTile } from "@/components/stat-tile";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { iconProps, type IconComponent } from "@/lib/icons";
@@ -30,12 +26,13 @@ import { cn } from "@/lib/utils";
 import { parseGithubLink } from "../lib/github-link";
 import { parseAdditionalLinks, parseLinkedinLink } from "../lib/links";
 import { ageFromBirthdate } from "../lib/profile-display";
-import { PREVIEW_CONTENT_TYPES, PROFILE_PREVIEW } from "../lib/profile-preview";
 import { CreatorProfileForm } from "./creator-profile-form";
+import { CreatorStatTiles } from "./creator-stat-tiles";
 import { CreatorProfileHeader } from "./creator-profile-header";
 import { ProfileSkeleton } from "./profile-skeleton";
 
 type Profile = FunctionReturnType<typeof api.creators.me>;
+type CreatorStats = FunctionReturnType<typeof api.creators.myStats>;
 
 function SocialLink({
   href,
@@ -67,11 +64,12 @@ function SocialLink({
 
 function ProfileView({
   profile,
-  contentTypes,
+  stats,
   onEdit,
 }: {
   profile: Profile;
-  contentTypes: string[];
+  /** Undefined while the stats query is still in flight. */
+  stats: CreatorStats | undefined;
   onEdit: () => void;
 }) {
   const countryName =
@@ -119,23 +117,7 @@ function ProfileView({
             </li>
           )}
         </ul>
-        <section aria-label="Preview statistics" className="grid gap-3 sm:grid-cols-3">
-          <StatTile
-            label="Followers"
-            value={PROFILE_PREVIEW.followers}
-            icon={<RiUser3Line {...iconProps} />}
-          />
-          <StatTile
-            label="Posts"
-            value={PROFILE_PREVIEW.posts}
-            icon={<RiAddLine {...iconProps} />}
-          />
-          <StatTile
-            label="Avg. likes per post"
-            value={PROFILE_PREVIEW.averageLikes}
-            icon={<RiHeartLine {...iconProps} />}
-          />
-        </section>
+        <CreatorStatTiles followerRange={profile.followerRange} stats={stats} />
         <dl className="grid gap-6 sm:grid-cols-2">
           <div className="space-y-2">
             <dt className="text-body-sm text-gray-500">Niches</dt>
@@ -174,20 +156,6 @@ function ProfileView({
             </dd>
           </div>
         </dl>
-        <section aria-label="Content type" className="space-y-2">
-          <h3 className="text-body-sm font-normal text-gray-500">Content type</h3>
-          <div className="flex flex-wrap gap-2">
-            {contentTypes.length === 0 ? (
-              <p className="text-body-sm text-gray-500">No content types selected.</p>
-            ) : (
-              contentTypes.map((value) => (
-                <Badge key={value} size="md">
-                  {PREVIEW_CONTENT_TYPES.find((option) => option.value === value)?.label ?? value}
-                </Badge>
-              ))
-            )}
-          </div>
-        </section>
         <section aria-label="Social links" className="space-y-2">
           <h3 className="text-body-sm font-normal text-gray-500">Social links</h3>
           <div className="flex flex-wrap gap-2">
@@ -248,9 +216,9 @@ export function CreatorProfile({
   startEditing?: boolean;
 }) {
   const result = useQuery(api.creators.me, {});
+  const stats = useQuery(api.creators.myStats, {});
   const [editing, setEditing] = useState(startEditing);
   const [saved, setSaved] = useState("");
-  const [contentTypes, setContentTypes] = useState<string[]>([...PROFILE_PREVIEW.contentTypes]);
   if (result === undefined) return <ProfileSkeleton />;
 
   // Older deployments may omit collections that the current API defaults to [].
@@ -268,10 +236,8 @@ export function CreatorProfile({
       {editing ? (
         <CreatorProfileForm
           profile={profile}
-          previewContentTypes={contentTypes}
           onCancel={() => setEditing(false)}
-          onSaved={(nextContentTypes, persisted) => {
-            setContentTypes(nextContentTypes);
+          onSaved={(persisted) => {
             setEditing(false);
             setSaved(persisted ? "Profile saved." : "Preview updated for this visit.");
           }}
@@ -281,7 +247,7 @@ export function CreatorProfile({
         <div className="max-h-[calc(100dvh-4rem)] overflow-y-auto">
           <ProfileView
             profile={profile}
-            contentTypes={contentTypes}
+            stats={stats}
             onEdit={() => {
               setSaved("");
               setEditing(true);

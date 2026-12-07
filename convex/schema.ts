@@ -10,6 +10,7 @@ import { creatorLanguagesTable } from "./schemas/creatorLanguages.schema";
 import { creatorNichesTable } from "./schemas/creatorNiches.schema";
 import { creatorSkillsTable } from "./schemas/creatorSkills.schema";
 import { disputesTable } from "./schemas/disputes.schema";
+import { mediaTranscriptsTable } from "./schemas/mediaTranscripts.schema";
 import { mediaUploadsTable } from "./schemas/mediaUploads.schema";
 import { notificationsTable } from "./schemas/notifications.schema";
 import { opportunitiesTable } from "./schemas/opportunities.schema";
@@ -65,6 +66,7 @@ export default defineSchema({
   payments: paymentsTable,
   disputes: disputesTable,
   mediaUploads: mediaUploadsTable,
+  mediaTranscripts: mediaTranscriptsTable,
   xAccounts: xAccountsTable,
   xAccountCredentials: xAccountCredentialsTable,
   xLinkAttempts: xLinkAttemptsTable,

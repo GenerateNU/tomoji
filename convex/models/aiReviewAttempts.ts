@@ -1,13 +1,13 @@
 import { internal } from "../_generated/api";
 import { aiReviewWorkflow } from "../lib/ai/workflow";
-import type { Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { apiError } from "../lib/errors";
-import { normalizeReviewCriteria, type completedTranscription } from "../lib/ai/validation";
+import { normalizeReviewCriteria } from "../lib/ai/validation";
 import { AI_REVIEW_TIMEOUT_MS } from "../lib/ai/reviewPolicy";
 import { notifyCompanyUser } from "./notifications";
 import { requireActiveAssignment } from "./assignments";
+import { ensureMediaTranscript } from "./mediaTranscripts";
 import { requireSubmissionVideo } from "./media";
 
 /** Snapshots one media-backed submission atomically; repeated preparation returns its existing attempt. */
@@ -92,44 +92,30 @@ export async function claimAiReviewAttempt(
   return { ...attempt, ...patch };
 }
 
-/** Persists the provider job ID without letting later responses replace it. */
-export async function recordAiTranscriptionJob(
+/** Starts or joins this video's single transcription; the transcript outlives the attempt. */
+export async function ensureAttemptTranscript(
   ctx: MutationCtx,
   attemptId: Id<"aiReviewAttempts">,
-  jobId: string,
-): Promise<void> {
+): Promise<Id<"mediaTranscripts">> {
   const attempt = await requireCurrentAiReviewAttempt(ctx, attemptId, "transcribing");
-  if (
-    !jobId.trim() ||
-    (attempt.transcriptionJobId !== undefined && attempt.transcriptionJobId !== jobId)
-  )
-    throw apiError("invalid_state", { reason: "transcription_job_mismatch" });
-  await ctx.db.patch("aiReviewAttempts", attemptId, { transcriptionJobId: jobId });
+  if (!attempt.mediaId) throw apiError("invalid_state", { reason: "invalid_media_object" });
+  return await ensureMediaTranscript(ctx, attempt.mediaId);
 }
 
-/** Retains a completed transcript so evaluation retries need not transcribe the video again. */
-export async function saveAiTranscription(
+/** Copies shared transcript evidence onto the attempt that evaluation reads. */
+export async function adoptMediaTranscript(
   ctx: MutationCtx,
   attemptId: Id<"aiReviewAttempts">,
-  transcription: Infer<typeof completedTranscription>,
+  transcriptId: Id<"mediaTranscripts">,
 ): Promise<void> {
   const attempt = await requireCurrentAiReviewAttempt(ctx, attemptId, "transcribing");
-  if (transcription.id !== attempt.transcriptionJobId)
+  const transcript = await ctx.db.get("mediaTranscripts", transcriptId);
+  if (!transcript || transcript.mediaId !== attempt.mediaId || !transcript.transcription)
     throw apiError("invalid_state", { reason: "transcription_job_mismatch" });
-  await ctx.db.patch("aiReviewAttempts", attemptId, { transcription, status: "evaluating" });
-}
-
-/** Reserves one external POST; a crash after dispatch is ambiguous, never a reason to bill twice. */
-export async function reserveAiTranscription(
-  ctx: MutationCtx,
-  attemptId: Id<"aiReviewAttempts">,
-): Promise<boolean> {
-  const attempt = await requireCurrentAiReviewAttempt(ctx, attemptId, "transcribing");
-  if (attempt.deadlineAt !== undefined && Date.now() >= attempt.deadlineAt)
-    throw apiError("invalid_state", { reason: "ai_review_timeout" });
-  if (attempt.dispatchStartedAt !== undefined) return false;
-  await ctx.db.patch("aiReviewAttempts", attemptId, { dispatchStartedAt: Date.now() });
-  return true;
+  await ctx.db.patch("aiReviewAttempts", attemptId, {
+    transcription: transcript.transcription,
+    status: "evaluating",
+  });
 }
 
 /** Returns the current attempt for a worker without exposing operational data publicly. */
@@ -177,18 +163,6 @@ export async function markAiReviewForManualReview(
       title: `A draft for ${opportunity.title} needs your review`,
       target: { kind: "submission", submissionId: submission._id, assignmentId: assignment._id },
     });
-}
-
-/** Resolves only the immutable object already authorized by the attempt's ownership guards. */
-export async function getAiReviewVideo(
-  ctx: QueryCtx,
-  attemptId: Id<"aiReviewAttempts">,
-): Promise<{ key: string }> {
-  const attempt = await getAiReviewInput(ctx, attemptId);
-  if (!attempt.mediaId) throw apiError("invalid_state", { reason: "invalid_media_object" });
-  const media = await ctx.db.get("mediaUploads", attempt.mediaId);
-  if (!media?.permanentKey) throw apiError("invalid_state", { reason: "invalid_media_object" });
-  return { key: media.permanentKey };
 }
 
 /** Releases a timed-out worker even if its workflow no longer makes progress. */

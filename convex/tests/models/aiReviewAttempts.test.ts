@@ -7,11 +7,10 @@ import {
   completeAiReviewWorkflow,
   expireAiReview,
   markAiReviewForManualReview,
-  reserveAiTranscription,
   claimAiReviewAttempt,
   createAiReviewAttempt,
-  recordAiTranscriptionJob,
-  saveAiTranscription,
+  adoptMediaTranscript,
+  ensureAttemptTranscript,
 } from "../../models/aiReviewAttempts";
 import {
   aiReviewResultArgs,
@@ -23,7 +22,7 @@ import {
   seedAiReviewFixture,
   seedSubmissionVideo,
   expectApiError,
-  aiTranscriptionArgs,
+  seedMediaTranscript,
 } from "../helpers";
 
 const modules = import.meta.glob("../../**/*.ts");
@@ -93,32 +92,18 @@ test("claims a ready attempt once and rejects a duplicate claim", async () => {
   );
 });
 
-test("recording the same job ID is idempotent but replacing it is refused", async () => {
-  const t = convexTest(schema, modules);
-  const { attempt } = await seedAiReviewFixture(t);
-  await t.run((ctx) => claimAiReviewAttempt(ctx, attempt._id));
-  await t.run((ctx) => recordAiTranscriptionJob(ctx, attempt._id, "job-1"));
-  await t.run((ctx) => recordAiTranscriptionJob(ctx, attempt._id, "job-1"));
-  await expectApiError(
-    () => t.run((ctx) => recordAiTranscriptionJob(ctx, attempt._id, "job-2")),
-    "invalid_state",
-    "transcription_job_mismatch",
-  );
-});
-
 test("stores transcript and criterion results with the automatic approval", async () => {
   const t = convexTest(schema, modules);
   const { attempt, submissionId } = await seedAiReviewFixture(t);
   await t.run(async (ctx) => {
-    await claimAiReviewAttempt(ctx, attempt._id);
-    await recordAiTranscriptionJob(ctx, attempt._id, "job-1");
-    await saveAiTranscription(ctx, attempt._id, aiTranscriptionArgs());
+    const claimed = await claimAiReviewAttempt(ctx, attempt._id);
+    const transcriptId = await seedMediaTranscript(ctx, claimed.mediaId!);
+    await adoptMediaTranscript(ctx, attempt._id, transcriptId);
     await finishAiReview(ctx, attempt._id, reviewResult);
   });
   const stored = await t.run((ctx) => ctx.db.get("aiReviewAttempts", attempt._id));
   expect(stored).toMatchObject({
     status: "completed",
-    transcriptionJobId: "job-1",
     transcription: { text: "Driftwood." },
     result: reviewResult,
   });
@@ -131,11 +116,13 @@ test("stores transcript and criterion results with the automatic approval", asyn
 test("cancellation prevents completion and leaves the attempt unchanged", async () => {
   const t = convexTest(schema, modules);
   const { attempt, assignmentId } = await seedAiReviewFixture(t);
-  await t.run((ctx) => claimAiReviewAttempt(ctx, attempt._id));
-  await t.run((ctx) => recordAiTranscriptionJob(ctx, attempt._id, "job-1"));
+  const transcriptId = await t.run(async (ctx) => {
+    const claimed = await claimAiReviewAttempt(ctx, attempt._id);
+    return await seedMediaTranscript(ctx, claimed.mediaId!);
+  });
   await t.run((ctx) => ctx.db.patch("assignments", assignmentId, { status: "cancelled" }));
   await expectApiError(
-    () => t.run((ctx) => saveAiTranscription(ctx, attempt._id, aiTranscriptionArgs())),
+    () => t.run((ctx) => adoptMediaTranscript(ctx, attempt._id, transcriptId)),
     "invalid_state",
     "ai_review_stale",
   );
@@ -147,13 +134,15 @@ test("cancellation prevents completion and leaves the attempt unchanged", async 
 test("manual review wins over a late provider result", async () => {
   const t = convexTest(schema, modules);
   const fixture = await seedAiReviewFixture(t);
-  await t.run((ctx) => claimAiReviewAttempt(ctx, fixture.attempt._id));
-  await t.run((ctx) => recordAiTranscriptionJob(ctx, fixture.attempt._id, "job-1"));
+  const transcriptId = await t.run(async (ctx) => {
+    const claimed = await claimAiReviewAttempt(ctx, fixture.attempt._id);
+    return await seedMediaTranscript(ctx, claimed.mediaId!);
+  });
   await t.run((ctx) =>
     reviewSubmission(ctx, fixture.membership, fixture.submissionId, { status: "approved" }),
   );
   await expectApiError(
-    () => t.run((ctx) => saveAiTranscription(ctx, fixture.attempt._id, aiTranscriptionArgs())),
+    () => t.run((ctx) => adoptMediaTranscript(ctx, fixture.attempt._id, transcriptId)),
     "invalid_state",
     "ai_review_stale",
   );
@@ -189,22 +178,22 @@ test("a newer attempt invalidates the previous worker", async () => {
     }),
   );
   await expectApiError(
-    () => t.run((ctx) => recordAiTranscriptionJob(ctx, attempt._id, "job-1")),
+    () => t.run((ctx) => ensureAttemptTranscript(ctx, attempt._id)),
     "invalid_state",
     "ai_review_stale",
   );
 });
 
-test("rejects a transcript belonging to another provider job", async () => {
+test("rejects a transcript recorded for a different video", async () => {
   const t = convexTest(schema, modules);
-  const { attempt } = await seedAiReviewFixture(t);
-  await t.run(async (ctx) => {
+  const { attempt, assignmentId, creatorUserId } = await seedAiReviewFixture(t);
+  const otherMediaId = await seedSubmissionVideo(t, { assignmentId, creatorUserId });
+  const transcriptId = await t.run(async (ctx) => {
     await claimAiReviewAttempt(ctx, attempt._id);
-    await recordAiTranscriptionJob(ctx, attempt._id, "job-1");
+    return await seedMediaTranscript(ctx, otherMediaId);
   });
   await expectApiError(
-    () =>
-      t.run((ctx) => saveAiTranscription(ctx, attempt._id, aiTranscriptionArgs({ id: "job-2" }))),
+    () => t.run((ctx) => adoptMediaTranscript(ctx, attempt._id, transcriptId)),
     "invalid_state",
     "transcription_job_mismatch",
   );
@@ -214,9 +203,8 @@ test("does not complete a review with missing criterion results", async () => {
   const t = convexTest(schema, modules);
   const { attempt } = await seedAiReviewFixture(t);
   await t.run(async (ctx) => {
-    await claimAiReviewAttempt(ctx, attempt._id);
-    await recordAiTranscriptionJob(ctx, attempt._id, "job-1");
-    await saveAiTranscription(ctx, attempt._id, aiTranscriptionArgs());
+    const claimed = await claimAiReviewAttempt(ctx, attempt._id);
+    await adoptMediaTranscript(ctx, attempt._id, await seedMediaTranscript(ctx, claimed.mediaId!));
   });
   await expectApiError(
     () =>
@@ -240,9 +228,8 @@ test("rejects same-count results with an unrelated criterion ID", async () => {
   const t = convexTest(schema, modules);
   const { attempt } = await seedAiReviewFixture(t, reviewCriteria);
   await t.run(async (ctx) => {
-    await claimAiReviewAttempt(ctx, attempt._id);
-    await recordAiTranscriptionJob(ctx, attempt._id, "job-1");
-    await saveAiTranscription(ctx, attempt._id, aiTranscriptionArgs());
+    const claimed = await claimAiReviewAttempt(ctx, attempt._id);
+    await adoptMediaTranscript(ctx, attempt._id, await seedMediaTranscript(ctx, claimed.mediaId!));
   });
   await expectApiError(
     () =>
@@ -267,9 +254,8 @@ test("rejects extra criterion results", async () => {
   const t = convexTest(schema, modules);
   const { attempt } = await seedAiReviewFixture(t, reviewCriteria);
   await t.run(async (ctx) => {
-    await claimAiReviewAttempt(ctx, attempt._id);
-    await recordAiTranscriptionJob(ctx, attempt._id, "job-1");
-    await saveAiTranscription(ctx, attempt._id, aiTranscriptionArgs());
+    const claimed = await claimAiReviewAttempt(ctx, attempt._id);
+    await adoptMediaTranscript(ctx, attempt._id, await seedMediaTranscript(ctx, claimed.mediaId!));
   });
   await expectApiError(
     () =>
@@ -295,9 +281,8 @@ test("rejects duplicate criterion IDs even when every expected ID is present", a
   const t = convexTest(schema, modules);
   const { attempt } = await seedAiReviewFixture(t, reviewCriteria);
   await t.run(async (ctx) => {
-    await claimAiReviewAttempt(ctx, attempt._id);
-    await recordAiTranscriptionJob(ctx, attempt._id, "job-1");
-    await saveAiTranscription(ctx, attempt._id, aiTranscriptionArgs());
+    const claimed = await claimAiReviewAttempt(ctx, attempt._id);
+    await adoptMediaTranscript(ctx, attempt._id, await seedMediaTranscript(ctx, claimed.mediaId!));
   });
   await expectApiError(
     () =>
@@ -386,14 +371,6 @@ test("fallback is idempotent and permits company review without accepting a late
   );
 });
 
-test("a dispatched transcription cannot be submitted twice", async () => {
-  const t = convexTest(schema, modules);
-  const { attempt } = await seedAiReviewFixture(t);
-  await t.run((ctx) => claimAiReviewAttempt(ctx, attempt._id));
-  expect(await t.run((ctx) => reserveAiTranscription(ctx, attempt._id))).toBe(true);
-  expect(await t.run((ctx) => reserveAiTranscription(ctx, attempt._id))).toBe(false);
-});
-
 test("a confident unmet criterion requests actionable changes and notifies the creator", async () => {
   const t = convexTest(schema, modules);
   const fixture = await seedAiReviewFixture(t);
@@ -463,7 +440,7 @@ test("the deadline releases a stopped worker and a late job cannot revive it", a
     (await t.run((ctx) => ctx.db.get("aiReviewAttempts", fixture.attempt._id)))?.failureReason,
   ).toBe("timeout");
   await expectApiError(
-    () => t.run((ctx) => recordAiTranscriptionJob(ctx, fixture.attempt._id, "late-job")),
+    () => t.run((ctx) => ensureAttemptTranscript(ctx, fixture.attempt._id)),
     "invalid_state",
     "ai_review_stale",
   );

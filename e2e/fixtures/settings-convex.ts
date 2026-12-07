@@ -41,6 +41,8 @@ const delays = new Map<string, { promise: Promise<void>; release: () => void }>(
 const parameters = new URLSearchParams(location.search);
 let session = {
   role: parameters.get("role") ?? "creator",
+  companyRole: parameters.get("companyRole") ?? "admin",
+  paymentStatus: parameters.get("paymentStatus") ?? "missing",
   isAuthenticated: !parameters.has("auth"),
   isLoading: parameters.get("auth") === "loading",
   synced: parameters.get("account") !== "unsynced",
@@ -238,6 +240,18 @@ function queryResult(reference: FunctionReference<"query">, args: unknown) {
   const home = homeQuery(name, args);
   if (home !== undefined) return stable(`${name}:${JSON.stringify(args)}`, () => home.value);
   if (name === "xAccounts:me") return xAccount;
+  if (name === "users:removeMeStatus") return { allowed: true };
+  if (name === "stripeCustomers:me") {
+    return session.paymentStatus === "loading"
+      ? undefined
+      : {
+          status: session.paymentStatus,
+          card:
+            session.paymentStatus === "missing"
+              ? null
+              : { brand: "visa", last4: "4242", expMonth: 12, expYear: 2030 },
+        };
+  }
   if (name === "stripeAccounts:me") {
     return session.stripe === "loading" ? undefined : { status: session.stripe };
   }
@@ -250,6 +264,8 @@ function queryResult(reference: FunctionReference<"query">, args: unknown) {
     return {
       synced: session.synced,
       role: session.role,
+      companyRole: session.companyRole,
+      orgId: "company-org",
       userId: "test-user",
       firstName: profile.firstName,
       lastName: profile.lastName,
@@ -350,6 +366,11 @@ function operation(reference: FunctionReference<"mutation" | "action">) {
             ),
             (character) => character.charCodeAt(0),
           ).buffer,
+        };
+      }
+      if (name === "stripeCustomers:setupPaymentMethod") {
+        return {
+          url: `${location.origin}/stripe-checkout?returnPath=${encodeURIComponent(String(args.returnPath))}`,
         };
       }
       if (name === "stripeAccounts:onboardingLink") {

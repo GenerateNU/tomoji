@@ -329,6 +329,20 @@ server refuses with `payment_method_required` either way. A declined card is rep
 from its receipt (Use a different card). Members see payouts and the banner but no Pay
 or card controls.
 
+### Company payment settings
+
+Company account menus open Payment inside the settings dialog. The panel reads
+`stripeCustomers.me`, using the first of the current UTC month to check card expiry.
+Admins can add or replace the company card through `stripeCustomers.setupPaymentMethod`.
+Members see the status but cannot change it. Card details are collected by Stripe Checkout.
+
+Checkout returns to the original page with `modal=settings/payment`, preserving existing
+filters. The shell restores the Payment panel. `stripe=return` means the user returned,
+not that a card was saved: the subscription reflects confirmation from the Stripe webhook.
+A canceled session leaves the saved card unchanged. The prototype's Disconnect control
+has no backend equivalent, so connected companies use Update payment method instead.
+Browser fixtures verify these states without performing a Stripe transaction.
+
 ### The operator dashboard
 
 Tomoji staff get their own nav (`operatorNavItems`) over four routes: `/` (platform

@@ -1,5 +1,6 @@
 import {
   RiBankCardLine,
+  RiBankCardFill,
   RiBuildingFill,
   RiBuildingLine,
   RiSettings3Fill,
@@ -9,27 +10,17 @@ import {
 } from "@remixicon/react";
 import type { IconComponent } from "@/lib/icons";
 
-export type SettingsTab = "account" | "company" | "team";
+export type SettingsTab = "account" | "company" | "team" | "payment";
 
 type NavGroup = "you" | "company";
 
-export type SettingsNavEntry =
-  | {
-      id: SettingsTab;
-      label: string;
-      group: NavGroup;
-      icon: IconComponent;
-      activeIcon: IconComponent;
-      comingSoon?: never;
-    }
-  | {
-      id: "payment";
-      label: string;
-      group: NavGroup;
-      icon: IconComponent;
-      activeIcon?: never;
-      comingSoon: true;
-    };
+export type SettingsNavEntry = {
+  id: SettingsTab;
+  label: string;
+  group: NavGroup;
+  icon: IconComponent;
+  activeIcon: IconComponent;
+};
 
 export const SETTINGS_NAV: readonly SettingsNavEntry[] = [
   {
@@ -58,6 +49,6 @@ export const SETTINGS_NAV: readonly SettingsNavEntry[] = [
     label: "Payment",
     group: "company",
     icon: RiBankCardLine,
-    comingSoon: true,
+    activeIcon: RiBankCardFill,
   },
 ];

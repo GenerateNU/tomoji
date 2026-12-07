@@ -35,6 +35,19 @@ const pollResult = v.union(
 const disabled = { ok: false, reason: "disabled", retryable: false, retryAfterMs: 0 } as const;
 const providerVideoUrlTtlSeconds = 60 * 60;
 
+/** An upload is served to the provider through a short-lived signed URL; X serves its own. */
+async function resolveVideoUrl(
+  source: { kind: "upload"; key: string } | { kind: "xPost"; url: string },
+): Promise<string> {
+  if (source.kind === "xPost") return source.url;
+  const s3 = readMediaConfig(env);
+  return await getSignedUrl(
+    createMediaS3Client(s3),
+    new GetObjectCommand({ Bucket: s3.bucket, Key: source.key }),
+    { expiresIn: providerVideoUrlTtlSeconds },
+  );
+}
+
 /** Time-dependent checks live in actions, not cached queries. */
 async function requireWorkerInput(
   ctx: ActionCtx,
@@ -56,12 +69,8 @@ export const submit = internalAction({
       const config = readTranscriptionConfig(env);
       const transcript = await requireWorkerInput(ctx, input);
       if (transcript.jobId) return { ok: true, jobId: transcript.jobId };
-      const media = await ctx.runQuery(internal.mediaTranscriptsInternal.video, input);
-      const s3 = readMediaConfig(env);
-      const url = await getSignedUrl(
-        createMediaS3Client(s3),
-        new GetObjectCommand({ Bucket: s3.bucket, Key: media.key }),
-        { expiresIn: providerVideoUrlTtlSeconds },
+      const url = await resolveVideoUrl(
+        await ctx.runQuery(internal.mediaTranscriptsInternal.video, input),
       );
       if (!(await ctx.runMutation(internal.mediaTranscriptsInternal.reserve, input)))
         return { ok: false, reason: "ambiguous_submission", retryable: false, retryAfterMs: 0 };

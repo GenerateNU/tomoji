@@ -15,6 +15,7 @@ import { listOpportunityDeliverables } from "./deliverableDrafts";
 import { getLatestSubmission } from "./submissions";
 import { getXAccountByCreatorId } from "./xAccountLookup";
 import { postCaptionCheck } from "../schemas/posts.schema";
+import { startPostVerification } from "./postVerifications";
 import { normalizeCaption, type getXPostForCaptionCheck } from "../lib/xApi";
 import { holdPostEarnings, initializePostEarnings, recordPostViewSnapshot } from "./earningSources";
 import schema from "../schema";
@@ -593,6 +594,10 @@ const captionCheckRetryMs = 30_000;
 export const creatorCaptionCheck = v.union(
   v.literal("alreadyChecked"),
   v.literal("inProgress"),
+  // The caption matched and the published video is being compared with the approved file.
+  v.literal("checkingVideo"),
+  // The caption matched but the post carries no video to compare with the draft.
+  v.literal("videoMissing"),
   postCaptionCheck,
 );
 
@@ -615,6 +620,7 @@ export async function startCreatorCaptionCheck(
   requireActive(post);
   if (assignment.status !== "active")
     throw apiError("invalid_state", { reason: "assignment_not_active" });
+  if (post.videoCheck === "checking") return { status: "checkingVideo" };
   if (post.isVerified || post.captionCheck === "match" || post.captionCheck === "manualReview")
     return { status: "alreadyChecked" };
   const submission = await ctx.db.get("submissions", post.submissionId);
@@ -648,6 +654,7 @@ export async function finishCreatorCaptionCheck(
   requireActive(post);
   if (assignment.status !== "active")
     throw apiError("invalid_state", { reason: "assignment_not_active" });
+  if (post.videoCheck === "checking") return "checkingVideo";
   if (post.isVerified || post.captionCheck === "match" || post.captionCheck === "manualReview")
     return "alreadyChecked";
   if (post.captionCheckStartedAt !== startedAt) return "inProgress";
@@ -661,22 +668,50 @@ export async function finishCreatorCaptionCheck(
       ? "match"
       : "mismatch";
 
-  // A caption match cannot verify a video's content. Extra media and reposts also need review.
-  if (
-    status === "match" &&
-    !submission.mediaId &&
-    !published.hasExtraContent &&
-    published.postedAt >= Math.floor(submission._creationTime / 1000) * 1000
-  ) {
-    await verifyPost(ctx, postId, { postedAt: published.postedAt });
-    // The reading at verification gives analytics day-zero counts and is the
-    // baseline earnings measure later views against.
-    if (published.views !== undefined) await updatePostViews(ctx, postId, published.views);
-    if (published.engagement !== undefined)
-      await updatePostEngagement(ctx, postId, published.engagement);
-  }
+  // Extra media and reposts carry content no check here can account for.
+  const publishedAfterDraft =
+    published.postedAt >= Math.floor(submission._creationTime / 1000) * 1000;
+  const eligible = status === "match" && !published.hasExtraContent && publishedAfterDraft;
   await ctx.db.patch("posts", postId, { captionCheck: status });
+  if (!eligible) return status;
+
+  // Without fingerprinting there is no approved transcript to match, so a video
+  // draft keeps waiting for a person exactly as it did before.
+  if (submission.mediaId && env.VIDEO_FINGERPRINT_ENABLED === "true") {
+    // A caption match cannot verify a video's content; the approved file has to be matched.
+    if (!published.video) {
+      await ctx.db.patch("posts", postId, { videoCheck: "mismatch" });
+      return "videoMissing";
+    }
+    await startPostVerification(ctx, postId, submission.mediaId, {
+      // The live version is what gets verified, even when a pre-edit link was pasted.
+      xPostId: published.latestEditId,
+      durationMs: published.video.durationMs,
+      url: published.video.url,
+      postedAt: published.postedAt,
+    });
+    await recordPublishedCounts(ctx, postId, published);
+    return "checkingVideo";
+  }
+
+  if (submission.mediaId) return status;
+  await verifyPost(ctx, postId, { postedAt: published.postedAt });
+  await recordPublishedCounts(ctx, postId, published);
   return status;
+}
+
+/**
+ * The reading at check time gives analytics day-zero counts and is the baseline
+ * earnings measure later views against.
+ */
+async function recordPublishedCounts(
+  ctx: MutationCtx,
+  postId: Id<"posts">,
+  published: Awaited<ReturnType<typeof getXPostForCaptionCheck>>,
+): Promise<void> {
+  if (published.views !== undefined) await updatePostViews(ctx, postId, published.views);
+  if (published.engagement !== undefined)
+    await updatePostEngagement(ctx, postId, published.engagement);
 }
 
 // The earnings window, measured from first verification, plus two days: the sync

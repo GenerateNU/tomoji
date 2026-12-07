@@ -7,13 +7,18 @@ import { transcriptionFailureReason } from "../lib/ai/providerStep";
 export const mediaTranscriptFailureReason = transcriptionFailureReason;
 
 /**
- * One transcript per uploaded video, recorded once and read by every consumer:
- * AI review evidence and, later, matching the published post against the
- * approved file. The row records what the provider observed and applies no
- * review policy, so a video AI review rejects is still fingerprinted.
+ * One transcript per video, recorded once and read by every consumer: AI review
+ * evidence, and matching a published post against the approved file. The row
+ * records what the provider observed and applies no review policy, so a video
+ * AI review rejects is still fingerprinted.
+ *
+ * Exactly one source is set. An upload is an immutable object this deployment
+ * owns; a published post is read from a URL X gave us for that post's video.
  */
 export const mediaTranscriptsTable = defineTable({
-  mediaId: v.id("mediaUploads"),
+  mediaId: v.optional(v.id("mediaUploads")),
+  xPostId: v.optional(v.string()),
+  sourceUrl: v.optional(v.string()),
   status: v.union(
     v.literal("pending"),
     v.literal("transcribing"),
@@ -28,4 +33,6 @@ export const mediaTranscriptsTable = defineTable({
   startedAt: v.optional(v.number()),
   finishedAt: v.optional(v.number()),
   failureReason: v.optional(mediaTranscriptFailureReason),
-}).index("by_mediaId", ["mediaId"]);
+})
+  .index("by_mediaId", ["mediaId"])
+  .index("by_xPostId", ["xPostId"]);

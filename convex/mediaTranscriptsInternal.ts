@@ -76,10 +76,13 @@ export const onComplete = internalMutation({
     await completeMediaTranscriptWorkflow(ctx, context.transcriptId, workflowId);
   },
 });
-/** Resolves a worker's S3 key after the media's own completeness checks. */
+/** Resolves a worker's source after this row's own completeness checks. */
 export const video = internalQuery({
   args: transcriptArgs,
-  returns: v.object({ key: v.string() }),
+  returns: v.union(
+    v.object({ kind: v.literal("upload"), key: v.string() }),
+    v.object({ kind: v.literal("xPost"), url: v.string() }),
+  ),
   handler: async (ctx, { transcriptId }) => await getMediaTranscriptVideo(ctx, transcriptId),
 });
 

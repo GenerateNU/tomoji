@@ -41,6 +41,7 @@ test("seeds demo tables without earnings evidence and preserves existing data on
     "earningCalculations",
     "earningsSchedules",
     "mediaTranscripts",
+    "postVerifications",
     "postViewSnapshots",
   ]);
   expect(first.created).toBe(true);

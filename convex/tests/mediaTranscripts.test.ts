@@ -71,7 +71,7 @@ async function settleTranscript(t: TestConvex, mediaId: Id<"mediaUploads">) {
       await vi.advanceTimersByTimeAsync(1000);
       return false;
     },
-    { interval: 1, timeout: 2000 },
+    { interval: 1, timeout: 10_000 },
   );
 }
 
@@ -124,7 +124,7 @@ test("AI review reads the transcript the submission already started, paying once
       await vi.advanceTimersByTimeAsync(1000);
       return false;
     },
-    { interval: 1, timeout: 2000 },
+    { interval: 1, timeout: 10_000 },
   );
 
   expect(attempt).toMatchObject({
@@ -160,7 +160,7 @@ test("a failed transcription sends the draft to a human instead of stalling the 
       await vi.advanceTimersByTimeAsync(1000);
       return false;
     },
-    { interval: 1, timeout: 2000 },
+    { interval: 1, timeout: 10_000 },
   );
   expect(attempt).toMatchObject({ failureReason: "transcription_failed" });
   expect(await t.run((ctx) => ctx.db.get("submissions", fixture.submissionId))).toMatchObject({

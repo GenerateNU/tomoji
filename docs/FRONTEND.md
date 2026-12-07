@@ -182,8 +182,8 @@ its own error boundary, so one failed read shows Retry in that card only.
 - **Posts** (left) shows average views and likes per verified post that went live in the
   last 30 days, from `posts.summary`, and what the best post earned in that time, from
   `payouts.summary`'s top post, each against the 30 days before. Posts without counts from
-  X yet are left out of the averages. There's no "View all posts" button until a Posts page
-  exists; the sidebar's Posts item is still "coming soon".
+  X yet are left out of the averages. The card has no "View all posts" button yet; the sidebar
+  links to `/posts`.
 - **Opportunities for you** (left) shows the first page of `opportunities.discover`, which
   lists the creator's best-scored matches first. Cards are a third of the row and at least
   300px, so the column shows two and part of the next; it scrolls sideways with

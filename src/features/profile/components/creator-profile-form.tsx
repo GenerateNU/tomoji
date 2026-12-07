@@ -23,6 +23,7 @@ import {
   duplicateLinks,
   parseAdditionalLinks,
   parseLinkedinLink,
+  withHttps,
 } from "../lib/links";
 import { PREVIEW_CONTENT_TYPES } from "../lib/profile-preview";
 import { useProfilePhotoDraft } from "../hooks/use-profile-photo-draft";
@@ -336,7 +337,10 @@ export function CreatorProfileForm({
                 placeholder="https://github.com/username"
                 aria-invalid={!!errors.github}
                 aria-describedby={errors.github ? `${id}-github-error` : undefined}
-                onBlur={() => setShowDuplicates(true)}
+                onBlur={() => {
+                  setGithub(withHttps);
+                  setShowDuplicates(true);
+                }}
                 onChange={(event) => {
                   setGithub(event.target.value);
                   setShowDuplicates(false);
@@ -361,7 +365,10 @@ export function CreatorProfileForm({
                 placeholder="https://linkedin.com/in/username"
                 aria-invalid={!!errors.linkedin}
                 aria-describedby={errors.linkedin ? `${id}-linkedin-error` : undefined}
-                onBlur={() => setShowDuplicates(true)}
+                onBlur={() => {
+                  setLinkedin(withHttps);
+                  setShowDuplicates(true);
+                }}
                 onChange={(event) => {
                   setLinkedin(event.target.value);
                   setShowDuplicates(false);
@@ -389,7 +396,12 @@ export function CreatorProfileForm({
                   placeholder="https://example.com"
                   aria-invalid={!!linkError(index)}
                   aria-describedby={linkError(index) ? `${id}-link-${index}-error` : undefined}
-                  onBlur={() => setShowDuplicates(true)}
+                  onBlur={() => {
+                    setLinks((current) =>
+                      current.map((link, item) => (item === index ? withHttps(link) : link)),
+                    );
+                    setShowDuplicates(true);
+                  }}
                   onChange={(event) => {
                     setLinks((current) =>
                       current.map((link, item) => (item === index ? event.target.value : link)),

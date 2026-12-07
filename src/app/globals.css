@@ -315,3 +315,13 @@
     animation: 1.6s ease-in-out infinite spinner-pulse;
   }
 }
+
+/* Skeletons stay invisible (but keep their space) for fast loads, then fade in. */
+@keyframes skeleton-in {
+  from {
+    opacity: 0;
+  }
+}
+[data-slot="skeleton"] {
+  animation: skeleton-in 150ms ease-out 300ms backwards;
+}

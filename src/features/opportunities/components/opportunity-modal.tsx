@@ -50,6 +50,29 @@ function Heading({ opportunity }: { opportunity: FeedOpportunity }) {
   );
 }
 
+// Unsent notes per opportunity; the Map covers browsers that block sessionStorage.
+const noteDrafts = new Map<string, string>();
+const noteKey = (id: string) => `application-note:${id}`;
+
+function readNoteDraft(opportunityId: string): string {
+  try {
+    return sessionStorage.getItem(noteKey(opportunityId)) ?? noteDrafts.get(opportunityId) ?? "";
+  } catch {
+    return noteDrafts.get(opportunityId) ?? "";
+  }
+}
+
+function saveNoteDraft(opportunityId: string, note: string) {
+  if (note === "") noteDrafts.delete(opportunityId);
+  else noteDrafts.set(opportunityId, note);
+  try {
+    if (note === "") sessionStorage.removeItem(noteKey(opportunityId));
+    else sessionStorage.setItem(noteKey(opportunityId), note);
+  } catch {
+    // The in-memory copy still applies for this page view.
+  }
+}
+
 /**
  * The note a creator sends with an application. Submitting with an empty note
  * shows the error and focuses the field instead of calling the server.
@@ -64,7 +87,11 @@ function ApplicationNote({
   onSent: () => void;
 }) {
   const createApplication = useMutation(api.applications.create);
-  const [note, setNote] = useState("");
+  const [note, setNoteState] = useState(() => readNoteDraft(opportunityId));
+  const setNote = (value: string) => {
+    setNoteState(value);
+    saveNoteDraft(opportunityId, value);
+  };
   const [error, setError] = useState<string>();
   const field = useRef<HTMLTextAreaElement>(null);
 
@@ -79,6 +106,7 @@ function ApplicationNote({
     setError(undefined);
     try {
       await createApplication({ opportunityId, note: note.trim() });
+      saveNoteDraft(opportunityId, "");
       onSent();
     } catch (caught) {
       setError(

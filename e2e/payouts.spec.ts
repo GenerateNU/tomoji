@@ -237,12 +237,14 @@ test("Pay all confirms who gets paid and leaves disputed payouts out", async ({ 
   await expect(page.getByText("3 payments released,")).toContainText(
     "3 payments released, $1,050.00 in total.",
   );
-  // Centered at the bottom, with no close button; it goes away on its own.
+  // In the bottom right corner, with no close button; it goes away on its own.
   const toast = page.locator("[data-sonner-toast]");
   await expect(toast.getByRole("button", { name: "Close toast" })).toHaveCount(0);
   const box = (await toast.boundingBox())!;
-  const width = page.viewportSize()!.width;
-  expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThan(4);
+  const viewport = page.viewportSize()!;
+  // Sonner's default 24px corner offset, at the bottom right.
+  expect(Math.abs(viewport.width - (box.x + box.width) - 24)).toBeLessThan(4);
+  expect(Math.abs(viewport.height - (box.y + box.height) - 24)).toBeLessThan(4);
   await expect(toast).toBeHidden({ timeout: 10_000 });
   expect(await calls(page)).toEqual([
     { name: "payouts:approveMany", args: { payoutIds: ["payout-0", "payout-1", "payout-2"] } },

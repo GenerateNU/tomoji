@@ -10,17 +10,17 @@ import { cn } from "@/lib/utils";
  * Shares accessible toast feedback and the application's color tokens.
  * Styled as Figma's "Toast": a floating card with a tinted status icon, gray
  * message text with the affected item in medium weight (wrap it in a
- * `font-medium` span), and a subtle action button. Centered at the bottom,
- * with no close button: toasts dismiss themselves after a few seconds.
+ * `font-medium` span), and a subtle action button. In the bottom right
+ * corner, with no close button: toasts dismiss themselves after a few seconds.
  */
 export function Toaster({ className, style, toastOptions, ...props }: ToasterProps) {
   return (
     <Sonner
       theme="light"
       // On phones Sonner insets the strip 16px but keeps it 100% wide, so it
-      // overhangs the right edge; letting it fill between the insets centers it.
+      // overhangs the right edge; letting it fill between the insets keeps it on screen.
       className={cn("max-[600px]:w-auto!", className)}
-      position="bottom-center"
+      position="bottom-right"
       icons={{
         success: <IconContainer tone="success" />,
         info: <IconContainer tone="neutral" />,
@@ -33,9 +33,9 @@ export function Toaster({ className, style, toastOptions, ...props }: ToasterPro
           "--normal-text": "var(--color-gray-950)",
           "--normal-border": "transparent",
           "--border-radius": "var(--radius)",
-          // Sonner centers a strip this wide and pins toasts to its left edge.
-          // Toasts here are as wide as their message, so the strip is as wide
-          // as the widest toast and each toast centers itself inside it.
+          // Sonner pins a strip this wide to the corner and toasts to its left
+          // edge. Toasts here are as wide as their message, so the strip is as
+          // wide as the widest toast and each toast pushes itself to its right edge.
           "--width": "min(calc(100vw - 2rem), 44rem)",
           ...style,
         } as CSSProperties
@@ -47,7 +47,7 @@ export function Toaster({ className, style, toastOptions, ...props }: ToasterPro
         ...toastOptions,
         classNames: {
           toast:
-            "inset-x-0! mx-auto! w-max! max-w-[min(calc(100vw-2rem),44rem)]! gap-3! p-3! text-body! shadow-overlay! transition-none!",
+            "inset-x-0! mr-0! ml-auto! w-max! max-w-[min(calc(100vw-2rem),44rem)]! gap-3! p-3! text-body! shadow-overlay! transition-none!",
           icon: "m-0! size-auto!",
           content: "min-w-0!",
           title: "truncate font-normal! text-gray-700! [&_.font-medium]:text-foreground",

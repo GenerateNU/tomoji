@@ -162,6 +162,33 @@ const overview = {
   activeAssignments: { value: 9, capped: false },
 };
 
+/** Twelve weeks of signups, counted back from the window the page asks for. */
+const signupWeeks = [
+  [4, 1],
+  [6, 2],
+  [5, 2],
+  [9, 3],
+  [8, 3],
+  [12, 4],
+  [11, 5],
+  [15, 4],
+  [14, 6],
+  [19, 7],
+  [17, 6],
+  [22, 9],
+];
+
+const companyActivity = {
+  companies: [
+    { companyId: "company-1" as Id<"companies">, name: "Northstar Studio", activeAssignments: 18 },
+    { companyId: "company-2" as Id<"companies">, name: "Lumen Labs", activeAssignments: 14 },
+    { companyId: "company-3" as Id<"companies">, name: "Parallel Systems", activeAssignments: 11 },
+    { companyId: "company-4" as Id<"companies">, name: "Birch & Co", activeAssignments: 7 },
+    { companyId: "company-5" as Id<"companies">, name: "Terrace Analytics", activeAssignments: 4 },
+  ],
+  isCapped: false,
+};
+
 let version = 0;
 const listeners = new Set<() => void>();
 const update = () => {
@@ -216,6 +243,23 @@ export function useQuery(reference: FunctionReference<"query">, args: unknown) {
   }
   if (name === "operators:overview") {
     return fixture.mode === "loading" ? undefined : overview;
+  }
+  if (name === "operators:signups") {
+    if (fixture.mode === "loading") return undefined;
+    const { from } = args as { from: number };
+    return {
+      weeks: signupWeeks.map(([creators, companyUsers], index) => ({
+        startsAt: from + index * 7 * 86_400_000,
+        creators,
+        companyUsers,
+      })),
+      isCapped: false,
+    };
+  }
+  if (name === "operators:companiesByActivity") {
+    if (fixture.mode === "loading") return undefined;
+    const { limit } = args as { limit: number };
+    return { ...companyActivity, companies: companyActivity.companies.slice(0, limit) };
   }
   if (name === "disputes:get") {
     const { disputeId } = args as { disputeId: string };

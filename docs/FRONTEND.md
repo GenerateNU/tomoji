@@ -455,10 +455,12 @@ than a detail route, `useTablePage` slices fixed-size pages out of a Convex pagi
 query, and `directory-chrome.tsx` holds the header, search box, skeleton rows, and
 pager the three directories share.
 
-Two home widgets — signups over time and companies by activity — read their figures
-from `lib/analytics-data.ts` rather than the database, because neither has a backing
-query yet: signup history needs a time-bucketed read, and ranking companies needs a
-per-company rollup. Swap each constant for its query once those exist.
+Two home widgets — signups over time and companies by activity — read
+`operators.signups` and `operators.companiesByActivity`. `lib/analytics.ts` picks the
+twelve-week window the chart asks for, held in state so the argument doesn't move as
+the page sits open, and names every third week so the axis stays readable at phone
+width. Both reads stop at a cap; when one does, the widget says its figures are a
+lower bound rather than showing them as exact.
 
 ## Component Design
 

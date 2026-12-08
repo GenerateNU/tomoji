@@ -35,7 +35,12 @@ async function openPosts(page: Page, query = "") {
     }
   });
   await page.goto(`http://posts.test/posts${query}`);
-  await expect(page.getByRole("heading", { name: "Posts", exact: true })).toBeVisible();
+  // A linked post opens over the page, which the modal hides from the tree.
+  await expect(
+    query.includes("post=")
+      ? page.getByRole("dialog")
+      : page.getByRole("heading", { name: "Posts", exact: true }),
+  ).toBeVisible();
 }
 
 test("shows recent posts, totals and every post", async ({ page }) => {
@@ -85,6 +90,19 @@ test("opens a post's details from the table and links to its assignment", async 
   );
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
+});
+
+// Top-earning tiles on /earnings link here as `/posts?post=<id>`.
+test("opens the post a link names", async ({ page }) => {
+  await openPosts(page, "?post=post-copilot");
+
+  const dialog = page.getByRole("dialog");
+  await expect(
+    dialog.getByRole("heading", { name: "Refactoring a Legacy Codebase Live with Copilot" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Posts", exact: true })).toBeVisible();
 });
 
 test("explains an empty page", async ({ page }) => {

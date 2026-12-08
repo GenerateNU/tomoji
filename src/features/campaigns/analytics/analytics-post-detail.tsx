@@ -18,7 +18,7 @@ import {
 import { Chart } from "@/components/charts/line-chart";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Modal } from "@/components/modal";
-import { Avatar, getInitials } from "@/components/ui/avatar";
+import { CreatorAvatar } from "@/components/creator-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -218,9 +218,10 @@ export function AnalyticsPostDetail({
           <div className="flex min-w-0 flex-col items-start gap-3">
             <div className="flex min-w-0 items-center gap-3">
               <span aria-hidden>
-                <Avatar
+                <CreatorAvatar
                   size={40}
-                  initials={getInitials(post.creator.name)}
+                  name={post.creator.name}
+                  mediaId={post.creator.profilePictureMediaId}
                   className="[&>*]:bg-gray-50 [&>*]:text-gray-700"
                 />
               </span>

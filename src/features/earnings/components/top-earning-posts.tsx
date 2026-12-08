@@ -1,10 +1,13 @@
 "use client";
 
-import { RiPlayCircleLine } from "@remixicon/react";
+import type { Id } from "@convex/_generated/dataModel";
+import Link from "next/link";
 import { useState } from "react";
 import { SelectField } from "@/components/select-field";
 import { Skeleton } from "@/components/ui/skeleton";
+import { VideoThumbnail } from "@/features/assignments/components/video-thumbnail";
 import { formatMoney } from "@/lib/money";
+import { focusRing, ghostFade } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import {
   RANGE_CAPTIONS,
@@ -66,6 +69,8 @@ export function TopEarningPosts() {
           {summary.topPosts.map((post) => (
             <li key={post.postId}>
               <PostTile
+                postId={post.postId}
+                mediaId={post.mediaId}
                 amount={post.amount}
                 change={percentChange(post.amount, post.previousAmount)}
               />
@@ -77,14 +82,26 @@ export function TopEarningPosts() {
   );
 }
 
-// Not a link yet: posts will open their own page once the Posts page exists.
-function PostTile({ amount, change }: { amount: number; change: number | null }) {
+/** The post's video over what it earned, opening the post on the Posts page. */
+function PostTile({
+  postId,
+  mediaId,
+  amount,
+  change,
+}: {
+  postId: Id<"posts">;
+  mediaId: Id<"mediaUploads"> | null;
+  amount: number;
+  change: number | null;
+}) {
   return (
-    <div className="flex flex-col gap-0.5">
-      <span className="flex aspect-[171/137] w-full items-center justify-center rounded-sm bg-gray-200 text-gray-950">
-        <RiPlayCircleLine aria-hidden size={16} />
-      </span>
-      <p className="flex items-center gap-2">
+    <Link
+      href={`/posts?post=${postId}`}
+      className={cn("flex flex-col gap-0.5 rounded-sm", focusRing, ghostFade)}
+    >
+      <span className="sr-only">View post</span>
+      <VideoThumbnail mediaId={mediaId} className="aspect-[171/137] rounded-sm" />
+      <span className="flex items-center gap-2">
         <span className="text-body font-medium text-gray-950">{formatMoney(amount)}</span>
         {change !== null && (
           // Darker than the design's green, which is too faint for small text.
@@ -93,7 +110,7 @@ function PostTile({ amount, change }: { amount: number; change: number | null })
             <span className="sr-only">{change >= 0 ? "up" : "down"}</span> {formatPercent(change)}
           </span>
         )}
-      </p>
-    </div>
+      </span>
+    </Link>
   );
 }

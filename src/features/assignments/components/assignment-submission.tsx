@@ -45,7 +45,7 @@ export function AssignmentSubmission({
   const MediaIcon = submission.mediaId ? RiVideoLine : RiFileTextLine;
   const preview = (
     <SubmissionPreview caption={submission.caption}>
-      {submission.mediaId && <SubmittedVideo mediaId={submission.mediaId} eager />}
+      {submission.mediaId && <SubmittedVideo mediaId={submission.mediaId} />}
     </SubmissionPreview>
   );
 

@@ -16,7 +16,6 @@ import { toast } from "sonner";
 import { Banner } from "@/components/banner";
 import { Modal } from "@/components/modal";
 import { Spinner } from "@/components/spinner";
-import { CompanyAvatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -35,6 +34,7 @@ import {
 } from "@/components/ui/table";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
+import { DeliverableThumbnail } from "./deliverable-thumbnail";
 import { deliverableErrorMessage, type DeliverableRules } from "./lib/deliverable-rules";
 import { formatModalDate } from "./lib/format";
 
@@ -190,9 +190,10 @@ export function DeliverablesTab({
                 <TableRow key={deliverable._id}>
                   <TableCell type="custom">
                     <span className="contents max-sm:hidden">
-                      <CompanyAvatar
-                        size={32}
-                        initials={deliverable.title.trim().charAt(0).toUpperCase()}
+                      <DeliverableThumbnail
+                        deliverableId={deliverable._id}
+                        title={deliverable.title}
+                        exampleMediaIds={deliverable.exampleMediaIds}
                       />
                     </span>
                     <button

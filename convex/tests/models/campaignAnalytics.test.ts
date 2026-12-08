@@ -1042,6 +1042,24 @@ describe("campaign Analytics scope and pagination", () => {
     ).toBe(600);
   });
 
+  test("the posts table carries each post's video, and withholds an unreachable one", async () => {
+    const { t, fixture, postId, campaignId } = await setup();
+    const listArgs = { campaignId, paginationOpts: { cursor: null, numItems: 10 } };
+    const rowOf = async () =>
+      (await fixture.asCompany.query(api.campaignAnalytics.listPosts, listArgs)).page.find(
+        (row) => row.id === postId,
+      );
+    expect((await rowOf())?.mediaId).not.toBeNull();
+
+    // The submission is what authorizes the read, so a post without one names
+    // no media rather than pointing a reader at a file it cannot open.
+    await t.run(async (ctx) => {
+      const post = (await ctx.db.get("posts", postId))!;
+      await ctx.db.delete("submissions", post.submissionId);
+    });
+    expect((await rowOf())?.mediaId).toBeNull();
+  });
+
   test("shows complete saved detail but only admins may open a dispute", async () => {
     const { t, fixture, postId, campaignId } = await setup();
     const args = { campaignId, postId, from: START, to: START + DAY };

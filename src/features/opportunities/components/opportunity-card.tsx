@@ -32,7 +32,7 @@ export function OpportunityCard({
       </div>
       <div className="flex flex-1 flex-col gap-3 px-6 pt-4 pb-6">
         <div className="flex items-center gap-2">
-          <CompanyAvatar name={opportunity.companyName} />
+          <CompanyAvatar name={opportunity.companyName} mediaId={opportunity.companyLogoMediaId} />
           <p className="truncate text-body text-gray-950">{opportunity.companyName}</p>
         </div>
         <div className="flex flex-wrap gap-2">

@@ -178,6 +178,8 @@ function postRows(): PostRow[] {
     assignmentId: `assignment-${post.id}` as Id<"assignments">,
     deliverableId: `deliverable-${post.id}` as Id<"deliverables">,
     submissionId: `submission-${post.id}` as Id<"submissions">,
+    // The sample rows carry no media; tiles show their own placeholder.
+    mediaId: null,
     creator: {
       ...post.creator,
       id: post.creator.id as Id<"creators">,
@@ -522,8 +524,15 @@ export function usePaginatedQuery(
   };
 }
 
+// Convex returns the same function for a reference across renders. Building a
+// new one here would restart any effect that depends on it, forever.
+const actions = new Map<string, (args: unknown) => Promise<unknown>>();
+
 export function useAction(reference: FunctionReference<"action">) {
-  return async (args: unknown) => {
+  const key = getFunctionName(reference);
+  const existing = actions.get(key);
+  if (existing) return existing;
+  const run = async (args: unknown) => {
     const name = getFunctionName(reference);
     fixture.operations.push({ name, args });
     if (name === "media:requestUpload")
@@ -538,6 +547,8 @@ export function useAction(reference: FunctionReference<"action">) {
       return { url: "http://campaign-analytics.test/test-video.mp4" };
     throw new Error(`Unexpected external action: ${name}`);
   };
+  actions.set(key, run);
+  return run;
 }
 export function useMutation(reference: FunctionReference<"mutation">) {
   return async (args: unknown) => {

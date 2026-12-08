@@ -72,7 +72,7 @@ function CompanyAnalyticsContent() {
     id: "all",
     title: "All campaigns",
   });
-  const [period, setPeriod] = useState<AnalyticsPeriod>("week");
+  const [period, setPeriod] = useState<AnalyticsPeriod>("month");
   const range = companyAnalyticsPeriod(period, now);
   const filters: Filters = {
     ...(campaign.id === "all" ? {} : { campaignId: campaign.id as Id<"campaigns"> }),

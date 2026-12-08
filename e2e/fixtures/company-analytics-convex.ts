@@ -69,6 +69,8 @@ const posts: CompanyAnalyticsPostRow[] = sampleAnalytics.posts.map((post, index)
   assignmentId: `assignment-${post.id}` as Id<"assignments">,
   deliverableId: `deliverable-${post.id}` as Id<"deliverables">,
   submissionId: `submission-${post.id}` as Id<"submissions">,
+  // The sample rows carry no media; tiles show their own placeholder.
+  mediaId: null,
   postedAt: times[index],
   creator: {
     ...post.creator,

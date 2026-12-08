@@ -246,7 +246,7 @@ export function CampaignActions({
               ? `Are you sure you want to end ${campaign.title}?`
               : `Are you sure you want to ${confirming.question} the campaign for ${campaign.title}?`
           }
-          headerAlignment={action === "end" ? "start" : undefined}
+          showCloseButton={action !== "end"}
           className="sm:max-w-md"
           footer={
             <>

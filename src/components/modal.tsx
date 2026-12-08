@@ -59,6 +59,8 @@ type ModalProps = {
   subtitle?: ReactNode;
   /** Header controls placed before the close button. */
   actions?: ReactNode;
+  /** Hide when the footer already provides a dismissal control. Defaults to true. */
+  showCloseButton?: boolean;
   /** Right-aligned action row. */
   footer?: ReactNode;
   children?: ReactNode;
@@ -83,6 +85,7 @@ export function Modal({
   leading,
   subtitle,
   actions,
+  showCloseButton = true,
   footer,
   children,
   className,
@@ -93,9 +96,9 @@ export function Modal({
   const big = titleSize !== "sm" || Boolean(breadcrumbs);
   const titleTypography =
     titleSize === "xl" ? "text-heading-lg" : big ? "text-heading-md" : "text-body-lg";
-  const close = (
+  const close = showCloseButton ? (
     <DialogPrimitive.Close render={<ModalIconButton icon={RiCloseLine} label="Close" />} />
-  );
+  ) : null;
   const controls = actions ? (
     <div className="flex shrink-0 items-center gap-4">
       {actions}

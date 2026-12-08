@@ -342,14 +342,8 @@ test("ending a campaign keeps a cancellable confirmation on desktop and mobile",
     { name: "mobile", width: 390, height: 844 },
   ]) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    const titleBox = await title.boundingBox();
-    const closeIconBox = await dialog
-      .getByRole("button", { name: "Close", exact: true })
-      .locator("svg")
-      .boundingBox();
-    expect(titleBox).not.toBeNull();
-    expect(closeIconBox).not.toBeNull();
-    expect(Math.abs(closeIconBox!.y - titleBox!.y)).toBeLessThanOrEqual(2);
+    await expect(dialog.getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
     await page.screenshot({
       path: test.info().outputPath(`campaign-close-confirmation-${viewport.name}.png`),
       fullPage: true,

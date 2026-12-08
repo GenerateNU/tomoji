@@ -4,7 +4,7 @@ import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import { usePaginatedQuery, useQuery } from "convex-helpers/react/cache/hooks";
 import { RiArrowLeftLine, RiPencilLine } from "@remixicon/react";
-import { useState, type ComponentProps } from "react";
+import { useRef, useState, type ComponentProps } from "react";
 import { Banner } from "@/components/banner";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Modal } from "@/components/modal";
@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 import { ApplicationsTab } from "./applications-tab";
 import { CreatorsTab } from "./creators-tab";
 import { DeliverableDetails } from "./deliverable-details";
-import { DeliverableForm } from "./deliverable-form";
+import { DeliverableFormModal } from "./deliverable-form";
 import { DeliverablesTab } from "./deliverables-tab";
 import { deliverableRules, type DeliverableRules } from "./lib/deliverable-rules";
 import { countLabel } from "./lib/status-labels";
@@ -48,9 +48,10 @@ export type CompanyOpportunityModalProps = {
 // assignment.
 type View =
   | { kind: "list"; focus?: Id<"deliverables"> | "add" }
-  | { kind: "new" }
-  | { kind: "details"; deliverableId: Id<"deliverables"> }
-  | { kind: "edit"; deliverableId: Id<"deliverables">; from: "list" | "details" };
+  | { kind: "details"; deliverableId: Id<"deliverables"> };
+
+/** The assignment form stacked over either view; `deliverableId` is unset for a new one. */
+type FormState = { open: boolean; deliverableId?: Id<"deliverables"> };
 
 const MODAL_CLASS = "h-[min(52rem,calc(100dvh-32px))] sm:max-w-[56rem]";
 
@@ -133,6 +134,10 @@ function OpportunityModalContent({
   );
   const now = useNow();
   const [view, setView] = useState<View>({ kind: "list" });
+  // Kept after closing so the form's title holds while it animates out.
+  const [form, setForm] = useState<FormState>({ open: false });
+  // A new assignment's row, which takes focus once its form closes.
+  const justCreated = useRef<Id<"deliverables"> | null>(null);
   const [tab, setTab] = useState<string>(initialTab);
   const [previewing, setPreviewing] = useState(false);
   // Same subscription as the Submissions tab, so the count costs no extra read.
@@ -190,20 +195,43 @@ function OpportunityModalContent({
     <BackButton key={view.kind} onClick={onClick} autoFocus={autoFocus} />
   );
 
-  if (view.kind === "new") {
-    return (
-      <Modal {...common} eyebrow={back(() => backToList("add"), false)} title="New assignment">
-        <DeliverableForm
-          opportunityId={opportunityId}
-          requireCriteria={opportunity.usesAiReviewDefault}
-          onCancel={() => backToList("add")}
-          onSaved={(deliverableId) => backToList(deliverableId)}
-        />
-      </Modal>
-    );
-  }
+  const editing =
+    form.deliverableId === undefined
+      ? undefined
+      : deliverables.find(({ _id }) => _id === form.deliverableId);
+  // Edit opens with nothing to show if the row was deleted meanwhile.
+  const formOpen = form.open && (form.deliverableId === undefined || editing !== undefined);
+  // The form replaces the opportunity on screen, as in the sandbox. Hidden rather
+  // than closed, so its tab, scroll and the control to refocus are still there.
+  const behindForm = { className: cn(MODAL_CLASS, formOpen && "invisible") };
+  const closeForm = () => setForm((current) => ({ ...current, open: false }));
+  const formModal = (
+    <DeliverableFormModal
+      open={formOpen}
+      onClose={closeForm}
+      opportunityId={opportunityId}
+      deliverable={editing}
+      requireCriteria={opportunity.usesAiReviewDefault}
+      onSaved={(deliverableId) => {
+        justCreated.current = form.deliverableId === undefined ? deliverableId : null;
+        closeForm();
+      }}
+      // A new row, else what opened the form: Add, or the row's menu button.
+      // The list's controls aren't the dialog's trigger, so say so explicitly.
+      finalFocus={() => {
+        const id = justCreated.current;
+        justCreated.current = null;
+        const selector = id
+          ? `[data-focus-target="${id}"]`
+          : form.deliverableId === undefined
+            ? '[data-focus-target="add"]'
+            : `[data-menu-for="${form.deliverableId}"]`;
+        return document.querySelector<HTMLElement>(selector) ?? true;
+      }}
+    />
+  );
 
-  if (view.kind === "details" || view.kind === "edit") {
+  if (view.kind === "details") {
     const deliverable = deliverables.find(({ _id }) => _id === view.deliverableId);
     if (!deliverable) {
       return (
@@ -214,34 +242,10 @@ function OpportunityModalContent({
         </Modal>
       );
     }
-    if (view.kind === "edit") {
-      const leave = () =>
-        view.from === "details"
-          ? setView({ kind: "details", deliverableId: deliverable._id })
-          : backToList(deliverable._id);
-      return (
-        <Modal
-          {...common}
-          eyebrow={back(() => backToList(deliverable._id), !rules.canChange)}
-          title={`Edit ${deliverable.title}`}
-        >
-          {rules.canChange ? (
-            <DeliverableForm
-              opportunityId={opportunityId}
-              deliverable={deliverable}
-              requireCriteria={opportunity.usesAiReviewDefault}
-              onCancel={leave}
-              onSaved={() => setView({ kind: "details", deliverableId: deliverable._id })}
-            />
-          ) : (
-            <LockedNotice rules={rules} />
-          )}
-        </Modal>
-      );
-    }
     return (
       <Modal
         {...common}
+        {...behindForm}
         eyebrow={back(() => backToList(deliverable._id), true)}
         title={deliverable.title}
         titleAddon={
@@ -251,9 +255,7 @@ function OpportunityModalContent({
             aria-label="Edit assignment"
             title={rules.canChange ? "Edit assignment" : rules.changeReason}
             disabled={!rules.canChange}
-            onClick={() =>
-              setView({ kind: "edit", deliverableId: deliverable._id, from: "details" })
-            }
+            onClick={() => setForm({ open: true, deliverableId: deliverable._id })}
           >
             <RiPencilLine size={20} aria-hidden />
           </Button>
@@ -264,6 +266,7 @@ function OpportunityModalContent({
           deadline={opportunity.deadline}
           notice={rules.canChange ? undefined : <LockedNotice rules={rules} />}
         />
+        {formModal}
       </Modal>
     );
   }
@@ -276,6 +279,7 @@ function OpportunityModalContent({
   return (
     <Modal
       {...common}
+      {...behindForm}
       eyebrow={<span className="truncate text-body text-gray-500">{campaign.title}</span>}
       title={opportunity.title}
       titleAddon={<Tag tone={status.tone}>{status.label}</Tag>}
@@ -318,9 +322,9 @@ function OpportunityModalContent({
               campaignTitle={campaign.title}
               rules={rules}
               focusTarget={view.focus}
-              onAdd={() => setView({ kind: "new" })}
+              onAdd={() => setForm({ open: true })}
               onOpen={(deliverableId) => setView({ kind: "details", deliverableId })}
-              onEdit={(deliverableId) => setView({ kind: "edit", deliverableId, from: "list" })}
+              onEdit={(deliverableId) => setForm({ open: true, deliverableId })}
             />
           </TabPanel>
           <TabPanel value="submissions">
@@ -355,6 +359,7 @@ function OpportunityModalContent({
         }
         catalog={catalog}
       />
+      {formModal}
     </Modal>
   );
 }

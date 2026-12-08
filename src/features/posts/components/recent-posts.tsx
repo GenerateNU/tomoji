@@ -1,11 +1,12 @@
 "use client";
 
 import type { Id } from "@convex/_generated/dataModel";
-import { RiPlayCircleLine } from "@remixicon/react";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
 import { Avatar, getInitials } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
+import { VideoThumbnail } from "@/features/assignments/components/video-thumbnail";
+import { useProfilePicture } from "@/features/profile/hooks/use-profile-picture";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { useCreatorIdentity } from "../hooks/use-creator-identity";
@@ -70,7 +71,8 @@ function NoPosts() {
 }
 
 function PostCard({ post, onOpen }: { post: CreatorPost; onOpen: () => void }) {
-  const { name, handle } = useCreatorIdentity();
+  const { name, handle, profilePictureMediaId } = useCreatorIdentity();
+  const picture = useProfilePicture(profilePictureMediaId, { shared: true });
   return (
     <button
       type="button"
@@ -82,7 +84,7 @@ function PostCard({ post, onOpen }: { post: CreatorPost; onOpen: () => void }) {
       )}
     >
       <span className="flex w-full items-center gap-2">
-        <Avatar size={40} initials={name ? getInitials(name) : undefined} />
+        <Avatar size={40} src={picture.url} initials={name ? getInitials(name) : undefined} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-body-sm font-medium text-gray-950">{name}</span>
           {handle && <span className="truncate text-body-sm text-gray-500">@{handle}</span>}
@@ -92,11 +94,7 @@ function PostCard({ post, onOpen }: { post: CreatorPost; onOpen: () => void }) {
       <span className="line-clamp-2 min-h-10 text-body-sm text-gray-950">
         {post.caption ?? post.title}
       </span>
-      {post.mediaId && (
-        <span className="flex aspect-video w-full items-center justify-center rounded bg-gray-950 text-gray-0">
-          <RiPlayCircleLine aria-hidden size={28} />
-        </span>
-      )}
+      {post.mediaId && <VideoThumbnail mediaId={post.mediaId} className="aspect-video rounded" />}
     </button>
   );
 }

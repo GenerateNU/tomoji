@@ -16,6 +16,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SubmittedVideo } from "@/features/assignments/components/submitted-video";
+import { useProfilePicture } from "@/features/profile/hooks/use-profile-picture";
 import { useCompanyLogo } from "@/hooks/use-company-logo";
 import { errorCode } from "@/lib/errors";
 import { formatMoney } from "@/lib/money";
@@ -37,7 +38,9 @@ export function PostDetailModal({
   postId,
   onClose,
 }: {
-  postId: Id<"posts"> | null;
+  // A string: it can come from `/posts?post=<id>`, and the query reports a
+  // malformed one as not_found.
+  postId: string | null;
   onClose: () => void;
 }) {
   // Keeps the last post on screen while the dialog animates closed.
@@ -64,7 +67,7 @@ function PostDetail({
   open,
   onClose,
 }: {
-  postId: Id<"posts">;
+  postId: string;
   open: boolean;
   onClose: () => void;
 }) {
@@ -162,7 +165,8 @@ function DetailBody({ post }: { post: PostDetail }) {
 }
 
 function PostPreview({ post }: { post: PostDetail }) {
-  const { name, handle } = useCreatorIdentity();
+  const { name, handle, profilePictureMediaId } = useCreatorIdentity();
+  const picture = useProfilePicture(profilePictureMediaId, { shared: true });
   return (
     <section
       aria-label="Post preview"
@@ -170,14 +174,14 @@ function PostPreview({ post }: { post: PostDetail }) {
     >
       <div className="min-w-0">
         {post.mediaId ? (
-          <SubmittedVideo mediaId={post.mediaId} eager />
+          <SubmittedVideo mediaId={post.mediaId} />
         ) : (
           <p className="text-body-sm text-gray-500">No video on this draft.</p>
         )}
       </div>
       <div className="flex min-w-0 flex-col items-start gap-3">
         <div className="flex items-center gap-2">
-          <Avatar size={40} initials={name ? getInitials(name) : undefined} />
+          <Avatar size={40} src={picture.url} initials={name ? getInitials(name) : undefined} />
           <div className="flex min-w-0 flex-col">
             <span className="truncate text-body-sm font-medium text-gray-950">{name}</span>
             {handle && <span className="truncate text-body-sm text-gray-500">@{handle}</span>}

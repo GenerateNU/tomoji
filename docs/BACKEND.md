@@ -553,13 +553,13 @@ approval or transfer. There is no close-eligibility query or waiting-period warn
 before reading its indexed data, and returns only the presentation fields needed by
 the company UI. The public functions are:
 
-| Query                | Inputs beyond `campaignId`                                            | Result                                                                                                                                  |
-| -------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| `overview`           | None                                                                  | Campaign budget, paid spend/components, current performance, opportunity summaries, creator filter options, freshness and completeness  |
-| `spendHistory`       | UTC day-boundary `from`/`to` (exclusive end; up to 84 days)           | Successful payments grouped into UTC Monday weeks                                                                                       |
-| `performanceHistory` | Same date range                                                       | Last recorded cumulative totals per UTC day, with null for unavailable historical counters                                              |
-| `listPosts`          | `paginationOpts`, optional `search`, `creatorId`, `sort`, `direction` | Current verified active post rows and matching count; joins/filtering/sorting happen before pagination                                  |
-| `getPost`            | `postId`, same date range                                             | Saved submission content/media, current counters, historical readings, earnings terms, campaign tracking status, and allowed UI actions |
+| Query                | Inputs beyond `campaignId`                                            | Result                                                                                                                                                                                                                        |
+| -------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `overview`           | None                                                                  | Campaign budget, paid spend/components, current performance, opportunity summaries, creator filter options, freshness and completeness                                                                                        |
+| `spendHistory`       | UTC day-boundary `from`/`to` (exclusive end; up to 84 days)           | Successful payments grouped into UTC Monday weeks                                                                                                                                                                             |
+| `performanceHistory` | Same date range                                                       | Last recorded cumulative totals per UTC day, with null for unavailable historical counters                                                                                                                                    |
+| `listPosts`          | `paginationOpts`, optional `search`, `creatorId`, `sort`, `direction` | Current verified active post rows and matching count, each with the approved draft's `mediaId` so a row can show a frame (null when the submission is gone or out of scope); joins/filtering/sorting happen before pagination |
+| `getPost`            | `postId`, same date range                                             | Saved submission content/media, current counters, historical readings, earnings terms, campaign tracking status, and allowed UI actions                                                                                       |
 
 The overview also returns `trackingStopped` and `trackingEndsAt` from its current
 posts. For a complete post set, `trackingEndsAt` is the latest known 32-day deadline
@@ -759,6 +759,8 @@ with distinct post parents and unavailable historical campaigns.
 `assignments.listCampaignCreators` returns one row per creator on a campaign for the
 company's Creators tab (model in `convex/models/campaignCreators.ts`).
 
+- Each row carries `profilePictureMediaId` when the creator has a picture, read from the same
+  user row the name comes from, so the table shows a face rather than initials.
 - Each row has an `opportunities` breakdown (never empty, one entry per assignment with its own
   `posts` and `earnings`), ordered by earnings descending, then newest assignment first. Row
   `posts` and `earnings` are the sums of that breakdown. Rows are ordered by total earnings, then
@@ -852,7 +854,9 @@ operators get `forbidden`). Both read the caller's own payouts through
 - `payouts.summary({ from, previousFrom })` totals what the creator earned since
   `from`, by when each payout was finalized (`reviewRequestedAt`). It returns each
   payout's `{ at, amount }` oldest first for the chart, and the six posts that earned
-  the most (`url` is null once a post is deleted). `from: null` is all time. With
+  the most, each with the approved draft's `mediaId` for its thumbnail (`url` and
+  `mediaId` are null once a post is deleted; `mediaId` alone when the draft carried
+  no video). `from: null` is all time. With
   `previousFrom`, it also totals `[previousFrom, from)` for the percentage change;
   `previousFrom` without `from`, or not before it, is `invalid_state` /
   `summary_range_invalid`. Clients pass start times in the creator's timezone, since
@@ -1010,8 +1014,8 @@ funds, including disputes opened after approval.
 The company Disputes page reads the shared dispute routes plus two `companyQuery`
 routes; the logic is in `models/disputes.ts` and `models/assignments.ts`.
 
-- `disputes.list` and `disputes.get` add `creatorName` for every side (the modal's
-  Opened by), `creatorEmail` for company users and operators, `reviewerEmail` (the claiming Tomoji admin's) for every side
+- `disputes.list` and `disputes.get` add `creatorName` and `creatorPictureId` for every side
+  (the modal's Opened by), `creatorEmail` for company users and operators, `reviewerEmail` (the claiming Tomoji admin's) for every side
   once a dispute is claimed, and `actionNeeded` for the caller (see below). Creators
   never get user IDs.
 - `disputes.counts({})` returns the company's `open` and `resolved` counts for the

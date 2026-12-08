@@ -108,6 +108,22 @@ describe("assignments.listCampaignCreators", () => {
       return await ctx.db.get("opportunities", assignment!.opportunityId);
     });
 
+    // The table shows each creator's picture, so the row has to carry its id.
+    const pictureId = await t.run(async (ctx) => {
+      const creator = (await ctx.db.get("creators", fixture.creatorId))!;
+      const mediaId = await ctx.db.insert("mediaUploads", {
+        ownerUserId: creator.userId,
+        kind: "profile-picture",
+        stagingKey: "staging/campaign-creators-picture",
+        contentType: "image/png",
+        grantExpiresAt: Date.now() + 60_000,
+        status: "complete",
+        permanentKey: "media/profile-picture/campaign-creators",
+      });
+      await ctx.db.patch("users", creator.userId, { profilePictureMediaId: mediaId });
+      return mediaId;
+    });
+
     const result = await fixture.asCompany.query(api.assignments.listCampaignCreators, {
       campaignId,
     });
@@ -117,6 +133,7 @@ describe("assignments.listCampaignCreators", () => {
         {
           creatorId: fixture.creatorId,
           creatorName: "Ada Lovelace",
+          profilePictureMediaId: pictureId,
           posts: 2,
           earnings: 15_000,
           avgLikes: null,

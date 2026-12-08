@@ -6,26 +6,27 @@ import type { ReactNode } from "react";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 
-/** One evidence file the viewer can show: an image, or a PDF in a frame. */
-export type GalleryImage = { url: string; label: string; kind: "image" | "pdf" };
+/** One file the viewer can show: an image, or a PDF in a frame. */
+export type GalleryFile = { url: string; label: string; kind: "image" | "pdf" };
 
 // The design's controls: small dark squares with white icons over the dimmed page.
 const control =
   "flex size-9 cursor-pointer items-center justify-center rounded-md bg-gray-950/85 text-gray-0 transition-colors hover:bg-gray-950";
 
 /**
- * Evidence files full screen, one at a time, over the dimmed page (images
- * fit the height; PDFs show in the browser's viewer in a frame): arrows at
- * the edges (and the arrow keys) step through the rest, a counter shows where
- * you are, and × or Escape closes. Shared by a dispute's evidence and the
- * files chosen before opening one. Closed when `index` is null.
+ * Private files full screen, one at a time, over the dimmed page (images fit
+ * the height; PDFs show in the browser's viewer in a frame): arrows at the
+ * edges (and the arrow keys) step through the rest, a counter shows where you
+ * are, and × or Escape closes. Shared by a dispute's evidence, the files
+ * chosen before opening one, and a brief's examples. Closed when `index` is
+ * null.
  */
-export function EvidenceGallery({
+export function MediaGallery({
   images,
   index,
   onIndexChange,
 }: {
-  images: GalleryImage[];
+  images: GalleryFile[];
   index: number | null;
   onIndexChange: (index: number | null) => void;
 }) {

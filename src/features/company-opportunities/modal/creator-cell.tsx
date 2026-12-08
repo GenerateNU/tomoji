@@ -5,7 +5,8 @@ import type { Id } from "@convex/_generated/dataModel";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { ReactNode } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
-import { Avatar, getInitials } from "@/components/ui/avatar";
+import { CreatorAvatar } from "@/components/creator-avatar";
+import { Avatar } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function Layout({
@@ -54,7 +55,7 @@ function CreatorName({
   const name = `${creator.firstName} ${creator.lastName}`.trim() || creator.email;
   return (
     <Layout
-      avatar={<Avatar size={32} initials={getInitials(name)} />}
+      avatar={<CreatorAvatar name={name} mediaId={creator.profilePictureMediaId} />}
       name={name}
       secondary={secondary}
     />

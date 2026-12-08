@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { iconProps } from "@/lib/icons";
 import { fieldBox, fieldBoxState, focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
-import { EvidenceGallery, type GalleryImage } from "./evidence-gallery";
+import { MediaGallery, type GalleryFile } from "@/components/media-gallery";
 
 // Mirrors the backend's `dispute-evidence` rules in convex/lib/s3.ts and
 // MAX_DISPUTE_EVIDENCE.
@@ -68,7 +68,7 @@ export function EvidenceField({
     setViewingIndex(index);
     onViewerChange?.(index !== null);
   };
-  const images: (GalleryImage & { file: File })[] = files.flatMap((file) => {
+  const images: (GalleryFile & { file: File })[] = files.flatMap((file) => {
     const url = urls.get(file);
     if (!url) return [];
     const kind = file.type.startsWith("image/") ? ("image" as const) : ("pdf" as const);
@@ -126,7 +126,7 @@ export function EvidenceField({
               ))}
             </ul>
           )}
-          <EvidenceGallery images={images} index={viewing} onIndexChange={setViewing} />
+          <MediaGallery images={images} index={viewing} onIndexChange={setViewing} />
           {files.length < MAX_EVIDENCE_FILES && (
             <Button
               type="button"

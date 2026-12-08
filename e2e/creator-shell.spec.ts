@@ -292,3 +292,24 @@ test("desktop profile modal displays saved metadata and scrollable editing contr
     animations: "disabled",
   });
 });
+
+test("a lost session says so and signs back in to the same page", async ({ page }) => {
+  await openShell(page, "campaigns?auth=signed-out&application=abc");
+  await expect(page.getByRole("status")).toHaveText("Your session ended.");
+  // The old bare "Sign in" link dropped the page the user was on.
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Sign in again", exact: true }).click();
+  await expect(page).toHaveURL(/\/login\?/);
+  expect(new URL(page.url()).searchParams.get("next")).toBe(
+    "/campaigns?auth=signed-out&application=abc",
+  );
+});
+
+test("a dropped connection shows the shell reconnecting instead of signed out", async ({
+  page,
+}) => {
+  await openShell(page, "?auth=signed-out&session=reconnecting");
+  await expect(page.getByRole("status")).toHaveText("Reconnecting…");
+  await expect(page.getByRole("link", { name: /sign in/i })).toHaveCount(0);
+});

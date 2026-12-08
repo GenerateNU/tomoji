@@ -3,6 +3,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { v, type Infer } from "convex/values";
 import { EARNING_WINDOW_MS } from "../lib/earningsCalculator";
 import { apiError } from "../lib/errors";
+import { isPostCollectingAnalytics } from "../lib/metricCollection";
 import { requireNonBlank } from "../lib/validation";
 import type { earningsVariableHoldReason } from "../schemas/deliverableEarnings.schema";
 import { MAX_DELIVERABLES } from "./deliverableDrafts";
@@ -122,6 +123,11 @@ export async function holdPostEarnings(
   const { post, submission, assignment } = await requirePostContext(ctx, postId);
   const earnings = await getDeliverableEarnings(ctx, assignment._id, submission.deliverableId);
   if (earnings !== null) {
+    // Revoking verification must not erase the original clock used by campaign
+    // closure. Recover only from the immutable agreement, never from publication.
+    if (post.firstVerifiedAt === undefined) {
+      await ctx.db.patch("posts", postId, { firstVerifiedAt: earnings.startedAt });
+    }
     // A counter correction must not hide the stronger content-attribution problem.
     const variableHoldReason =
       earnings.variableHoldReason === "post_replaced" ||
@@ -282,7 +288,16 @@ export async function recordPostViewSnapshot(
     sourceKey,
     receivedAt: now,
   });
-  if (post.viewsUpdatedAt === undefined || args.observedAt >= post.viewsUpdatedAt) {
+  const submission = await ctx.db.get("submissions", post.submissionId);
+  const assignment = submission ? await ctx.db.get("assignments", submission.assignmentId) : null;
+  const campaign = await ctx.db.get("campaigns", post.campaignId);
+  // Financial evidence outlives campaign Analytics. Never refresh frozen public totals
+  // merely because the earnings collector needs a later boundary observation.
+  if (
+    isPostCollectingAnalytics(post, assignment, campaign, now) &&
+    isPostCollectingAnalytics(post, assignment, campaign, args.observedAt) &&
+    (post.viewsUpdatedAt === undefined || args.observedAt >= post.viewsUpdatedAt)
+  ) {
     await ctx.db.patch("posts", post._id, { views: args.views, viewsUpdatedAt: args.observedAt });
   }
   return (await ctx.db.get("postViewSnapshots", snapshotId))!;

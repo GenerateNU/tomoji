@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import {
   ChartTooltip,
@@ -9,7 +9,13 @@ import {
   type TooltipRow,
   type TooltipSeries,
 } from "./chart-tooltip";
-import { monotoneAreaPath, monotonePath, monotoneTangents, type PlotPoint } from "./paths";
+import {
+  monotoneAreaPath,
+  monotonePath,
+  monotoneTangents,
+  chartSegments,
+  chartPosition,
+} from "./paths";
 
 const BAR_WIDTH = 40;
 
@@ -20,8 +26,8 @@ export type ChartProps = Omit<ComponentProps<"figure">, "children"> & {
   fluidBars?: boolean;
   /** Retain only endpoint X labels when the chart is narrower than 44rem. */
   compactLabels?: boolean;
-  /** One value per point or bar. */
-  values: number[];
+  /** One value per point or bar; null leaves a gap for an unobserved value. */
+  values: (number | null)[];
   /** Line: last actual point. Later points are the dashed projection. */
   todayIndex?: number;
   /** X labels aligned to values; "" skips one. */
@@ -39,9 +45,11 @@ export type ChartProps = Omit<ComponentProps<"figure">, "children"> & {
   /** Series name in the tooltip and table. */
   seriesLabel?: string;
   /** Line: a gray context series behind the blue one. */
-  compare?: { label: string; values: number[] };
+  compare?: { label: string; values: (number | null)[] };
   /** Full label per point for the tooltip and table; falls back to labels. */
   pointLabels?: string[];
+  /** Sorted timestamps aligned with line values, for irregular observations. */
+  xValues?: number[];
   /** Formats values in the tooltip and table. */
   format?: (value: number) => string;
 };
@@ -65,6 +73,7 @@ export function Chart({
   seriesLabel = "Value",
   compare,
   pointLabels,
+  xValues,
   format = defaultFormat,
   className,
   "aria-label": ariaLabel,
@@ -72,11 +81,13 @@ export function Chart({
 }: ChartProps) {
   const count = values.length;
   const compareValues = compare?.values.slice(0, count);
-  const all = compareValues ? [...values, ...compareValues] : values;
-  const domainMin = min ?? (type === "bar" ? 0 : Math.min(...all));
-  const range = (max ?? Math.max(...all)) - domainMin || 1;
+  const all = (compareValues ? [...values, ...compareValues] : values).filter(
+    (value): value is number => value !== null,
+  );
+  const domainMin = min ?? (type === "bar" ? 0 : Math.min(...(all.length ? all : [0])));
+  const range = (max ?? Math.max(...(all.length ? all : [0]))) - domainMin || 1;
   const y = (value: number) => 100 - ((value - domainMin) / range) * 100;
-  const x = (index: number) => (count > 1 ? (index / (count - 1)) * 100 : 50);
+  const x = (index: number) => chartPosition(index, count, xValues);
   const gridlines = Math.max(yLabels.length, 2);
   const today = Math.min(Math.max(todayIndex ?? count - 1, 0), count - 1);
   const pointLabel = (index: number) => pointLabels?.[index] || labels[index] || `#${index + 1}`;
@@ -88,13 +99,16 @@ export function Chart({
   const isProjected = (index: number) =>
     type === "line" && todayIndex !== undefined && index > today;
 
+  const display = (value: number | null | undefined) =>
+    value == null ? "Not available" : format(value);
+
   const rowsAt = (index: number): TooltipRow[] => {
     const projected = isProjected(index);
     const series: TooltipSeries = projected ? "projected" : "primary";
     const rows: TooltipRow[] = [
       {
         label: projected ? `${seriesLabel} (projected)` : seriesLabel,
-        value: format(values[index]),
+        value: display(values[index]),
         series,
       },
     ];
@@ -102,7 +116,7 @@ export function Chart({
     if (compare && compared !== undefined) {
       rows.push({
         label: compare.label,
-        value: format(compared),
+        value: display(compared),
         series: "context",
       });
     }
@@ -110,10 +124,8 @@ export function Chart({
   };
 
   let linePlot: ReactNode = null;
-  if (type === "line" && count > 1) {
-    const points: PlotPoint[] = values.map((value, index) => [x(index), y(value)]);
-    const tangents = monotoneTangents(points);
-    const compareSeries = compareValues?.map((value, index): PlotPoint => [x(index), y(value)]);
+  if (type === "line" && count > 0) {
+    const segments = chartSegments(values, x, y);
     const stroke = {
       fill: "none",
       vectorEffect: "non-scaling-stroke",
@@ -121,60 +133,100 @@ export function Chart({
       strokeLinejoin: "round",
     } as const;
     linePlot = (
-      <svg
-        viewBox="0 0 100 100"
-        preserveAspectRatio="none"
-        aria-hidden
-        className="absolute inset-0 size-full overflow-visible"
-      >
-        {today > 0 && (
-          <path d={monotoneAreaPath(points, tangents, 0, today)} className="fill-blue-subtle" />
-        )}
-        {today < count - 1 && (
-          <path d={monotoneAreaPath(points, tangents, today, count - 1)} className="fill-gray-50" />
-        )}
-        {compareSeries && compareSeries.length > 1 && (
-          <path
-            d={monotonePath(
-              compareSeries,
-              monotoneTangents(compareSeries),
-              0,
-              compareSeries.length - 1,
-            )}
-            strokeWidth={2}
-            className="stroke-gray-300"
-            {...stroke}
-          />
-        )}
-        {today > 0 && (
-          <path
-            d={monotonePath(points, tangents, 0, today)}
-            strokeWidth={2.5}
-            className="stroke-blue-primary"
-            {...stroke}
-          />
-        )}
-        {today < count - 1 && (
-          <path
-            d={monotonePath(points, tangents, today, count - 1)}
-            strokeWidth={2}
-            strokeDasharray="4 4"
-            className="stroke-gray-400"
-            {...stroke}
-          />
-        )}
-        {todayIndex !== undefined && (
-          <line
-            x1={points[today][0]}
-            x2={points[today][0]}
-            y1={0}
-            y2={100}
-            strokeWidth={1}
-            vectorEffect="non-scaling-stroke"
-            className="stroke-gray-950"
-          />
-        )}
-      </svg>
+      <>
+        <svg
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          aria-hidden
+          className="absolute inset-0 size-full overflow-visible"
+        >
+          {segments.map(({ start, points }) => {
+            if (points.length < 2) return null;
+            const tangents = monotoneTangents(points);
+            const last = points.length - 1;
+            const split = Math.min(Math.max(today - start, 0), last);
+            return (
+              <Fragment key={start}>
+                {split > 0 && (
+                  <path
+                    d={monotoneAreaPath(points, tangents, 0, split)}
+                    className="fill-blue-subtle"
+                  />
+                )}
+                {split < last && (
+                  <path
+                    d={monotoneAreaPath(points, tangents, split, last)}
+                    className="fill-gray-50"
+                  />
+                )}
+              </Fragment>
+            );
+          })}
+          {chartSegments(compareValues ?? [], x, y).map(
+            ({ start, points }) =>
+              points.length > 1 && (
+                <path
+                  key={start}
+                  d={monotonePath(points, monotoneTangents(points), 0, points.length - 1)}
+                  strokeWidth={2}
+                  className="stroke-gray-300"
+                  {...stroke}
+                />
+              ),
+          )}
+          {segments.map(({ start, points }) => {
+            if (points.length < 2) return null;
+            const tangents = monotoneTangents(points);
+            const last = points.length - 1;
+            const split = Math.min(Math.max(today - start, 0), last);
+            return (
+              <Fragment key={start}>
+                {split > 0 && (
+                  <path
+                    d={monotonePath(points, tangents, 0, split)}
+                    strokeWidth={2.5}
+                    className="stroke-blue-primary"
+                    {...stroke}
+                  />
+                )}
+                {split < last && (
+                  <path
+                    d={monotonePath(points, tangents, split, last)}
+                    strokeWidth={2}
+                    strokeDasharray="4 4"
+                    className="stroke-gray-400"
+                    {...stroke}
+                  />
+                )}
+              </Fragment>
+            );
+          })}
+          {todayIndex !== undefined && (
+            <line
+              x1={x(today)}
+              x2={x(today)}
+              y1={0}
+              y2={100}
+              strokeWidth={1}
+              vectorEffect="non-scaling-stroke"
+              className="stroke-gray-950"
+            />
+          )}
+        </svg>
+        {segments
+          .filter(({ points }) => points.length === 1)
+          .map(({ start, points }) => (
+            <span
+              key={start}
+              aria-hidden
+              className={cn(
+                "absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full",
+                isProjected(start) ? "bg-gray-400" : "bg-blue-primary",
+              )}
+              style={{ left: `${points[0][0]}%`, top: `${points[0][1]}%` }}
+            />
+          ))}
+      </>
     );
   }
 
@@ -182,6 +234,7 @@ export function Chart({
   if (type === "line" && current !== null) {
     const left = x(current);
     const compared = compareAt(current);
+    const value = values[current];
     const dot = (value: number, color: string) => (
       <span
         className={cn(
@@ -199,14 +252,14 @@ export function Chart({
           style={{ left: `${left}%` }}
         />
         <span aria-hidden className="pointer-events-none">
-          {compared !== undefined && dot(compared, "bg-gray-300")}
-          {dot(values[current], isProjected(current) ? "bg-gray-400" : "bg-blue-primary")}
+          {compared != null && dot(compared, "bg-gray-300")}
+          {value !== null && dot(value, isProjected(current) ? "bg-gray-400" : "bg-blue-primary")}
         </span>
         <ChartTooltip
           title={pointLabel(current)}
           rows={rowsAt(current)}
           left={`${left}%`}
-          top={`${Math.min(y(values[current]), compared !== undefined ? y(compared) : 100)}%`}
+          top={`${Math.min(value === null ? 100 : y(value), compared != null ? y(compared) : 100)}%`}
           align={tooltipAlign(left / 100)}
         />
       </>
@@ -257,7 +310,15 @@ export function Chart({
           onPointerMove={(event) => {
             if (type !== "line" || count === 0) return;
             const box = event.currentTarget.getBoundingClientRect();
-            setActive(clamp(Math.round(((event.clientX - box.left) / box.width) * (count - 1))));
+            const position = ((event.clientX - box.left) / box.width) * 100;
+            if (xValues) {
+              let closest = 0;
+              for (let index = 1; index < count; index++) {
+                if (Math.abs(x(index) - position) < Math.abs(x(closest) - position))
+                  closest = index;
+              }
+              setActive(closest);
+            } else setActive(clamp(Math.round((position / 100) * (count - 1))));
           }}
           onPointerLeave={() => setActive(null)}
           onFocus={() => {
@@ -295,7 +356,7 @@ export function Chart({
                       fluidBars ? "w-full max-w-10" : "w-10",
                       current !== null && current !== index && "opacity-60",
                     )}
-                    style={{ height: `${100 - y(value)}%` }}
+                    style={{ height: `${value === null ? 0 : 100 - y(value)}%` }}
                   />
                 </div>
               ))}
@@ -311,7 +372,7 @@ export function Chart({
                       ? `${((current + 0.5) / count) * 100}%`
                       : `calc(${count > 1 ? current / (count - 1) : 0.5} * (100% - ${BAR_WIDTH}px) + ${BAR_WIDTH / 2}px)`
                   }
-                  top={`${y(values[current])}%`}
+                  top={`${values[current] === null ? 100 : y(values[current])}%`}
                   align={tooltipAlign(count > 1 ? current / (count - 1) : 0.5)}
                 />
               )}
@@ -388,14 +449,10 @@ export function Chart({
               <tr key={index}>
                 <th scope="row">{pointLabel(index)}</th>
                 <td>
-                  {format(value)}
+                  {display(value)}
                   {isProjected(index) ? " (projected)" : ""}
                 </td>
-                {compare && (
-                  <td>
-                    {compareAt(index) === undefined ? "" : format(compareAt(index) as number)}
-                  </td>
-                )}
+                {compare && <td>{display(compareAt(index))}</td>}
               </tr>
             ))}
           </tbody>

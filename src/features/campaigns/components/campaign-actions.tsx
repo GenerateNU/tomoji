@@ -33,15 +33,15 @@ type Action = "edit" | "publish" | "end" | "cancel";
 
 /** What each confirmation says and which backend change it makes. */
 const CONFIRMATIONS = {
-  publish: {
-    question: "launch",
-    detail: "Creators can see its open opportunities once it's live.",
-    destructive: false,
-  },
   end: {
     question: "end",
     detail: "This closes the campaign for good. Existing assignments keep their terms.",
     destructive: true,
+  },
+  publish: {
+    question: "launch",
+    detail: "Creators can see its open opportunities once it's live.",
+    destructive: false,
   },
   cancel: {
     question: "delete",
@@ -80,7 +80,7 @@ function EditCampaignModal({
     } catch (caught) {
       setError(
         errorMessage(caught, {
-          invalid_state: "That start date doesn't work with this campaign. Try another date.",
+          invalid_state: "This campaign can't be edited right now. Refresh and try again.",
           forbidden: "Only company admins can edit campaigns.",
         }),
       );
@@ -149,7 +149,7 @@ export function CampaignActions({
   const confirming = action !== null && action !== "edit" ? CONFIRMATIONS[action] : null;
 
   async function confirm() {
-    if (action === null || action === "edit") return;
+    if (pending || action === null || action === "edit") return;
     setPending(true);
     setError(null);
     const campaignId = campaign._id;
@@ -169,7 +169,7 @@ export function CampaignActions({
           invalid_state:
             action === "cancel"
               ? "Only drafts without opportunities can be deleted."
-              : "This campaign can't change right now. Check its dates and try again.",
+              : "This campaign can't change right now. Refresh and try again.",
         }),
       );
     } finally {
@@ -241,11 +241,23 @@ export function CampaignActions({
               setError(null);
             }
           }}
-          title={`Are you sure you want to ${confirming.question} the campaign for ${campaign.title}?`}
+          title={
+            action === "end"
+              ? `Are you sure you want to end ${campaign.title}?`
+              : `Are you sure you want to ${confirming.question} the campaign for ${campaign.title}?`
+          }
+          showCloseButton={action !== "end"}
           className="sm:max-w-md"
           footer={
             <>
-              <Button variant="secondary-ghost" onClick={() => setAction(null)} disabled={pending}>
+              <Button
+                variant="secondary-ghost"
+                onClick={() => {
+                  setAction(null);
+                  setError(null);
+                }}
+                disabled={pending}
+              >
                 Cancel
               </Button>
               <Button
@@ -253,7 +265,7 @@ export function CampaignActions({
                 onClick={confirm}
                 disabled={pending}
               >
-                {pending ? "Working…" : "Yes"}
+                {pending ? "Working…" : action === "end" ? "End campaign" : "Yes"}
               </Button>
             </>
           }

@@ -86,8 +86,6 @@ export function CreateCampaignModal({
         title,
         description: values.description.trim(),
         budgetCents: Math.round(Number(values.budget.trim().replaceAll(",", "")) * 100),
-        // No scheduling in the prototype: a campaign starts when it's created.
-        startsAt: Date.now(),
         status,
       });
       if (status === "draft") {

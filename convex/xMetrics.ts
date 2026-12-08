@@ -7,8 +7,8 @@ import {
   internalQuery,
   type ActionCtx,
 } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
 import { getXPostMetrics, readXMetricsConfig, type XMissingPost } from "./lib/xApi";
+import { apiError } from "./lib/errors";
 import {
   CUTOFF_READ_WINDOW_MS,
   earningPost,
@@ -26,8 +26,9 @@ const PAGE_SIZE = 100;
 const REMOVAL_SOURCE_KEY = "x-metrics-sync:not_found";
 
 /**
- * Daily analytics sync: refreshes views and engagement for one page of posts in
- * the sync window, then schedules the next page with the same cutoff. Does
+ * Daily sync refreshes each post within 32 days of its original verification,
+ * then schedules the next page with the same selection time. Campaign closure
+ * does not end collection for an eligible post. Does
  * nothing unless `X_METRICS_SYNC_ENABLED` is "true". A page that fails is skipped
  * so it can't block later pages; only a rate limit stops the run, and tomorrow's
  * run reads the same posts again.
@@ -44,9 +45,15 @@ export const sync = internalAction({
     if (!config.enabled) return null;
     const now = args.now ?? Date.now();
     const pageSize = args.pageSize ?? PAGE_SIZE;
+    if (!Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > PAGE_SIZE)
+      throw apiError("invalid_state", { reason: "too_many_posts" });
     const page = await ctx.runQuery(internal.posts.listEarning, {
       now,
-      paginationOpts: { numItems: pageSize, cursor: args.cursor ?? null },
+      paginationOpts: {
+        numItems: pageSize,
+        cursor: args.cursor ?? null,
+        maximumRowsRead: PAGE_SIZE,
+      },
     });
     if (page.page.length > 0) {
       // X's rate limit covers every page, so wait for tomorrow's run.
@@ -121,12 +128,14 @@ async function syncPage(
   bearerToken: string,
   posts: EarningPost[],
 ): Promise<"synced" | "skipped" | "rateLimited"> {
+  // Pages and explicit requests can become stale before this action runs.
+  const current: EarningPost[] = await ctx.runQuery(internal.xMetrics.collectionTargets, {
+    postIds: posts.map((post) => post.postId),
+  });
+  if (current.length === 0) return "synced";
   let result;
   try {
-    result = await getXPostMetrics(
-      bearerToken,
-      posts.map((post) => post.xPostId),
-    );
+    result = await getXPostMetrics(bearerToken, [...new Set(current.map((post) => post.xPostId))]);
   } catch (error) {
     if (!(error instanceof ConvexError)) throw error;
     if ((error.data as { reason?: unknown }).reason === "x_rate_limited") {
@@ -139,17 +148,19 @@ async function syncPage(
   if (result.missing.length > 0) {
     console.warn("X metrics sync: posts without counts", countReasons(result.missing));
   }
-  const postIds = new Map(posts.map((post) => [post.xPostId, post.postId]));
-  await trackAbsences(ctx, postIds, result);
+  await trackAbsences(ctx, current, result);
   if (result.found.length === 0) return "synced";
+  const observedAt = Date.now();
+  const byId = new Map(result.found.map((post) => [post.xPostId, post]));
   let saved;
   try {
     saved = await ctx.runMutation(internal.xMetrics.saveCounts, {
-      counts: result.found.map(({ xPostId, views, engagement }) => ({
-        postId: postIds.get(xPostId)!,
-        views,
-        engagement,
-      })),
+      counts: current.flatMap(({ postId, xPostId }) => {
+        const found = byId.get(xPostId);
+        return found
+          ? [{ postId, xPostId, views: found.views, engagement: found.engagement, observedAt }]
+          : [];
+      }),
     });
   } catch (error) {
     if (!(error instanceof ConvexError)) throw error;
@@ -170,17 +181,20 @@ async function syncPage(
  */
 async function trackAbsences(
   ctx: ActionCtx,
-  postIds: Map<string, Id<"posts">>,
+  posts: EarningPost[],
   result: { found: { xPostId: string }[]; missing: XMissingPost[] },
 ): Promise<void> {
+  // Several posts can share one X post id, so each X result applies to all of them.
+  const found = new Set(result.found.map(({ xPostId }) => xPostId));
+  const missing = new Map(result.missing.map(({ xPostId, reason }) => [xPostId, reason]));
   let removals;
   try {
     removals = await ctx.runMutation(internal.earningSources.recordReadOutcomes, {
       observedAt: Date.now(),
-      found: result.found.map(({ xPostId }) => postIds.get(xPostId)!),
-      missing: result.missing.flatMap(({ xPostId, reason }) => {
-        const postId = postIds.get(xPostId);
-        return postId === undefined ? [] : [{ postId, reason }];
+      found: posts.filter(({ xPostId }) => found.has(xPostId)).map(({ postId }) => postId),
+      missing: posts.flatMap(({ postId, xPostId }) => {
+        const reason = missing.get(xPostId);
+        return reason === undefined ? [] : [{ postId, reason }];
       }),
     });
   } catch (error) {

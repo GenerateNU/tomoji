@@ -423,9 +423,6 @@ export async function publishOpportunity(
     ...opportunity,
     status: "open",
   });
-  if (campaign.endsAt !== undefined && opportunity.deadline > campaign.endsAt) {
-    throw apiError("invalid_state", { reason: "deadline_after_campaign_end" });
-  }
   if (opportunity.usesAiReviewDefault) {
     requireAiReviewCriteria(true, await listOpportunityDeliverables(ctx, opportunityId));
   }
@@ -478,11 +475,7 @@ export async function updateOpportunity(
   opportunityId: Id<"opportunities">,
   updates: OpportunityUpdate,
 ): Promise<OpportunityView> {
-  const { opportunity, campaign } = await requireEditableOpportunity(
-    ctx,
-    membership,
-    opportunityId,
-  );
+  const { opportunity } = await requireEditableOpportunity(ctx, membership, opportunityId);
 
   const patch: Partial<OpportunityCreate> = {};
   for (const field of ["title", "description", "contentRequirements", "reviewPolicy"] as const) {
@@ -517,9 +510,6 @@ export async function updateOpportunity(
     requireAiReviewCriteria(true, await listOpportunityDeliverables(ctx, opportunityId));
   }
   const normalized = validateOpportunityFields(updated);
-  if (campaign.endsAt !== undefined && updated.deadline > campaign.endsAt) {
-    throw apiError("invalid_state", { reason: "deadline_after_campaign_end" });
-  }
   if (updated.maxSlots < opportunity.numFilledSlots) {
     throw apiError("invalid_state", { reason: "capacity_below_filled_slots" });
   }
@@ -998,9 +988,6 @@ export async function createOpportunity(
   const { title, description } = validateOpportunityFields(fields);
   const { deliverables = [], ...brief } = fields;
   requireAiReviewCriteria(fields.usesAiReviewDefault, deliverables);
-  if (campaign.endsAt !== undefined && fields.deadline > campaign.endsAt) {
-    throw apiError("invalid_state", { reason: "deadline_after_campaign_end" });
-  }
   // Drafts are free to write; opening one lets creators apply for paid work.
   if (fields.status === "open") await requirePaymentMethod(ctx, membership.companyId);
   const { niches, skills, languages, ...storedFields } = brief;

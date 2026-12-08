@@ -158,7 +158,8 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
   // The campaign panel supplies secondary navigation without changing the saved global preference.
   const campaignWorkspace =
     me.role === "company" &&
-    /^\/campaigns\/(?!new(?:\/|$))[^/]+(?:\/analytics)?\/?$/.test(pathname);
+    /^\/campaigns\/(?!new(?:\/|$))[^/]+(?:\/(?:analytics|creators))?\/?$/.test(pathname);
+  const sidebarCollapsed = campaignWorkspace || collapsed;
   const isDesktop = useMediaQuery("(min-width: 768px)");
   // The drawer remembers the page it was opened on, so navigating closes it.
   const [drawerPath, setDrawerPath] = useState<string | null>(null);
@@ -267,11 +268,11 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
           items={items}
           activeId={activeId}
           account={account}
-          collapsed={campaignWorkspace || collapsed}
+          collapsed={sidebarCollapsed}
           showToggle={!campaignWorkspace}
           onCollapsedChange={setCollapsed}
           logoHref="/"
-          brand={me.role === "company" ? <CompanyBrand collapsed={collapsed} /> : undefined}
+          brand={me.role === "company" ? <CompanyBrand collapsed={sidebarCollapsed} /> : undefined}
         />
       </div>
 
@@ -420,7 +421,7 @@ function PageBell() {
  */
 export function AppShell({ children }: { children: ReactNode }) {
   return (
-    <div className="flex flex-1 flex-col md:flex-row">
+    <div className="flex flex-1 flex-col md:flex-row md:has-[[data-slot=campaign-workspace]]:[&_[data-sidebar]]:border-r md:has-[[data-slot=campaign-workspace]]:[&_[data-sidebar]]:border-gray-50">
       <ErrorBoundary
         fallback={() => (
           <PlainChrome>
@@ -432,7 +433,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <ShellChrome />
         </Suspense>
       </ErrorBoundary>
-      <SidebarPage className="flex min-w-0 flex-1 flex-col">
+      <SidebarPage className="flex min-w-0 flex-1 flex-col md:has-[[data-slot=campaign-workspace]]:shadow-none">
         <PageBell />
         {children}
       </SidebarPage>

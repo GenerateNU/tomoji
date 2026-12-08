@@ -278,3 +278,60 @@ Uploads, X credentials, Stripe records, and invitations are inert fixtures. Seed
 review history; to test playback or AI transcription, upload a real clip to the **Not started**
 assignment using the app and the normal dev S3 configuration. Seeding makes no provider calls
 and does not send invites or initiate payments.
+
+#### Company Analytics demo
+
+For populated Analytics backed by your personal dev database, use the email of an
+existing company admin who can sign in locally. Keep the same development-only
+`TOMOJI_DEV_SEED=true` opt-in above, then run:
+
+```bash
+bunx convex run seedAnalytics:run '{"companyAdminEmail":"admin@example.com"}'
+```
+
+Open the returned campaign at `http://localhost:3000/campaigns/<campaignId>/analytics`.
+The separate **[Demo] Analytics** campaign contains three synthetic creators, three
+opportunities (one empty), three current verified posts, and one removed historical
+post. Its daily observations span the past six weeks. Initially, 16 successful
+payments total **$1,758.40** (**$400 base + $1,358.40 CPM**), including the removed
+post's $140. Two disputed pending payments ($25 and $50) stay excluded from spent.
+Use these to check the cards, shared-budget bars, chart ranges, metric selectors,
+post search/filter/sort, and post/assignment details. The seed returns counts and
+totals from the stored data. Rerunning it preserves the existing demo and edits.
+
+These are database fixtures, not live X or Stripe evidence. Links use `.example`,
+no media is uploaded, no provider accounts are linked, and seeding schedules no
+work. The demo campaign is closed, and every post's earnings
+collection window and schedule are complete. The daily collector therefore leaves
+the fixtures unchanged and makes no provider requests. The Analytics header shows
+the date of the last stored observation and has no manual refresh control.
+Pending payouts remain held by open synthetic disputes; keep those holds in place.
+Performance shows cumulative recorded totals, remaining flat after collection ends.
+Days before a post's first known observation remain unavailable rather than inferred
+from today's total. Provider playback/linking/payment behavior is not tested by this seed.
+
+To remove only this demo, supply its returned ID and the same company admin:
+
+```bash
+bunx convex run seedAnalytics:clear '{"companyAdminEmail":"admin@example.com","campaignId":"<campaignId>"}'
+```
+
+Cleanup requires the internal seed registry entry and matching company, preserves other campaigns
+and your real account, and refuses a demo whose creators were linked to providers,
+reused elsewhere, or whose payouts acquired payment attempts or scheduled work.
+Clear and rerun to rebuild the dates relative to today.
+
+Campaign titles and descriptions do not establish seed ownership. Demos created
+before the registry was introduced remain untouched: `clear` rejects them with
+`not_analytics_demo`, and `run` reports `analytics_demo_title_in_use` if an
+unregistered campaign already uses the reserved demo title. Use a fresh personal
+dev dataset, or inspect the old campaign and its related records before arranging
+manual cleanup. Do not register an existing campaign merely because its description
+matches the demo marker.
+
+Campaigns can close immediately through the normal confirmation. There is no
+32-day closing warning or separate closing-rule seed. Each post instead collects
+metrics for 32 days from its original first verification, even after campaign
+closure; accepted creators can still finish and verify their work. The separate
+30-day earnings window is unchanged. Backend regressions cover closing with recent
+posts, verification after closing, and the exact per-post collection boundary.

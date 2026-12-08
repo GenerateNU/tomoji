@@ -110,7 +110,6 @@ export const EMPTY_OPPORTUNITY_FORM: OpportunityFormValues = {
 
 const HALF_HOUR = 1_800_000;
 const DAY = 86_400_000;
-const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 
 function startOfDay(value: string): number {
   const [year, month, day] = value.split("-").map(Number);
@@ -184,8 +183,6 @@ function isWebAddress(value: string): boolean {
 
 type Context = {
   now: number;
-  /** The campaign's end, when it has one: no deadline may fall after it. */
-  campaignEndsAt?: number;
 };
 
 const STEP_FIELDS: Record<OpportunityStep, (keyof OpportunityFormValues)[]> = {
@@ -217,7 +214,7 @@ export function stepOfField(field: string): OpportunityStep {
 export function validateOpportunityStep(
   values: OpportunityFormValues,
   step: OpportunityStep,
-  { now, campaignEndsAt }: Context,
+  { now }: Context,
 ): OpportunityFormErrors {
   const errors: OpportunityFormErrors = {};
   if (step === "basics") {
@@ -242,9 +239,6 @@ export function validateOpportunityStep(
     } else {
       const deadline = deadlineFromDate(values.deadlineDate);
       if (deadline <= now) errors.deadlineDate = "Pick a date from today on.";
-      else if (campaignEndsAt !== undefined && deadline > campaignEndsAt) {
-        errors.deadlineDate = `The campaign ends ${date.format(campaignEndsAt - 1)}; pick a date on or before it.`;
-      }
     }
     const link = values.productAccessLink.trim();
     if (link !== "" && !isWebAddress(link)) {

@@ -6,6 +6,7 @@ import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
 import {
   expectApiError,
+  resolveAsTomoji,
   seedAssignment,
   seedAssignmentFixture,
   seedCreatorId,
@@ -270,16 +271,8 @@ describe("company payout list", () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t);
     await seedPayout(t, fixture.assignmentId);
-    await seedDispute(
-      t,
-      fixture,
-      {},
-      {
-        resolvedBy: fixture.creatorUserId,
-        resolvedAt: Date.now(),
-        outcome: "approved",
-      },
-    );
+    const disputeId = await seedDispute(t, fixture);
+    await resolveAsTomoji(t, disputeId, "approved");
 
     const result = await fixture.asCompany.query(api.payouts.listForCompany, {
       tab: "pending",

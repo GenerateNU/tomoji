@@ -54,6 +54,6 @@ export const earningCalculationsTable = defineTable({
   coveredAt: v.optional(v.number()),
 })
   .index("by_earningsId_and_periodIndex", ["earningsId", "periodIndex"])
+  .index("by_payoutId", ["payoutId"])
   .index("by_earningsId_and_periodIndex_and_component", ["earningsId", "periodIndex", "component"])
-  .index("by_assignmentId_and_deliverableId", ["assignmentId", "deliverableId"])
-  .index("by_payoutId", ["payoutId"]);
+  .index("by_assignmentId_and_deliverableId", ["assignmentId", "deliverableId"]);

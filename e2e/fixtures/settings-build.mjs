@@ -8,8 +8,10 @@ import tailwindcss from "@tailwindcss/postcss";
 // plain-<img> stand-in for next/image. Nothing here is exposed by Next.js or
 // changes the application's authentication.
 const outputDirectory = process.argv[2];
+const entrypoint = resolve(process.argv[3] ?? "e2e/fixtures/settings-entry.tsx");
+const isCreatorShell = entrypoint === resolve("e2e/fixtures/creator-shell-entry.tsx");
 const result = await build({
-  entrypoints: [resolve(process.argv[3] ?? "e2e/fixtures/settings-entry.tsx")],
+  entrypoints: [entrypoint],
   outdir: outputDirectory,
   target: "browser",
   define: { "process.env": JSON.stringify({ NODE_ENV: "development" }) },
@@ -27,8 +29,16 @@ const result = await build({
           path: resolve("e2e/fixtures/next-image.tsx"),
         }));
         builder.onResolve({ filter: /^next\/navigation$/ }, () => ({
-          path: resolve("e2e/fixtures/settings-navigation.ts"),
+          path: resolve(
+            isCreatorShell
+              ? "e2e/fixtures/creator-shell-navigation.tsx"
+              : "e2e/fixtures/settings-navigation.ts",
+          ),
         }));
+        if (isCreatorShell)
+          builder.onResolve({ filter: /^next\/link$/ }, () => ({
+            path: resolve("e2e/fixtures/creator-shell-navigation.tsx"),
+          }));
         builder.onResolve({ filter: /^@\/app\/auth\/actions$/ }, () => ({
           path: resolve("e2e/fixtures/settings-auth.ts"),
         }));

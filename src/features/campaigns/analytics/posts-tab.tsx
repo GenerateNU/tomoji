@@ -1,6 +1,13 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { api } from "@convex/_generated/api";
+import type { Id } from "@convex/_generated/dataModel";
+import { useQuery } from "convex-helpers/react/cache/hooks";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
+import { ErrorBoundary } from "@/components/error-boundary";
+import { Modal } from "@/components/modal";
+import { AnalyticsLoading, AnalyticsPartial } from "./analytics-shared";
 import { RiSearchLine } from "@remixicon/react";
 import { SelectField } from "@/components/select-field";
 import { TextField } from "@/components/text-field";
@@ -17,10 +24,10 @@ import {
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { AnalyticsPostDetail } from "./analytics-post-detail";
-import { formatCount, formatMoney } from "./data";
-import type { AnalyticsPost, CampaignAnalyticsData } from "./types";
+import { formatMetric, formatAmount } from "./data";
+import type { AnalyticsPostRow, AnalyticsOverview } from "./api-types";
 
-type SortColumn = "assignment" | "creator" | "opportunity" | "date" | "views" | "spent";
+type SortColumn = "assignment" | "creator" | "opportunity" | "postedAt" | "views" | "spent";
 type SortDirection = "ascending" | "descending";
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
@@ -30,56 +37,73 @@ const dateFormatter = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
-function totalSpent(post: AnalyticsPost) {
-  return post.baseAmount + post.cpmAmount;
-}
-
-function comparePosts(a: AnalyticsPost, b: AnalyticsPost, column: SortColumn) {
-  switch (column) {
-    case "assignment":
-      return a.title.localeCompare(b.title);
-    case "creator":
-      return a.creator.name.localeCompare(b.creator.name);
-    case "opportunity":
-      return a.opportunity.title.localeCompare(b.opportunity.title);
-    case "date":
-      return a.postedAt - b.postedAt;
-    case "views":
-      return a.metrics.views - b.metrics.views;
-    case "spent":
-      return totalSpent(a) - totalSpent(b);
-  }
-}
-
-/** Search and sorting operate on the same explicitly labelled preview dataset. */
-export function PostsTab({ data }: { data: CampaignAnalyticsData }) {
+/** Each page is scoped, filtered and sorted by the backend; campaign totals come from overview. */
+export function PostsTab({
+  campaignId,
+  overview: data,
+  now,
+}: {
+  campaignId: Id<"campaigns">;
+  overview: AnalyticsOverview;
+  now: number;
+}) {
   const [search, setSearch] = useState("");
+  // Match the server's normalization before checking its search limit.
+  const normalizedSearch = search.trim().toLocaleLowerCase();
+  const debouncedSearch = useDebouncedValue(normalizedSearch);
+  const searchError =
+    normalizedSearch.length > 200 ? "Search must be 200 characters or fewer." : undefined;
   const [creatorId, setCreatorId] = useState("all");
-  const [sort, setSort] = useState<{ column: SortColumn; direction: SortDirection }>({
-    column: "date",
+  const [sort, setSort] = useState<{
+    column: SortColumn;
+    direction: SortDirection;
+  }>({
+    column: "postedAt",
     direction: "descending",
   });
-  const [selectedPost, setSelectedPost] = useState<AnalyticsPost | null>(null);
+  const [selectedPost, setSelectedPost] = useState<AnalyticsPostRow | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [detailAttempt, setDetailAttempt] = useState(0);
   const lastTrigger = useRef<HTMLButtonElement>(null);
-  const query = search.trim().toLocaleLowerCase("en-US");
-  const creators = [...new Map(data.posts.map((post) => [post.creator.id, post.creator])).values()]
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((creator) => ({ value: creator.id, label: creator.name }));
-  const posts = data.posts
-    .filter(
-      (post) =>
-        (creatorId === "all" || post.creator.id === creatorId) &&
-        (!query || `${post.title} ${post.creator.name}`.toLocaleLowerCase("en-US").includes(query)),
-    )
-    .sort((a, b) => {
-      const comparison = comparePosts(a, b, sort.column);
-      return (
-        (sort.direction === "ascending" ? comparison : -comparison) || a.id.localeCompare(b.id)
-      );
-    });
+  const creators = data.creators.map((creator) => ({
+    value: creator.id,
+    label: creator.name,
+  }));
+  const queryArgs = {
+    campaignId,
+    ...(debouncedSearch ? { search: debouncedSearch } : {}),
+    ...(creatorId !== "all" ? { creatorId: creatorId as Id<"creators"> } : {}),
+    sort: sort.column,
+    direction: sort.direction === "ascending" ? ("asc" as const) : ("desc" as const),
+  };
+  const resetKey = JSON.stringify(queryArgs);
+  const [pagination, setPagination] = useState<{
+    key: string;
+    cursors: (string | null)[];
+    index: number;
+  }>({ key: "", cursors: [null], index: 0 });
+  const position =
+    pagination.key === resetKey ? pagination : { key: resetKey, cursors: [null], index: 0 };
+  // Retain page metadata (matched count / partial results) alongside opaque cursor pagination.
+  const result = useQuery(
+    api.campaignAnalytics.listPosts,
+    searchError || debouncedSearch.length > 200
+      ? "skip"
+      : {
+          ...queryArgs,
+          paginationOpts: { numItems: 20, cursor: position.cursors[position.index] },
+        },
+  );
+  const posts = result?.page ?? [];
+  const searching = normalizedSearch !== debouncedSearch;
+  const loading = !searchError && (result === undefined || searching);
+
+  function resetPagination() {
+    setPagination({ key: "", cursors: [null], index: 0 });
+  }
 
   function sortBy(column: SortColumn) {
+    resetPagination();
     setSort((current) => ({
       column,
       direction:
@@ -87,13 +111,14 @@ export function PostsTab({ data }: { data: CampaignAnalyticsData }) {
     }));
   }
 
-  function openDetails(post: AnalyticsPost, trigger: HTMLButtonElement | null) {
+  function openDetails(post: AnalyticsPostRow, trigger: HTMLButtonElement | null) {
     lastTrigger.current = trigger;
     setSelectedPost(post);
     setDetailsOpen(true);
   }
 
   function resetFilters() {
+    resetPagination();
     setSearch("");
     setCreatorId("all");
   }
@@ -102,7 +127,7 @@ export function PostsTab({ data }: { data: CampaignAnalyticsData }) {
     return sort.column === column ? sort.direction : "unsorted";
   }
 
-  if (data.posts.length === 0) {
+  if (data.postCount === 0) {
     return (
       <div role="status" className="flex flex-col items-center gap-1 py-8 text-center">
         <h3 className="text-body-lg font-medium text-gray-950">No posts yet</h3>
@@ -115,21 +140,28 @@ export function PostsTab({ data }: { data: CampaignAnalyticsData }) {
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
-      <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center">
+      <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start">
         <TextField
           aria-label="Search creators or posts"
           type="search"
           placeholder="Search creators or posts"
           icon={RiSearchLine}
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          error={searchError}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            resetPagination();
+          }}
           className="min-w-0 sm:w-100"
         />
         <SelectField
           label="Creator"
           options={[{ value: "all", label: "All creators" }, ...creators]}
           value={creatorId}
-          onValueChange={(value) => setCreatorId(value ?? "all")}
+          onValueChange={(value) => {
+            setCreatorId(value ?? "all");
+            resetPagination();
+          }}
           className="min-w-0 sm:w-50 sm:shrink-0 [&>label]:sr-only"
         />
       </div>
@@ -138,7 +170,7 @@ export function PostsTab({ data }: { data: CampaignAnalyticsData }) {
         bare
         hideTitle
         title="Campaign posts"
-        count={posts.length}
+        count={result?.totalCount ?? 0}
         className="min-w-0 [&_table]:min-w-[960px]"
       >
         <TableHeader>
@@ -163,7 +195,11 @@ export function PostsTab({ data }: { data: CampaignAnalyticsData }) {
           >
             Opportunity
           </TableHead>
-          <TableHead className="w-[16%]" sort={columnSort("date")} onSort={() => sortBy("date")}>
+          <TableHead
+            className="w-[16%]"
+            sort={columnSort("postedAt")}
+            onSort={() => sortBy("postedAt")}
+          >
             Date posted
           </TableHead>
           <TableHead className="w-[10%]" sort={columnSort("views")} onSort={() => sortBy("views")}>
@@ -174,60 +210,67 @@ export function PostsTab({ data }: { data: CampaignAnalyticsData }) {
           </TableHead>
         </TableHeader>
         <TableBody>
-          {posts.map((post) => (
-            <TableRow
-              key={post.id}
-              aria-label={`${post.title} by ${post.creator.name}`}
-              className="cursor-pointer hover:bg-gray-25"
-              onClick={(event) => {
-                if ((event.target as HTMLElement).closest("button")) return;
-                openDetails(post, event.currentTarget.querySelector<HTMLButtonElement>("button"));
-              }}
-            >
-              <TableCell>
-                <button
-                  type="button"
-                  aria-haspopup="dialog"
-                  title={post.title}
-                  className={cn(
-                    "max-w-full cursor-pointer truncate rounded-xs text-left font-medium",
-                    focusRing,
-                  )}
-                  onClick={(event) => openDetails(post, event.currentTarget)}
-                >
-                  {post.title}
-                </button>
-              </TableCell>
-              <TableCell
-                avatar={
-                  <span aria-hidden>
-                    <Avatar
-                      size={32}
-                      initials={getInitials(post.creator.name)}
-                      className="[&>*]:bg-gray-50 [&>*]:text-gray-700"
-                    />
-                  </span>
-                }
-                title={post.creator.name}
+          {!loading &&
+            posts.map((post) => (
+              <TableRow
+                key={post.id}
+                aria-label={`${post.title} by ${post.creator.name}`}
+                className="cursor-pointer hover:bg-gray-25"
+                onClick={(event) => {
+                  if ((event.target as HTMLElement).closest("button")) return;
+                  openDetails(post, event.currentTarget.querySelector<HTMLButtonElement>("button"));
+                }}
               >
-                {post.creator.name}
-              </TableCell>
-              <TableCell title={post.opportunity.title}>{post.opportunity.title}</TableCell>
-              <TableCell>
-                <time dateTime={new Date(post.postedAt).toISOString()}>
-                  {dateFormatter.format(post.postedAt)}
-                </time>
-              </TableCell>
-              <TableCell title={post.metrics.views.toLocaleString("en-US")}>
-                {formatCount(post.metrics.views)}
-              </TableCell>
-              <TableCell>{formatMoney(totalSpent(post), data.currency)}</TableCell>
-            </TableRow>
-          ))}
+                <TableCell>
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    title={post.title}
+                    className={cn(
+                      "max-w-full cursor-pointer truncate rounded-xs text-left font-medium",
+                      focusRing,
+                    )}
+                    onClick={(event) => openDetails(post, event.currentTarget)}
+                  >
+                    {post.title}
+                  </button>
+                </TableCell>
+                <TableCell
+                  avatar={
+                    <span aria-hidden>
+                      <Avatar
+                        size={32}
+                        initials={getInitials(post.creator.name)}
+                        className="[&>*]:bg-gray-50 [&>*]:text-gray-700"
+                      />
+                    </span>
+                  }
+                  title={post.creator.name}
+                >
+                  {post.creator.name}
+                </TableCell>
+                <TableCell title={post.opportunity.title}>{post.opportunity.title}</TableCell>
+                <TableCell>
+                  {post.postedAt === null ? (
+                    "—"
+                  ) : (
+                    <time dateTime={new Date(post.postedAt).toISOString()}>
+                      {dateFormatter.format(post.postedAt)}
+                    </time>
+                  )}
+                </TableCell>
+                <TableCell title={post.metrics.views?.toLocaleString("en-US")}>
+                  {formatMetric(post.metrics.views)}
+                </TableCell>
+                <TableCell>{formatAmount(post.spentAmount, data.currency)}</TableCell>
+              </TableRow>
+            ))}
         </TableBody>
       </TableCard>
 
-      {posts.length === 0 && (
+      {loading && <AnalyticsLoading label="Loading posts" compact />}
+      {result?.isPartial && <AnalyticsPartial />}
+      {!searchError && !loading && posts.length === 0 && (
         <div role="status" className="flex flex-col items-center gap-1 py-8 text-center">
           <h3 className="text-body-lg font-medium text-gray-950">No matching posts</h3>
           <p className="text-body-sm text-gray-500">
@@ -238,16 +281,75 @@ export function PostsTab({ data }: { data: CampaignAnalyticsData }) {
           </Button>
         </div>
       )}
-      {selectedPost && (
-        <AnalyticsPostDetail
-          key={selectedPost.id}
-          post={selectedPost}
-          currency={data.currency}
-          referenceTime={data.updatedAt}
-          open={detailsOpen}
-          onOpenChange={setDetailsOpen}
-          finalFocus={lastTrigger}
-        />
+      {!searchError && (position.index > 0 || (result && !result.isDone)) && (
+        <nav aria-label="Campaign posts pages" className="flex items-center justify-center gap-3">
+          <Button
+            variant="secondary-subtle"
+            size="sm"
+            disabled={position.index === 0 || loading}
+            onClick={() =>
+              setPagination({
+                ...position,
+                index: Math.max(0, position.index - 1),
+              })
+            }
+          >
+            Previous
+          </Button>
+          <span className="text-body-sm text-gray-500">Page {position.index + 1}</span>
+          <Button
+            variant="secondary-subtle"
+            size="sm"
+            disabled={!result || result.isDone || loading}
+            onClick={() => {
+              if (result)
+                setPagination({
+                  key: resetKey,
+                  cursors: [
+                    ...position.cursors.slice(0, position.index + 1),
+                    result.continueCursor,
+                  ],
+                  index: position.index + 1,
+                });
+            }}
+          >
+            Next
+          </Button>
+        </nav>
+      )}
+      {selectedPost && detailsOpen && (
+        <ErrorBoundary
+          key={`${selectedPost.id}:${detailAttempt}`}
+          fallback={() => (
+            <Modal
+              open={detailsOpen}
+              onOpenChange={setDetailsOpen}
+              title="Post details unavailable"
+              finalFocus={lastTrigger}
+            >
+              <div className="space-y-4" role="alert">
+                <p>We couldn’t load this post. It may have changed or no longer be available.</p>
+                <Button onClick={() => setDetailAttempt((value) => value + 1)}>Try again</Button>
+              </div>
+            </Modal>
+          )}
+        >
+          <AnalyticsPostDetail
+            campaignId={campaignId}
+            postId={selectedPost.id}
+            title={selectedPost.title}
+            currency={data.currency}
+            historyReferenceTime={
+              posts.find((post) => post.id === selectedPost.id)?.updatedAt ??
+              selectedPost.updatedAt ??
+              now
+            }
+            referenceTime={now}
+            open={detailsOpen}
+            onOpenChange={setDetailsOpen}
+            finalFocus={lastTrigger}
+          />
+        </ErrorBoundary>
       )}
     </div>
   );

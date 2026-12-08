@@ -21,15 +21,16 @@ export function campaignCountLabel(count: { value: number; capped: boolean }): s
   return count.capped ? `${count.value}+` : String(count.value);
 }
 
-/** "Began 4 weeks ago", "Not published yet": the card's second line. */
+/** Recorded creation or closure, never a retired planned start or end. */
 export function campaignTiming(
-  campaign: Pick<Doc<"campaigns">, "status" | "startsAt" | "endsAt">,
+  campaign: Pick<Doc<"campaigns">, "status" | "_creationTime" | "closedAt">,
   now: number,
 ): string {
   if (campaign.status === "closed") {
-    return `Ended ${formatRelativeTime(campaign.endsAt ?? now, now)}`;
+    return campaign.closedAt === undefined
+      ? "Ended"
+      : `Ended ${formatRelativeTime(campaign.closedAt, now)}`;
   }
   if (campaign.status === "draft") return "Not published yet";
-  if (campaign.startsAt > now) return `Starts ${formatRelativeTime(campaign.startsAt, now)}`;
-  return `Began ${formatRelativeTime(campaign.startsAt, now)}`;
+  return `Created ${formatRelativeTime(campaign._creationTime, now)}`;
 }

@@ -34,9 +34,10 @@ test("seeds demo tables without earnings evidence and preserves existing data on
       Promise.all(tables.map(async (table) => (await ctx.db.query(table).collect()).length)),
     );
   const counts = await countRows();
-  // Synthetic demo posts have no verified earnings clock, and their videos were
-  // never uploaded, so there is nothing to transcribe. Keep those tables empty
-  // rather than inventing payable earnings evidence.
+  // Synthetic demo posts have no verified earnings clock or X observations, and
+  // their videos were never uploaded, so there is nothing to transcribe. Keep
+  // those tables empty rather than inventing payable earnings evidence.
+  // The workspace seed must not claim ownership in the separate Analytics demo registry.
   //
   // `postViewSnapshots` is the exception: it is seeded, because the creator's
   // activity grid reads it and an empty grid shows nothing of the feature. Those
@@ -44,10 +45,12 @@ test("seeds demo tables without earnings evidence and preserves existing data on
   // stay empty. Anyone who later backfills earnings against seeded data would
   // turn them into inputs, so that backfill has to exclude the demo posts.
   expect(tables.filter((_, index) => counts[index] === 0).sort()).toEqual([
+    "analyticsDemoSeeds",
     "deliverableEarnings",
     "earningCalculations",
     "earningsSchedules",
     "mediaTranscripts",
+    "postMetricSnapshots",
     "postVerifications",
   ]);
   expect(first.created).toBe(true);
@@ -230,7 +233,6 @@ test("reset preserves a campaign with the same name when it has no seed marker",
       description: campaign.description,
       status: campaign.status,
       budgetCents: campaign.budgetCents,
-      startsAt: campaign.startsAt,
     });
   });
 

@@ -33,7 +33,6 @@ const FORM_ID = "edit-opportunity-form";
 /** Backend reasons that point at one field, with what to tell the user there. */
 const FIELD_ERRORS: Record<string, [field: string, message: string]> = {
   invalid_deadline: ["deadlineDate", "Pick a date from today on."],
-  deadline_after_campaign_end: ["deadlineDate", "The deadline must fall before the campaign ends."],
   capacity_below_filled_slots: [
     "maxSlots",
     "Can’t be fewer than the creators already taking part.",
@@ -47,13 +46,11 @@ const FIELD_ERRORS: Record<string, [field: string, message: string]> = {
 
 function EditForm({
   original,
-  campaignEndsAt,
   opportunityId,
   onSaved,
   onPendingChange,
 }: {
   original: OpportunityFormValues;
-  campaignEndsAt: number | undefined;
   opportunityId: Id<"opportunities">;
   onSaved: () => void;
   onPendingChange: (pending: boolean) => void;
@@ -66,7 +63,7 @@ function EditForm({
   const [error, setError] = useState<string | null>(null);
 
   async function save() {
-    const parsed = parseOpportunityUpdate(values, original, { now, campaignEndsAt });
+    const parsed = parseOpportunityUpdate(values, original, { now });
     if (parsed.errors) {
       setErrors(parsed.errors);
       requestAnimationFrame(() =>
@@ -109,7 +106,6 @@ function EditForm({
     values,
     errors,
     onChange: (changes) => setValues((current) => ({ ...current, ...changes })),
-    campaignEndsAt,
   };
   return (
     <form
@@ -152,11 +148,7 @@ function LoadedForm(props: {
   const result = useQuery(api.opportunities.get, { opportunityId: props.opportunityId });
   // Company users always get the full brief; `companyName` marks the creator-facing shape.
   const opportunity = result === undefined || "companyName" in result ? undefined : result;
-  const campaign = useQuery(
-    api.campaigns.get,
-    opportunity === undefined ? "skip" : { campaignId: opportunity.campaignId },
-  );
-  if (opportunity === undefined || campaign === undefined) {
+  if (opportunity === undefined) {
     return (
       <div aria-busy="true" aria-label="Loading opportunity" className="flex flex-col gap-6">
         <Skeleton className="h-12 w-72" />
@@ -165,13 +157,7 @@ function LoadedForm(props: {
       </div>
     );
   }
-  return (
-    <EditForm
-      {...props}
-      original={opportunityFormValues(opportunity)}
-      campaignEndsAt={campaign.endsAt}
-    />
-  );
+  return <EditForm {...props} original={opportunityFormValues(opportunity)} />;
 }
 
 /** Edits an opportunity's brief. Deliverables aren't part of it and stay as they are. */

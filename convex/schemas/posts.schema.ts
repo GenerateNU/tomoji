@@ -69,9 +69,20 @@ export const postsTable = defineTable({
   comments: v.optional(v.number()),
   reposts: v.optional(v.number()),
   quotes: v.optional(v.number()),
+  // Sparse observations can arrive out of order, so each counter has its own clock.
+  // Absent on legacy rows whose engagement observation time was not recorded.
+  engagementUpdatedAt: v.optional(
+    v.object({
+      likes: v.optional(v.number()),
+      comments: v.optional(v.number()),
+      reposts: v.optional(v.number()),
+      quotes: v.optional(v.number()),
+    }),
+  ),
 })
   .index("by_submissionId_and_isActive", ["submissionId", "isActive"])
   .index("by_campaignId_and_isActive", ["campaignId", "isActive"])
+  .index("by_campaignId_and_isActive_and_isVerified", ["campaignId", "isActive", "isVerified"])
   .index("by_xPostId", ["xPostId"])
   // A creator's own posts, newest first, for their profile stats and activity.
   .index("by_creatorId_and_isActive_and_postedAt", ["creatorId", "isActive", "postedAt"])

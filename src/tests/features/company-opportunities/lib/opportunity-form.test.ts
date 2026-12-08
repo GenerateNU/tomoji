@@ -125,12 +125,13 @@ describe("validateOpportunityStep", () => {
     expect(errors.deadlineDate).toBeDefined();
   });
 
-  it("rejects a deadline after the campaign ends", () => {
-    const errors = validateOpportunityStep(filled, "application", {
+  it("does not cap a future opportunity deadline at a retired campaign end", () => {
+    const legacyContext = {
       now,
       campaignEndsAt: new Date(2026, 10, 30).getTime(),
-    });
-    expect(errors.deadlineDate).toMatch(/campaign ends/);
+    };
+    const errors = validateOpportunityStep(filled, "application", legacyContext);
+    expect(errors.deadlineDate).toBeUndefined();
   });
 
   it("requires a deliverable with a title and description", () => {

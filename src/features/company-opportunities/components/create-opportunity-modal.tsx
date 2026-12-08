@@ -65,7 +65,6 @@ const CONFIRM = STEPS.length - 1;
 /** Backend reasons that point at one field, with what to tell the user there. */
 const FIELD_ERRORS: Record<string, [field: string, message: string]> = {
   invalid_deadline: ["deadlineDate", "Pick a date from today on."],
-  deadline_after_campaign_end: ["deadlineDate", "The deadline must fall before the campaign ends."],
   invalid_product_access_link: ["productAccessLink", "Enter a full web address."],
   ai_review_criteria_required: ["deliverables", "AI review needs criteria on every assignment."],
   too_many_niches: ["niches", "Choose at most 5."],
@@ -151,7 +150,6 @@ function ApplicationStep({
   values,
   errors,
   onChange,
-  campaignEndsAt,
   catalog,
 }: FieldsProps & { catalog: CatalogOptions }) {
   const id = useId();
@@ -221,7 +219,6 @@ function ApplicationStep({
           required
           type="date"
           min={today}
-          max={campaignEndsAt === undefined ? undefined : dateInput(campaignEndsAt - 1)}
           value={values.deadlineDate}
           onChange={(event) => onChange({ deadlineDate: event.target.value })}
           error={errors.deadlineDate}
@@ -442,7 +439,7 @@ export function CreateOpportunityModal({
   const create = useMutation(api.opportunities.create);
   const catalog = useCatalogOptions();
   const [now] = useState(() => Date.now());
-  const context = { now, campaignEndsAt: campaign.endsAt };
+  const context = { now };
   const [step, setStep] = useState(0);
   const [values, setValues] = useState<OpportunityFormValues>(EMPTY_OPPORTUNITY_FORM);
   const [errors, setErrors] = useState<OpportunityFormErrors>({});
@@ -589,7 +586,6 @@ export function CreateOpportunityModal({
     values,
     errors,
     onChange: (changes) => setValues((current) => ({ ...current, ...changes })),
-    campaignEndsAt: campaign.endsAt,
   };
   const current = STEPS[step];
 

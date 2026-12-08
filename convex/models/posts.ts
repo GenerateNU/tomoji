@@ -9,7 +9,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import { env, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { apiError } from "../lib/errors";
 import { EARNING_WINDOW_MS } from "../lib/earningsCalculator";
-import { DAY_MS } from "../lib/time";
+import { isPostCollectingAnalytics, POST_METRICS_WINDOW_MS } from "../lib/metricCollection";
 import { requireAssignment, type AssignmentViewer } from "./assignments";
 import { listOpportunityDeliverables } from "./deliverableDrafts";
 import { getLatestSubmission } from "./submissions";
@@ -18,6 +18,12 @@ import { postCaptionCheck } from "../schemas/posts.schema";
 import { startPostVerification } from "./postVerifications";
 import { normalizeCaption, type getXPostForCaptionCheck } from "../lib/xApi";
 import { holdPostEarnings, initializePostEarnings, recordPostViewSnapshot } from "./earningSources";
+import {
+  METRIC_FIELDS,
+  preparePostMetricSnapshot,
+  savePreparedPostMetricSnapshot,
+  type PostMetricCounters,
+} from "./postMetricSnapshots";
 import schema from "../schema";
 
 /** Client-facing post fields; earnings evidence and lookup reservations stay internal. */
@@ -365,6 +371,8 @@ export async function verifyPost(
   if (post.removedAt !== undefined) {
     throw apiError("invalid_state", { reason: "post_removed" });
   }
+  const campaign = await ctx.db.get("campaigns", post.campaignId);
+  if (campaign === null) throw apiError("not_found", { resource: "campaign" });
   if (!Number.isSafeInteger(postedAt) || postedAt < 0 || postedAt > Date.now()) {
     throw apiError("invalid_state", { reason: "invalid_posted_at" });
   }
@@ -473,7 +481,8 @@ function requireCount(count: number, reason: string, field?: string) {
 /**
  * Stores the post's current view count and when it was fetched. Views are what
  * payouts use, so only server code calls this and creators can't inflate them.
- * Works for any active post, including after its assignment ends.
+ * Immutable financial evidence remains available after Analytics stops; current
+ * counters update only during this verified post's 32-day collection window.
  *
  * @throws `not_found` if the post doesn't exist.
  * @throws `invalid_state` if the post was replaced, or with `invalid_views` if
@@ -484,19 +493,7 @@ export async function updatePostViews(
   postId: Id<"posts">,
   views: number,
 ): Promise<Doc<"posts">> {
-  const post = await ctx.db.get("posts", postId);
-  if (post === null) throw apiError("not_found", { resource: "post" });
-  requireActive(post);
-  requireCount(views, "invalid_views");
-  const patch = { views, viewsUpdatedAt: Date.now() };
-  await recordPostViewSnapshot(ctx, {
-    postId,
-    observedAt: patch.viewsUpdatedAt,
-    views,
-    sourceKey: `metrics:${patch.viewsUpdatedAt}`,
-  });
-  await ctx.db.patch("posts", postId, patch);
-  return { ...post, ...patch };
+  return updatePostMetrics(ctx, postId, { views });
 }
 
 /** Engagement counts from X. Any can be left out; a left-out count keeps its stored value. */
@@ -521,18 +518,76 @@ export async function updatePostEngagement(
   postId: Id<"posts">,
   engagement: PostEngagement,
 ): Promise<Doc<"posts">> {
+  return updatePostMetrics(ctx, postId, engagement);
+}
+
+/** Store only counters actually observed together, keeping their original observation time. */
+async function updatePostMetrics(
+  ctx: MutationCtx,
+  postId: Id<"posts">,
+  counters: PostMetricCounters,
+  observedAt = Date.now(),
+): Promise<Doc<"posts">> {
   const post = await ctx.db.get("posts", postId);
   if (post === null) throw apiError("not_found", { resource: "post" });
   requireActive(post);
-  const patch: PostEngagement = {};
-  for (const field of ENGAGEMENT_FIELDS) {
-    const count = engagement[field];
+  const observed: PostMetricCounters = {};
+  for (const field of METRIC_FIELDS) {
+    const count = counters[field];
     if (count === undefined) continue;
-    requireCount(count, "invalid_engagement", field);
-    patch[field] = count;
+    requireCount(
+      count,
+      field === "views" ? "invalid_views" : "invalid_engagement",
+      field === "views" ? undefined : field,
+    );
+    observed[field] = count;
   }
-  await ctx.db.patch("posts", postId, patch);
-  return { ...post, ...patch };
+  if (Object.keys(observed).length === 0) return post;
+
+  const { assignment, campaign } = await metricPostContext(ctx, post);
+  const collectAnalytics =
+    isPostCollectingAnalytics(post, assignment, campaign, Date.now()) &&
+    isPostCollectingAnalytics(post, assignment, campaign, observedAt);
+
+  // A repeated delivery carries the same observation time and normalized counters.
+  // Distinct subset readings at the same time remain distinct observations.
+  const prepared = collectAnalytics
+    ? await preparePostMetricSnapshot(ctx, {
+        postId,
+        observedAt,
+        sourceKey: `metrics:${observedAt}:${JSON.stringify(observed)}`,
+        ...observed,
+      })
+    : null;
+  if (observed.views !== undefined) {
+    // Earnings keep their existing immutable evidence and source-key contract.
+    // This checks conflicts before the analytics snapshot or engagement is written.
+    await recordPostViewSnapshot(ctx, {
+      postId,
+      observedAt,
+      views: observed.views,
+      sourceKey: `metrics:${observedAt}`,
+    });
+  }
+  // An already-applied observation must not overwrite a distinct later delivery
+  // whose counter happened to share the same millisecond.
+  if (!prepared || "existing" in prepared) return (await ctx.db.get("posts", postId))!;
+  await savePreparedPostMetricSnapshot(ctx, prepared);
+  // Compare the clock for the supplied counter only: a later views-only reading
+  // must not suppress a delayed but newer likes reading. Legacy clocks stay
+  // unknown until that counter is observed; no timestamp is inferred from views.
+  const patch: PostEngagement = {};
+  const engagementUpdatedAt = { ...post.engagementUpdatedAt };
+  for (const field of ENGAGEMENT_FIELDS) {
+    const value = observed[field];
+    const currentTime = engagementUpdatedAt[field];
+    if (value === undefined || (currentTime !== undefined && observedAt < currentTime)) continue;
+    patch[field] = value;
+    engagementUpdatedAt[field] = observedAt;
+  }
+  if (Object.keys(patch).length > 0)
+    await ctx.db.patch("posts", postId, { ...patch, engagementUpdatedAt });
+  return (await ctx.db.get("posts", postId))!;
 }
 
 /**
@@ -713,14 +768,16 @@ export async function finishCreatorCaptionCheck(
       await ctx.db.patch("posts", postId, { videoCheck: "mismatch" });
       return "videoMissing";
     }
+    const observedAt = Date.now();
     await startPostVerification(ctx, postId, submission.mediaId, {
       // The live version is what gets verified, even when a pre-edit link was pasted.
       xPostId: published.latestEditId,
       durationMs: published.video.durationMs,
       url: published.video.url,
       postedAt: published.postedAt,
+      initialMetrics: { ...publishedCounts(published), observedAt },
     });
-    await recordPublishedCounts(ctx, postId, published);
+    await recordPublishedCounts(ctx, postId, published, observedAt);
     return "checkingVideo";
   }
 
@@ -730,25 +787,27 @@ export async function finishCreatorCaptionCheck(
 }
 
 /**
- * The reading at check time gives analytics day-zero counts and is the baseline
- * earnings measure later views against.
+ * A text post is verified immediately, so this gives its day-zero counts and
+ * earnings baseline. A video retains the same financial evidence while its
+ * counts wait for the content match; its earnings baseline needs a later read.
  */
 async function recordPublishedCounts(
   ctx: MutationCtx,
   postId: Id<"posts">,
   published: Awaited<ReturnType<typeof getXPostForCaptionCheck>>,
+  observedAt = Date.now(),
 ): Promise<void> {
-  if (published.views !== undefined) await updatePostViews(ctx, postId, published.views);
-  if (published.engagement !== undefined)
-    await updatePostEngagement(ctx, postId, published.engagement);
+  await updatePostMetrics(ctx, postId, publishedCounts(published), observedAt);
 }
 
-// The earnings window, measured from first verification, plus two days: the sync
-// runs daily at 00:00 UTC, so the first run after the window ends is at most a day
-// later. The second day keeps the post in that run even if it starts late, so its
-// final total is stored.
-const SYNC_MARGIN_DAYS = 2;
-const SYNC_WINDOW_MS = EARNING_WINDOW_MS + SYNC_MARGIN_DAYS * DAY_MS;
+function publishedCounts(
+  published: Awaited<ReturnType<typeof getXPostForCaptionCheck>>,
+): PostMetricCounters {
+  return {
+    ...(published.views === undefined ? {} : { views: published.views }),
+    ...published.engagement,
+  };
+}
 
 /** A verification reading of the post on X, taken at the moment it is confirmed. */
 export const publishedVerification = v.object({
@@ -772,10 +831,11 @@ export async function verifyPostFromX(
   viewer: PostViewer = { role: "operator" },
 ): Promise<Doc<"posts">> {
   await verifyPost(ctx, postId, { postedAt: published.postedAt }, viewer);
-  if (published.views !== undefined) await updatePostViews(ctx, postId, published.views);
-  if (published.engagement !== undefined)
-    await updatePostEngagement(ctx, postId, published.engagement);
-  return (await ctx.db.get("posts", postId))!;
+  // Views and engagement come from one X read, so they are one observation.
+  return await updatePostMetrics(ctx, postId, {
+    ...(published.views === undefined ? {} : { views: published.views }),
+    ...published.engagement,
+  });
 }
 
 /** What the daily X sync needs to fetch a post's counts and store them. */
@@ -783,9 +843,8 @@ export const earningPost = v.object({ postId: v.id("posts"), xPostId: v.string()
 export type EarningPost = Infer<typeof earningPost>;
 
 /**
- * One page of posts the daily X sync fetches at `now`: verified, active, first verified
- * within the sync window, not removed, and not on a cancelled assignment. Posts with an open
- * dispute stay in. Posts with no recorded first verification (legacy timing) are skipped.
+ * One bounded page of current verified posts within 32 days of first verification.
+ * Campaign closure does not shorten the post's earnings or collection window.
  * Skipped posts make a page shorter than requested; `continueCursor` still moves past
  * them, so paging covers every eligible post once.
  */
@@ -800,15 +859,13 @@ export async function listEarningPosts(
       q
         .eq("isVerified", true)
         .eq("isActive", true)
-        .gte("firstVerifiedAt", now - SYNC_WINDOW_MS),
+        .gte("firstVerifiedAt", now - POST_METRICS_WINDOW_MS)
+        .lte("firstVerifiedAt", now),
     )
     .paginate(paginationOpts);
-  const cancelled = new Map<Id<"assignments">, boolean>();
   const page: EarningPost[] = [];
   for (const post of result.page) {
-    // A removed post is gone from X, so a lookup would only spend credits.
-    if (post.removedAt !== undefined) continue;
-    if (!(await isOnCancelledAssignment(ctx, post, cancelled))) {
+    if (await shouldCollectPostMetrics(ctx, post, now)) {
       page.push({ postId: post._id, xPostId: post.xPostId });
     }
   }
@@ -816,27 +873,22 @@ export async function listEarningPosts(
 }
 
 /**
- * Whether the post's assignment is cancelled; a missing submission or assignment
- * counts as cancelled. Posts often share an assignment, so `cache` reads each once.
+ * Resolve the ownership path once before choosing Analytics and financial destinations.
  */
-async function isOnCancelledAssignment(
-  ctx: QueryCtx,
-  post: Doc<"posts">,
-  cache: Map<Id<"assignments">, boolean>,
-): Promise<boolean> {
+async function metricPostContext(ctx: QueryCtx, post: Doc<"posts">) {
   const submission = await ctx.db.get("submissions", post.submissionId);
-  if (submission === null) return true;
-  let cancelled = cache.get(submission.assignmentId);
-  if (cancelled === undefined) {
-    const assignment = await ctx.db.get("assignments", submission.assignmentId);
-    cancelled = assignment === null || assignment.status === "cancelled";
-    cache.set(submission.assignmentId, cancelled);
-  }
-  return cancelled;
+  const assignment = submission ? await ctx.db.get("assignments", submission.assignmentId) : null;
+  const campaign = await ctx.db.get("campaigns", post.campaignId);
+  return { assignment, campaign };
+}
+
+async function shouldCollectPostMetrics(ctx: QueryCtx, post: Doc<"posts">, now: number) {
+  const { assignment, campaign } = await metricPostContext(ctx, post);
+  return isPostCollectingAnalytics(post, assignment, campaign, now);
 }
 
 /**
- * The verified, active posts among `postIds` the X collector should read now,
+ * The verified, active posts among `postIds` within their original collection window,
  * skipping removed posts, cancelled assignments, and, with `readSince`, posts that already have a
  * view reading at or after that time.
  *
@@ -848,14 +900,10 @@ export async function listCollectionTargets(
   readSince?: number,
 ): Promise<EarningPost[]> {
   if (postIds.length > 100) throw apiError("invalid_state", { reason: "too_many_posts" });
-  const cancelled = new Map<Id<"assignments">, boolean>();
   const targets: EarningPost[] = [];
-  for (const postId of postIds) {
+  for (const postId of new Set(postIds)) {
     const post = await ctx.db.get("posts", postId);
-    if (post === null || !post.isActive || !post.isVerified) continue;
-    // A removed post is gone from X, so a lookup would only spend credits.
-    if (post.removedAt !== undefined) continue;
-    if (await isOnCancelledAssignment(ctx, post, cancelled)) continue;
+    if (post === null || !(await shouldCollectPostMetrics(ctx, post, Date.now()))) continue;
     if (readSince !== undefined) {
       const recent = await ctx.db
         .query("postViewSnapshots")
@@ -877,6 +925,9 @@ export const syncedCounts = v.object({
   postId: v.id("posts"),
   views: v.number(),
   engagement: postEngagement,
+  // Captured when X returned the counts, so delayed deliveries do not look fresh.
+  observedAt: v.optional(v.number()),
+  xPostId: v.optional(v.string()), // Expected provider identity, rechecked after the request.
 });
 export type SyncedCounts = Infer<typeof syncedCounts>;
 
@@ -900,16 +951,16 @@ export async function saveSyncedCounts(
 ): Promise<SyncedCountsResult> {
   let saved = 0;
   const skipped: SyncedCountsResult["skipped"] = [];
-  for (const { postId, views, engagement } of counts) {
+  for (const { postId, views, engagement, observedAt, xPostId } of counts) {
     const post = await ctx.db.get("posts", postId);
-    if (post === null || !post.isActive) continue;
+    if (
+      post === null ||
+      (xPostId !== undefined && xPostId !== post.xPostId) ||
+      !(await shouldCollectPostMetrics(ctx, post, Date.now()))
+    )
+      continue;
     try {
-      for (const field of ENGAGEMENT_FIELDS) {
-        const count = engagement[field];
-        if (count !== undefined) requireCount(count, "invalid_engagement", field);
-      }
-      await updatePostViews(ctx, postId, views);
-      await updatePostEngagement(ctx, postId, engagement);
+      await updatePostMetrics(ctx, postId, { views, ...engagement }, observedAt);
       saved++;
     } catch (error) {
       if (!(error instanceof ConvexError)) throw error;

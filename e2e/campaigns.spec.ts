@@ -25,6 +25,11 @@ async function openCampaigns(page: Page, scenario = "company", path = "/") {
     if (path === "/app.js")
       await route.fulfill({ contentType: "application/javascript", body: bundle });
     else if (path === "/app.css") await route.fulfill({ contentType: "text/css", body: css });
+    else if (path === "/fonts/host-grotesk/HostGrotesk-Variable.woff2")
+      await route.fulfill({
+        contentType: "font/woff2",
+        body: readFileSync("public/fonts/host-grotesk/HostGrotesk-Variable.woff2"),
+      });
     else
       await route.fulfill({
         contentType: "text/html",
@@ -128,8 +133,10 @@ test("query errors use the existing protected error boundary", async ({ page }) 
 test("captures the responsive campaign list", async ({ page }) => {
   await openCampaigns(page);
   await expect(page.getByText("Owala Pastels")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: test.info().outputPath("campaigns-desktop.png"), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: test.info().outputPath("campaigns-mobile.png"), fullPage: true });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
@@ -176,7 +183,6 @@ test("saves an exact draft payload once from the modal and returns to the list",
       title: "Developer launch",
       description: "Show a practical workflow using our platform.",
       budgetCents: 125005,
-      startsAt: now,
       status: "draft",
     },
   ]);
@@ -187,11 +193,11 @@ test("creates a live campaign and navigates to its introduction", async ({ page 
   await page.clock.setFixedTime(now);
   await openCampaigns(page, "company", "/?create=campaign");
   await fillDetails(page);
-  const navigations: string[] = [];
-  page.on("console", (message) => navigations.push(message.text()));
   const dialog = page.getByRole("dialog", { name: "Create campaign", exact: true });
   await dialog.getByRole("button", { name: "Create campaign", exact: true }).click();
-  await expect.poll(() => navigations).toContain("navigate /campaigns/new-campaign?created=1");
+  await expect
+    .poll(() => page.evaluate(() => window.campaignsFixture.navigations))
+    .toEqual(["/campaigns/new-campaign?created=1"]);
   // Pending stays visible until the router replaces the list with the campaign workspace.
   await expect(dialog.getByRole("button", { name: "Creating…", exact: true })).toBeDisabled();
   expect(await page.evaluate(() => window.campaignsFixture.writes)).toEqual([
@@ -199,7 +205,6 @@ test("creates a live campaign and navigates to its introduction", async ({ page 
       title: "Developer launch",
       description: "Show a practical workflow using our platform.",
       budgetCents: 125005,
-      startsAt: now,
       status: "open",
     },
   ]);
@@ -261,14 +266,127 @@ test("captures the responsive campaign creation modal", async ({ page }) => {
   await openCampaigns(page);
   await openCreate(page);
   await fillDetails(page);
+  await page.evaluate(() => document.fonts.ready);
   await page.screenshot({
     path: test.info().outputPath("campaign-create-desktop.png"),
     fullPage: true,
   });
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => document.fonts.ready);
   await page.screenshot({
     path: test.info().outputPath("campaign-create-mobile.png"),
     fullPage: true,
   });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("edits campaign details without sending retired scheduling fields", async ({ page }) => {
+  await openCampaigns(page, "company", "/actions");
+  await page.getByRole("button", { name: "Actions for Owala Pastels" }).click();
+  await page.getByRole("menuitem", { name: "Edit Campaign", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByLabel("Start Date", { exact: true })).toHaveCount(0);
+  await expect(dialog.getByLabel("End Date", { exact: true })).toHaveCount(0);
+  await dialog.getByLabel("Budget", { exact: true }).fill("1500");
+  await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate(() => window.campaignsFixture.operations)).toEqual([
+    {
+      name: "campaigns:update",
+      args: {
+        campaignId: "campaign-1",
+        title: "Owala Pastels",
+        description: "Show how the product helps your daily workflow.",
+        budgetCents: 150000,
+      },
+    },
+  ]);
+});
+
+async function openEndCampaign(page: Page) {
+  await page.getByRole("button", { name: "Actions for Owala Pastels" }).click();
+  await page.getByRole("menuitem", { name: "End Campaign" }).click();
+  return page.getByRole("dialog");
+}
+
+test("ending a campaign does not load post verification eligibility", async ({ page }) => {
+  await openCampaigns(page, "company", "/actions");
+  const dialog = await openEndCampaign(page);
+  await expect(dialog).toBeVisible();
+  expect(await page.evaluate(() => window.campaignsFixture.queryCalls)).toEqual([]);
+  await expect(dialog.getByRole("button", { name: "End campaign", exact: true })).toBeEnabled();
+  await expect(dialog.getByRole("status")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "End campaign", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate(() => window.campaignsFixture.operations)).toEqual([
+    { name: "campaigns:close", args: { campaignId: "campaign-1" } },
+  ]);
+});
+
+test("ending a campaign keeps a cancellable confirmation on desktop and mobile", async ({
+  page,
+}) => {
+  await openCampaigns(page, "company", "/actions");
+  const dialog = await openEndCampaign(page);
+  await expect(dialog).toContainText("Existing assignments keep their terms.");
+  await expect(dialog.getByRole("button", { name: "End campaign", exact: true })).toBeEnabled();
+  await expect(dialog.getByText(/32 days|Earliest end|Contact support/)).toHaveCount(0);
+  const title = dialog.getByRole("heading", {
+    name: "Are you sure you want to end Owala Pastels?",
+    exact: true,
+  });
+  await expect(title).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  for (const viewport of [
+    { name: "desktop", width: 1280, height: 720 },
+    { name: "mobile", width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await expect(dialog.getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
+    await page.screenshot({
+      path: test.info().outputPath(`campaign-close-confirmation-${viewport.name}.png`),
+      fullPage: true,
+    });
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate(() => window.campaignsFixture.operations)).toEqual([]);
+});
+
+test("ending a campaign prevents duplicate requests while closing", async ({ page }) => {
+  await openCampaigns(page, "company", "/actions");
+  const dialog = await openEndCampaign(page);
+  await page.evaluate(() => {
+    window.campaignsFixture.hold = true;
+  });
+  await dialog.getByRole("button", { name: "End campaign", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Working…", exact: true })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  expect(await page.evaluate(() => window.campaignsFixture.operations)).toEqual([
+    { name: "campaigns:close", args: { campaignId: "campaign-1" } },
+  ]);
+  await page.evaluate(() => window.campaignsFixture.release?.());
+  await expect(dialog).toBeHidden();
+});
+
+test("ending a campaign displays a failure and lets the company retry", async ({ page }) => {
+  await openCampaigns(page, "company", "/actions");
+  const dialog = await openEndCampaign(page);
+  await page.evaluate(() => {
+    window.campaignsFixture.fail = true;
+  });
+  await dialog.getByRole("button", { name: "End campaign", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toHaveText("Something went wrong. Try again.");
+  await expect(dialog.getByRole("button", { name: "End campaign", exact: true })).toBeEnabled();
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await openEndCampaign(page);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "End campaign", exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(await page.evaluate(() => window.campaignsFixture.operations)).toHaveLength(2);
 });

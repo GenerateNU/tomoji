@@ -46,6 +46,37 @@ export function thresholdStep(
 /** A point in the 0–100 plot space of a stretched SVG: x then y, y growing downward. */
 export type PlotPoint = [number, number];
 
+/** Optional timestamps retain the elapsed spacing between irregular observations. */
+export function chartPosition(index: number, count: number, times?: number[]): number {
+  if (count <= 1) return 50;
+  if (times?.length === count && times[count - 1] > times[0]) {
+    return ((times[index] - times[0]) / (times[count - 1] - times[0])) * 100;
+  }
+  return (index / (count - 1)) * 100;
+}
+
+/** Missing observations break a line without compressing its time axis. */
+export function chartSegments(
+  values: (number | null)[],
+  x: (index: number) => number,
+  y: (value: number) => number,
+): { start: number; points: PlotPoint[] }[] {
+  const segments: { start: number; points: PlotPoint[] }[] = [];
+  let current: PlotPoint[] | undefined;
+  values.forEach((value, index) => {
+    if (value === null) {
+      current = undefined;
+      return;
+    }
+    if (!current) {
+      current = [];
+      segments.push({ start: index, points: current });
+    }
+    current.push([x(index), y(value)]);
+  });
+  return segments;
+}
+
 /**
  * Fritsch–Carlson tangents for a monotone cubic through the points, so the
  * curve never overshoots the data. Slopes are clamped where α² + β² > 9.

@@ -6,14 +6,9 @@ export type CampaignFormValues = {
   description: string;
   /** Dollars, as typed. */
   budget: string;
-  /** `yyyy-mm-dd` in the viewer's time zone. */
-  startDate: string;
 };
 
-export type CampaignInput = Pick<
-  Doc<"campaigns">,
-  "title" | "description" | "budgetCents" | "startsAt"
->;
+export type CampaignInput = Pick<Doc<"campaigns">, "title" | "description" | "budgetCents">;
 
 export const DESCRIPTION_MAX_LENGTH = 1000;
 
@@ -21,34 +16,20 @@ export const EMPTY_CAMPAIGN_FORM: CampaignFormValues = {
   title: "",
   description: "",
   budget: "",
-  startDate: "",
 };
 
-function toDateInput(timestamp: number): string {
-  const day = new Date(timestamp);
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}`;
-}
-
-function startOfDay(value: string): number {
-  const [year, month, day] = value.split("-").map(Number);
-  return new Date(year, month - 1, day).getTime();
-}
-
-/** Pre-fills the form from a saved campaign; an end is shown as its last full day. */
+/** Pre-fills the editable details from a saved campaign. */
 export function campaignFormValues(campaign: CampaignInput): CampaignFormValues {
   return {
     title: campaign.title,
     description: campaign.description,
     budget: (campaign.budgetCents / 100).toFixed(2),
-    startDate: toDateInput(campaign.startsAt),
   };
 }
 
 /**
  * Checks the form and converts it to the backend's shape, or returns a
- * message per field. A campaign starts at the beginning of its start date and
- * ends at the end of its end date, on the half-hour grid the backend requires.
+ * message per field. Campaigns are launched and ended explicitly.
  */
 export function parseCampaignForm(
   values: CampaignFormValues,
@@ -61,15 +42,12 @@ export function parseCampaignForm(
   if (!/^\d+(\.\d{1,2})?$/.test(values.budget.trim())) {
     errors.budget = "Enter a budget in dollars, like 5000 or 5000.00.";
   }
-  if (values.startDate === "") errors.startDate = "Pick a start date.";
-  const startsAt = values.startDate === "" ? NaN : startOfDay(values.startDate);
   if (Object.keys(errors).length > 0) return { errors };
   return {
     input: {
       title: values.title.trim(),
       description: values.description.trim(),
       budgetCents: Math.round(Number(values.budget.trim()) * 100),
-      startsAt,
     },
   };
 }

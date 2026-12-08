@@ -123,6 +123,9 @@ test("cancellation records a cutoff while retaining the earned agreement", async
 test("view updates retain immutable evidence without engagement-only observations", async () => {
   const t = convexTest(schema, modules);
   const { postId } = await fixturePost(t);
+  await t.run((ctx) =>
+    ctx.db.patch("posts", postId, { isVerified: true, firstVerifiedAt: NOW - 60_000 }),
+  );
   await t.run((ctx) => updatePostViews(ctx, postId, 100));
   vi.setSystemTime(NOW + 500);
   await t.run((ctx) => updatePostEngagement(ctx, postId, { likes: 20 }));
@@ -140,9 +143,46 @@ test("view updates retain immutable evidence without engagement-only observation
   expect(snapshots[1]).toMatchObject({ postId, observedAt: NOW + 1000, views: 300 });
 });
 
+test("late financial evidence after the post's collection window preserves terms and regression holds without updating Analytics", async () => {
+  const t = convexTest(schema, modules);
+  const { postId } = await fixturePost(t);
+  await t.run((ctx) => verifyPost(ctx, postId, { postedAt: NOW - 60_000 }));
+  await t.run((ctx) => updatePostViews(ctx, postId, 100));
+  const original = (await t.run((ctx) => ctx.db.query("deliverableEarnings").take(2)))[0]!;
+  const before = await t.run((ctx) => ctx.db.get("posts", postId));
+  vi.setSystemTime(NOW + 32 * 86_400_000 + 1);
+  await t.run(async (ctx) => {
+    await ctx.db.patch("campaigns", before!.campaignId, { status: "closed", closedAt: NOW + 1000 });
+  });
+  // A delayed observation from within the earnings window still supplies immutable
+  // evidence, but receiving it after collection ends must not refresh public totals.
+  const reading = {
+    postId,
+    observedAt: NOW + 1000,
+    views: 90,
+    sourceKey: "financial-after-window",
+  };
+  await t.run((ctx) => recordPostViewSnapshot(ctx, reading));
+  await t.run((ctx) => updatePostEngagement(ctx, postId, { likes: 999 }));
+
+  expect(await t.run((ctx) => ctx.db.get("posts", postId))).toEqual(before);
+  expect(await t.run((ctx) => ctx.db.query("postViewSnapshots").take(5))).toMatchObject([
+    { views: 100 },
+    { views: 90, sourceKey: reading.sourceKey },
+  ]);
+  expect(await t.run((ctx) => ctx.db.query("postMetricSnapshots").take(5))).toHaveLength(1);
+  expect(await t.run((ctx) => ctx.db.get("deliverableEarnings", original._id))).toEqual({
+    ...original,
+    variableHoldReason: "metric_count_regressed",
+  });
+});
+
 test("two view updates at the same observation time cannot rewrite the view evidence", async () => {
   const t = convexTest(schema, modules);
   const { postId } = await fixturePost(t);
+  await t.run((ctx) =>
+    ctx.db.patch("posts", postId, { isVerified: true, firstVerifiedAt: NOW - 60_000 }),
+  );
   await t.run((ctx) => updatePostViews(ctx, postId, 100));
   await t.run((ctx) => updatePostViews(ctx, postId, 100));
   await expect(t.run((ctx) => updatePostViews(ctx, postId, 200))).rejects.toMatchObject({
@@ -172,6 +212,9 @@ test("snapshot retries are immutable and reconcile even after deletion or clock 
 test("late snapshots cannot rewind current metrics and decreasing counts retain their evidence", async () => {
   const t = convexTest(schema, modules);
   const { postId } = await fixturePost(t);
+  await t.run((ctx) =>
+    ctx.db.patch("posts", postId, { isVerified: true, firstVerifiedAt: NOW - 60_000 }),
+  );
   await t.run((ctx) =>
     recordPostViewSnapshot(ctx, { postId, observedAt: NOW, views: 300, sourceKey: "new" }),
   );

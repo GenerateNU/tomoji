@@ -73,7 +73,7 @@ export function CompanyCampaigns() {
   const me = useMe();
   const [tab, setTab] = useState<CampaignTab>("open");
   const [view, setView] = useState<"grid" | "list">("grid");
-  // Read once so every card's "began N days ago" agrees.
+  // Read once so every card's relative creation or closure time agrees.
   const [now] = useState(() => Date.now());
   const { results, status, loadMore } = usePaginatedQuery(
     api.campaigns.list,

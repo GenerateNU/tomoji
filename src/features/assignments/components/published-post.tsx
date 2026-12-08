@@ -222,7 +222,7 @@ export function PublishedPost({
               )}
               <div className={cn(showSuccess && "rounded-lg shadow-overlay")}>
                 <SubmissionPreview caption={caption} compact={busy || showSuccess}>
-                  {mediaId && <SubmittedVideo mediaId={mediaId} eager />}
+                  {mediaId && <SubmittedVideo mediaId={mediaId} />}
                 </SubmissionPreview>
               </div>
               {showMismatch && (

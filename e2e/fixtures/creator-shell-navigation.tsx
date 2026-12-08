@@ -10,6 +10,11 @@ export function usePathname() {
   return useSyncExternalStore(subscribe, () => window.location.pathname);
 }
 
+/** Snapshot a string, not the parsed object, so the store stays stable between renders. */
+export function useSearchParams() {
+  return new URLSearchParams(useSyncExternalStore(subscribe, () => window.location.search));
+}
+
 /** Model an internal Next Link transition without replacing the document or shell. */
 export default function Link({ href, onClick, ...props }: ComponentProps<"a"> & { href: string }) {
   return (

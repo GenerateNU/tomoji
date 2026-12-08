@@ -38,6 +38,10 @@ const app = defineApp({
     // The frontend's origin, where Stripe's hosted pages send people back. Not
     // CONVEX_SITE_URL, which is this deployment's HTTP actions origin.
     SITE_URL: v.optional(v.string()),
+    // The showcase seeder, which is safe to run where real data lives and so
+    // has its own flag: turning it on must not also arm the dev seed's clears.
+    // Turn it off again once a run finishes.
+    TOMOJI_SHOWCASE_SEED: v.optional(v.string()),
   },
 });
 app.use(workOSAuthKit);

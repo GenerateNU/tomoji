@@ -16,7 +16,12 @@ const queueRow = v.object({
   assignmentId: v.id("assignments"),
   deliverableId: v.id("deliverables"),
   title: v.string(),
+  // The draft's video, so the queue can show it instead of naming it. Absent
+  // when the creator submitted a caption on its own.
+  mediaId: v.optional(v.id("mediaUploads")),
   creatorName: v.string(),
+  /** Absent when the creator has no picture, or their user row is gone. */
+  creatorPictureId: v.optional(v.id("mediaUploads")),
   campaignId: v.id("campaigns"),
   campaignTitle: v.string(),
   round: v.number(),
@@ -87,6 +92,7 @@ async function collectQueueRows(
     const creatorName = user
       ? [user.firstName, user.lastName].filter(Boolean).join(" ")
       : "Creator";
+    const creatorPictureId = user?.profilePictureMediaId;
 
     for (const deliverable of deliverables) {
       const drafts = await ctx.db
@@ -108,7 +114,9 @@ async function collectQueueRows(
           assignmentId: assignment._id,
           deliverableId: deliverable._id,
           title: deliverable.title,
+          ...(latest.mediaId !== undefined && { mediaId: latest.mediaId }),
           creatorName,
+          ...(creatorPictureId !== undefined && { creatorPictureId }),
           campaignId: campaign._id,
           campaignTitle: campaign.title,
           round: Math.min(drafts.length, roundLimit),

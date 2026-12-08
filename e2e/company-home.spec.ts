@@ -171,7 +171,7 @@ test("lets members reach earnings while hiding admin-only controls", async ({ pa
 
 test("preserves the creator home", async ({ page }) => {
   await openHome(page, "creator");
-  await expect(page.getByRole("heading", { name: "Welcome, Aaron" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Home", exact: true })).toBeVisible();
   await expect(page.getByRole("region", { name: "Spend", exact: true })).toBeHidden();
 });
 

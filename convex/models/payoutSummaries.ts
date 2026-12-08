@@ -33,6 +33,8 @@ export const payoutSummary = v.object({
       postId: v.id("posts"),
       // Null once the post has been deleted.
       url: v.union(v.string(), v.null()),
+      // The approved draft's video, null when the draft had none or the post is gone.
+      mediaId: v.union(v.id("mediaUploads"), v.null()),
       amount: v.number(),
       previousAmount: v.union(v.number(), v.null()),
     }),
@@ -86,12 +88,17 @@ export async function getPayoutSummary(
     .sort(([, a], [, b]) => b.amount - a.amount)
     .slice(0, TOP_POSTS);
   const topPosts = await Promise.all(
-    ranked.map(async ([postId, post]) => ({
-      postId,
-      url: (await ctx.db.get("posts", postId))?.url ?? null,
-      amount: post.amount,
-      previousAmount: previousFrom === null ? null : post.previousAmount,
-    })),
+    ranked.map(async ([postId, post]) => {
+      const row = await ctx.db.get("posts", postId);
+      const submission = row === null ? null : await ctx.db.get("submissions", row.submissionId);
+      return {
+        postId,
+        url: row?.url ?? null,
+        mediaId: submission?.mediaId ?? null,
+        amount: post.amount,
+        previousAmount: previousFrom === null ? null : post.previousAmount,
+      };
+    }),
   );
 
   return {

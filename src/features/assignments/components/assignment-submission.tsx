@@ -55,7 +55,7 @@ export function AssignmentSubmission({
       : submissionStatusLabel[submission.status];
   const preview = (
     <SubmissionPreview caption={submission.caption}>
-      {submission.mediaId && <SubmittedVideo mediaId={submission.mediaId} eager />}
+      {submission.mediaId && <SubmittedVideo mediaId={submission.mediaId} />}
     </SubmissionPreview>
   );
 

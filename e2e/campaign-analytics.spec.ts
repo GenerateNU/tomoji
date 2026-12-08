@@ -1317,17 +1317,15 @@ test("shows analytics and post loading states and recovers from a failed detail 
   ).toBeVisible();
 });
 
-test("loads private submitted media only on explicit playback intent", async ({ page }) => {
+test("loads private submitted media as soon as the post is opened", async ({ page }) => {
   await openAnalytics(page, "media");
   await page.getByRole("tab", { name: /^Posts/ }).click();
   await page.getByRole("button", { name: "Debugging with Opus", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Debugging with Opus", exact: true });
-  await expect(
-    dialog.getByRole("button", { name: "View submitted video", exact: true }),
-  ).toBeVisible();
-  expect(await page.evaluate(() => window.campaignAnalyticsFixture.operations)).toEqual([]);
-  await dialog.getByRole("button", { name: "View submitted video", exact: true }).click();
   await expect
     .poll(() => page.evaluate(() => window.campaignAnalyticsFixture.operations))
     .toEqual([{ name: "media:getVideoUrl", args: { mediaId: "video1" } }]);
+  // The fixture has no media backend, so the request fails and offers a retry.
+  await expect(dialog.getByRole("button", { name: "Retry video", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "View submitted video" })).toHaveCount(0);
 });

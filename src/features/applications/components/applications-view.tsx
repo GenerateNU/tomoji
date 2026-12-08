@@ -8,6 +8,7 @@ import { RequireAccount } from "@/features/users/components/require-account";
 import { ApplicationsPageSkeleton } from "./applications-page-skeleton";
 import { CompanyApplications } from "./company-applications";
 import { CreatorApplications } from "./creator-applications";
+import type { CompanyApplicationTab } from "../lib/company-application-status";
 
 /**
  * Picks the applications view for the signed-in user's role. A creator sees
@@ -16,9 +17,12 @@ import { CreatorApplications } from "./creator-applications";
 export function ApplicationsView({
   linkedApplicationId,
   linkedOpportunityId,
+  companyTab,
 }: {
   linkedApplicationId?: string;
   linkedOpportunityId?: string;
+  /** The tab a company's view opens on; it starts on Applications otherwise. */
+  companyTab?: CompanyApplicationTab;
 }) {
   const me = useMe();
   const isCompany = me?.synced === true && me.role === "company";
@@ -43,7 +47,7 @@ export function ApplicationsView({
         loading="Loading applications…"
         wrongRole="This page lists a company's applications."
       >
-        <CompanyApplications />
+        <CompanyApplications initialTab={companyTab} />
       </RequireAccount>
     );
   }

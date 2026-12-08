@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef } from "react";
 import Link from "next/link";
 import { Popover } from "@base-ui/react/popover";
 import { RiCloseLine, RiNotification2Line, RiMoreLine } from "@remixicon/react";
@@ -22,7 +22,6 @@ import { useStablePaginatedQuery } from "@/hooks/use-stable-paginated-query";
 import { iconProps } from "@/lib/icons";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
-import { EarningsReviewModal } from "@/features/company-home/components/earnings-review-modal";
 import { notificationsPanel, useNotificationsPanel } from "../hooks/use-notifications-panel";
 import { formatUnreadCount, notificationHref } from "../lib/notification-display";
 import { CompanyEarningsReminder } from "./company-earnings-reminder";
@@ -39,7 +38,6 @@ export function NotificationBell({ company = false }: { company?: boolean }) {
   const { isAuthenticated } = useConvexAuth();
   const unreadCount = useQuery(api.notifications.unreadCount, isAuthenticated ? {} : "skip");
   const { open, opener } = useNotificationsPanel();
-  const [reviewEarnings, setReviewEarnings] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const containScroll = useContainScroll<HTMLDivElement>();
   const hasUnread = (unreadCount ?? 0) > 0;
@@ -116,19 +114,12 @@ export function NotificationBell({ company = false }: { company?: boolean }) {
               <NotificationsPanelContent
                 unreadCount={unreadCount}
                 company={company}
-                onReviewEarnings={() => {
-                  notificationsPanel.setOpen(false);
-                  setReviewEarnings(true);
-                }}
                 onNavigate={() => notificationsPanel.setOpen(false)}
               />
             </Popover.Popup>
           </Popover.Positioner>
         </Popover.Portal>
       </Popover.Root>
-      {company && reviewEarnings && (
-        <EarningsReviewModal onClose={() => setReviewEarnings(false)} finalFocus={trigger} />
-      )}
     </>
   );
 }
@@ -137,12 +128,10 @@ export function NotificationBell({ company = false }: { company?: boolean }) {
 function NotificationsPanelContent({
   unreadCount,
   company,
-  onReviewEarnings,
   onNavigate,
 }: {
   unreadCount: number | undefined;
   company: boolean;
-  onReviewEarnings: () => void;
   /** Closes the panel when a notification opens its page. */
   onNavigate: () => void;
 }) {
@@ -176,7 +165,7 @@ function NotificationsPanelContent({
           <RiCloseLine {...iconProps} />
         </Popover.Close>
       </div>
-      {company && isAuthenticated && <CompanyEarningsReminder onReview={onReviewEarnings} />}
+      {company && isAuthenticated && <CompanyEarningsReminder onReview={onNavigate} />}
       {(!company || loading || results.length > 0 || unreadOnly) && (
         <div className="shrink-0">
           <FilterChip

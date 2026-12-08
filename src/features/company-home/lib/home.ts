@@ -8,11 +8,7 @@ export type Overview = FunctionReturnType<typeof api.companyHome.overview>;
 export type Offers = FunctionReturnType<typeof api.companyHome.offers>;
 export type Drafts = FunctionReturnType<typeof api.companyHome.drafts>;
 export type Earnings = FunctionReturnType<typeof api.companyHome.earnings>;
-export type HomeDetailsState =
-  | { kind: "offers" }
-  | { kind: "earnings" }
-  | { kind: "draft"; submissionId: Id<"submissions"> }
-  | null;
+export type HomeDetailsState = { kind: "draft"; submissionId: Id<"submissions"> } | null;
 const DAY = 86_400_000;
 
 /** Monday through the next Monday, in the viewer's local timezone. */

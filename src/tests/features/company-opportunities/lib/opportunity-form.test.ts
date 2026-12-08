@@ -262,6 +262,11 @@ describe("paymentExample", () => {
     expect(paymentExample({ ...amounts, paymentCap: "10,000" })).toContain("capped at $10,000");
   });
 
+  it("shows no example while the cap is below the base payment", () => {
+    // The form is showing that error, so a worked total would contradict it.
+    expect(paymentExample({ ...amounts, paymentCap: "200" })).toBeNull();
+  });
+
   it("names a cap that does bite", () => {
     expect(paymentExample({ ...amounts, paymentCap: "500" })).toContain("capped at $500");
   });

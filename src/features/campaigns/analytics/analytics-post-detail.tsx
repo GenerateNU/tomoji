@@ -390,6 +390,7 @@ export function AnalyticsPostDetail({
           <AnalyticsDisputeDialog
             assignmentId={post.assignmentId}
             postId={post.id}
+            creatorName={post.creator.name}
             open={disputeOpen}
             onOpenChange={setDisputeOpen}
           />

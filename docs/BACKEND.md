@@ -242,6 +242,14 @@ waiting for the company to decide), both capped at 100.
 verified, active posts) and its spend (USD payouts with `paymentStatus: "transferred"`).
 Posts not synced yet are reported as `postsWithoutMetrics`, not counted as 0 views.
 
+`companyHome.overview` reports lifetime views alongside a week-long `history` for the
+sparkline. The two count different things. `views` is every verified post's lifetime
+total; `history` follows only the posts already measured when the period opened, and
+reports the rest as `historyExcludedPosts`. A post is read about once a week, so a post
+first read mid-period has no comparable earlier figure: summing it from its first
+reading would draw its whole back catalogue as a jump, and withholding the total until
+every post is read leaves most of the week blank.
+
 ### Searching a directory
 
 `users.list` and `companies.list` take an optional `search`. Without it they paginate

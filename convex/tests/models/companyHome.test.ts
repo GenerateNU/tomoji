@@ -41,6 +41,7 @@ describe("getCompanyOverview", () => {
       views: 0,
       history: [],
       postsWithoutMetrics: 0,
+      historyExcludedPosts: 0,
       isPartial: false,
     });
   });
@@ -125,6 +126,7 @@ describe("getCompanyOverview", () => {
     expect(performance).toEqual({
       views: 300,
       postsWithoutMetrics: 0,
+      historyExcludedPosts: 0,
       isPartial: false,
       history: [
         { at: from, views: 100 },
@@ -153,10 +155,46 @@ describe("getCompanyOverview", () => {
 
     expect(performance.views).toBeNull();
     expect(performance.postsWithoutMetrics).toBe(1);
+    // Nothing was measured before the period, so there is no trajectory to draw.
+    expect(performance.history).toEqual([]);
+    expect(performance.historyExcludedPosts).toBe(1);
+  });
+
+  test("charts posts measured before the period, so a late arrival cannot blank the series", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const tracked = await seedPost(t, fixture.assignmentId);
+    const late = await seedPost(t, fixture.assignmentId);
+    await t.run(async (ctx) => {
+      await ctx.db.patch("posts", tracked, { views: 300 });
+      await ctx.db.patch("posts", late, { views: 50 });
+      for (const [postId, observedAt, views] of [
+        [tracked, from - DAY, 100],
+        [tracked, from + DAY, 200],
+        [tracked, from + 2 * DAY, 300],
+        [late, from + DAY, 40],
+      ] as const) {
+        await ctx.db.insert("postViewSnapshots", {
+          postId,
+          observedAt,
+          views,
+          sourceKey: `${postId}-${observedAt}`,
+          receivedAt: observedAt,
+        });
+      }
+    });
+
+    const { performance } = await t.run((ctx) =>
+      getCompanyOverview(ctx, fixture.membership.companyId, range),
+    );
+
     expect(performance.history).toEqual([
-      { at: from, views: null },
-      { at: from + DAY, views: 20 },
+      { at: from, views: 100 },
+      { at: from + DAY, views: 200 },
+      { at: from + 2 * DAY, views: 300 },
     ]);
+    expect(performance.historyExcludedPosts).toBe(1);
+    expect(performance.views).toBe(350);
   });
 
   test("adds observations across posts without double counting earlier observations", async () => {

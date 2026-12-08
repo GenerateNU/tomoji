@@ -222,10 +222,25 @@ description is capped at 1,000 characters to match the design; the server allows
 so an older, longer description must be shortened before it can be saved again. Closing
 the form with unsaved changes asks "Discard changes?". After a save, focus goes to the
 new row, or back to the control that opened the form. Review criteria stay on the form
-because AI review still needs them. The sandbox's drafts, "Send to N creators", example
-X posts, Submissions column and deleting after submissions all need backend support first.
+because AI review still needs them. The table's Submissions column counts the creators
+whose latest post for that assignment is in `submissions.listOpportunityQueue`, the same
+read as the Submissions tab. Add assignment sits in the modal's footer once the table has
+rows. The sandbox's drafts, "Send to N creators", example X posts and deleting after
+submissions all need backend support first.
 Its browser test (`e2e/opportunity-assignments.spec.ts`) uses the stubbed fixture in
 `e2e/fixtures/opportunity-modal-*`.
+
+### Opportunity lifecycle
+
+As in the sandbox, a campaign's Live tab lists paused opportunities too, after the live
+ones, with a Paused tag beside the card's title. The tab's count adds the two. There is no
+Paused tab. A card's menu only offers Edit and Preview, plus deleting an unused draft,
+which has nowhere else to go. Pausing, resuming and ending live in the opportunity's own
+menu (`OpportunityActions`). Pause and End ask first. Then a small modal shows "Hang on a
+moment…" for at least 1.5 seconds, then "<title> is paused." or "<title> has ended.", and
+closes itself. A failure goes back to the question with the reason. Resume doesn't ask, and
+a toast says "<title> is live again." with the title in medium weight. Inside the
+opportunity, a status other than live is tagged on the Created line.
 
 ### The creator home
 

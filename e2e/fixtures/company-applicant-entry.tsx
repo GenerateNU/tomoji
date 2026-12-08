@@ -1,13 +1,15 @@
 import { createRoot } from "react-dom/client";
 import { CompanyApplicationModal } from "@/features/applications/components/company-application-modal";
 import { CompanyApplications } from "@/features/applications/components/company-applications";
+import { Toaster } from "@/components/ui/sonner";
 
 const flags = new URLSearchParams(location.search);
 
 createRoot(document.getElementById("root")!).render(
   <main className="min-h-screen bg-gray-25">
     {flags.get("screen") === "list" ? (
-      <div className="p-10">
+      <div className="w-full px-4 py-6 sm:px-8 lg:px-16 lg:pt-16 lg:pb-12">
+        {/* The same wrapper as the /applications route, so previews match its spacing. */}
         <CompanyApplications />
       </div>
     ) : (
@@ -23,5 +25,6 @@ createRoot(document.getElementById("root")!).render(
         onOpenChange={() => {}}
       />
     )}
+    <Toaster />
   </main>,
 );

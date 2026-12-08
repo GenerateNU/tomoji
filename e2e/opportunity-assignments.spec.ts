@@ -210,3 +210,78 @@ test("the description and applications use the hi-fi labels", async ({ page }) =
     opportunity.getByRole("columnheader", { name: "Date applied", exact: true }),
   ).toBeVisible();
 });
+
+test("the header and assignments table follow the hi-fi", async ({ page }) => {
+  const opportunity = await openOpportunity(page, "?locked");
+  // A live opportunity shows no status tag, and the campaign isn't repeated above the title.
+  await expect(opportunity.getByText("Live", { exact: true })).toHaveCount(0);
+  await expect(opportunity.getByText("Opus 5.5", { exact: true })).toHaveCount(0);
+  for (const name of ["Title", "Date created", "Submissions"]) {
+    await expect(opportunity.getByRole("columnheader", { name, exact: true })).toBeVisible();
+  }
+  await expect(opportunity.getByRole("columnheader", { name: "Review criteria" })).toHaveCount(0);
+  const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
+  const row = opportunity.getByRole("row", { name: /Web Dev Tutorial/ });
+  // Two creators have submitted to the first assignment.
+  await expect(row.getByRole("cell")).toHaveText([
+    "Web Dev Tutorial",
+    date.format(Date.now() - 10 * 86_400_000),
+    "2",
+    "",
+  ]);
+  // Add sits in the footer, at the bottom right of the modal.
+  const add = (await opportunity.getByRole("button", { name: "Add assignment" }).boundingBox())!;
+  const dialog = (await opportunity.boundingBox())!;
+  expect(dialog.x + dialog.width - (add.x + add.width)).toBeLessThan(64);
+  expect(dialog.y + dialog.height - (add.y + add.height)).toBeLessThan(64);
+});
+
+test("an opportunity that isn't live says so next to its title", async ({ page }) => {
+  const opportunity = await openOpportunity(page, "?paused");
+  await expect(opportunity.getByText("Paused", { exact: true })).toBeVisible();
+});
+
+test("pausing shows a processing step, then says it's paused, then tags the opportunity", async ({
+  page,
+}) => {
+  const opportunity = await openOpportunity(page);
+  await opportunity.getByRole("button", { name: `Actions for ${OPPORTUNITY}` }).click();
+  await page.getByRole("menuitem", { name: "Pause opportunity" }).click();
+  await page
+    .getByRole("dialog", { name: "Pause opportunity?" })
+    .getByRole("button", { name: "Pause opportunity" })
+    .click();
+  await expect(page.getByRole("dialog", { name: "Hang on a moment…" })).toBeVisible();
+  const done = page.getByRole("dialog", { name: `${OPPORTUNITY} is paused.` });
+  await expect(done).toContainText("Resume it anytime.");
+  await expect(done).toBeHidden({ timeout: 5_000 });
+  // No toast repeats it.
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+  // The tag sits on the Created line, not beside the title.
+  const tag = (await opportunity.getByText("Paused", { exact: true }).boundingBox())!;
+  const created = (await opportunity.getByText(/^Created /).boundingBox())!;
+  expect(Math.abs(tag.y + tag.height / 2 - (created.y + created.height / 2))).toBeLessThan(4);
+});
+
+test("resuming needs no confirmation and confirms with a toast", async ({ page }) => {
+  const opportunity = await openOpportunity(page, "?paused");
+  await opportunity.getByRole("button", { name: `Actions for ${OPPORTUNITY}` }).click();
+  await page.getByRole("menuitem", { name: "Resume opportunity" }).click();
+  const toast = page.locator("[data-sonner-toast]");
+  await expect(toast).toContainText(`${OPPORTUNITY} is live again.`);
+  // The opportunity is named in medium weight, as in the hi-fi.
+  await expect(toast.locator(".font-medium", { hasText: OPPORTUNITY })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: /resume/i })).toHaveCount(0);
+  await expect(opportunity.getByText("Paused", { exact: true })).toHaveCount(0);
+});
+
+test("ending says the opportunity has ended", async ({ page }) => {
+  const opportunity = await openOpportunity(page);
+  await opportunity.getByRole("button", { name: `Actions for ${OPPORTUNITY}` }).click();
+  await page.getByRole("menuitem", { name: "End opportunity" }).click();
+  await page
+    .getByRole("dialog", { name: "End opportunity?" })
+    .getByRole("button", { name: "End opportunity" })
+    .click();
+  await expect(page.getByRole("dialog", { name: `${OPPORTUNITY} has ended.` })).toBeVisible();
+});

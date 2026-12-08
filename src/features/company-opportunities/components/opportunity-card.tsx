@@ -1,28 +1,26 @@
 "use client";
 
+import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
-import { RiCoupon3Line, RiEyeLine, RiUserLine, RiWallet3Line } from "@remixicon/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
+import { RiCoupon3Line, RiEyeLine, RiGroupLine, RiWallet3Line } from "@remixicon/react";
+import { useState } from "react";
 import { StatTile } from "@/components/stat-tile";
+import { Tag } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatCount } from "@/features/campaigns/lib/mock-analytics";
 import { iconProps } from "@/lib/icons";
 import { formatMoney } from "@/lib/money";
+import { useCatalogOptions } from "../hooks/use-catalog-options";
 import { useOpportunityStats } from "../hooks/use-opportunity-stats";
-import { opportunityCountLabel, opportunityTiming } from "../lib/opportunity-status";
+import type { OpportunityInput } from "../lib/opportunity-form";
+import { opportunityCountLabel, opportunityStatusLabel } from "../lib/opportunity-status";
 import { OpportunityActions } from "./opportunity-actions";
+import { OpportunityPreview } from "./opportunity-preview";
 
-type CardOpportunity = Pick<
-  Doc<"opportunities">,
-  | "_id"
-  | "_creationTime"
-  | "title"
-  | "status"
-  | "deadline"
-  | "isGated"
-  | "maxSlots"
-  | "numFilledSlots"
->;
+/** A campaign's opportunity as `opportunities.list` returns it. */
+type CardOpportunity = Doc<"opportunities">;
 
 /** An opportunity on its campaign's page. Drafts open in the editor. */
 export function OpportunityCard({
@@ -38,23 +36,35 @@ export function OpportunityCard({
 }) {
   const isDraft = opportunity.status === "draft";
   const stats = useOpportunityStats(opportunity);
+  const status = opportunityStatusLabel(opportunity.status);
+  const [previewing, setPreviewing] = useState(false);
 
   return (
     <article className="flex flex-col gap-4 rounded-lg bg-gray-0 p-5 shadow-card">
       <div className="flex items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <h3 className="truncate text-body-lg font-medium text-gray-950">{opportunity.title}</h3>
-          <p className="text-body-sm text-gray-500">{opportunityTiming(opportunity, now)}</p>
+        {/* The hi-fi tags a paused or ended opportunity beside its title. */}
+        <div className="flex min-h-7 min-w-0 items-center gap-2">
+          <h3 className="min-w-0 truncate text-body-lg font-medium text-gray-950">
+            {opportunity.title}
+          </h3>
+          {status && !isDraft && <Tag tone="neutral">{status}</Tag>}
         </div>
-        <div className="shrink-0">
-          <OpportunityActions opportunity={opportunity} now={now} onEdit={onEdit} />
+        <div className="-my-0.5 shrink-0">
+          <OpportunityActions
+            opportunity={opportunity}
+            now={now}
+            onEdit={onEdit}
+            onPreview={() => setPreviewing(true)}
+            placement="card"
+          />
         </div>
       </div>
 
-      <ul className="flex flex-col gap-1 text-body-sm text-gray-500">
+      {/* One line split by a rule, wrapping on a narrow card. */}
+      <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-body-sm text-gray-500">
         {stats.applicants !== null && (
-          <li className="flex items-center gap-1.5">
-            <RiUserLine {...iconProps} />
+          <li className="flex items-center gap-1.5 after:ml-2.5 after:h-4 after:w-px after:bg-gray-100">
+            <RiGroupLine {...iconProps} className="text-gray-400" />
             {stats.applicants === undefined ? (
               <Skeleton className="h-4 w-20" aria-label="Loading applicants" />
             ) : (
@@ -70,10 +80,10 @@ export function OpportunityCard({
           </li>
         )}
         <li className="flex items-center gap-1.5">
-          <RiCoupon3Line {...iconProps} />
+          <RiCoupon3Line {...iconProps} className="text-gray-400" />
           <span>
-            <span className="font-medium text-gray-950">{stats.spotsLeft}</span>/
-            {opportunity.maxSlots} spots left
+            <span className="font-medium text-gray-950">{stats.spotsLeft}</span>
+            <span className="font-medium text-gray-400">/{opportunity.maxSlots}</span> Spots left
           </span>
         </li>
       </ul>
@@ -95,6 +105,37 @@ export function OpportunityCard({
       >
         {isDraft ? "Continue editing" : "View opportunity"}
       </Button>
+      {previewing && <CardPreview opportunity={opportunity} onClose={() => setPreviewing(false)} />}
     </article>
+  );
+}
+
+/** What creators see; its assignments load only once it's asked for. */
+function CardPreview({
+  opportunity,
+  onClose,
+}: {
+  opportunity: CardOpportunity;
+  onClose: () => void;
+}) {
+  const catalog = useCatalogOptions();
+  const deliverables = useQuery(api.deliverables.list, { opportunityId: opportunity._id });
+  return (
+    <OpportunityPreview
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      input={
+        {
+          ...opportunity,
+          deliverables: (deliverables ?? []).map(({ title, description }) => ({
+            title,
+            description,
+          })),
+        } as OpportunityInput
+      }
+      catalog={catalog}
+    />
   );
 }

@@ -128,3 +128,15 @@ test("the applications list has no search, as in the hi-fi", async ({ page }) =>
   await expect(page.getByRole("tablist")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Search" })).toHaveCount(0);
 });
+
+for (const [action, toast] of [
+  ["Accept Application", "Jake Shane accepted. Moved to Offers."],
+  ["Reject Application", "Jake Shane rejected. Moved to Archived."],
+] as const) {
+  test(`${action} confirms where the application went`, async ({ page }) => {
+    await serveApplicant(page);
+    const dialog = page.getByRole("dialog", { name: /Jake Shane/ });
+    await dialog.getByRole("button", { name: action }).click();
+    await expect(page.getByText(toast, { exact: true })).toBeVisible();
+  });
+}

@@ -81,7 +81,11 @@ test("ordinary campaign visits do not show the creation intro", async ({ page })
 
 test("opportunity confirmations match the hi-fi pause and end copy", async ({ page }) => {
   await openCampaign(page);
-  const menu = page.getByRole("button", { name: "Actions for Opus 5.5 - Web Dev", exact: true });
+  // Pausing and ending live in the opportunity's own menu, not on its card.
+  await page.getByRole("button", { name: "View opportunity: Opus 5.5 - Web Dev" }).click();
+  const menu = page
+    .getByRole("dialog", { name: "Opus 5.5 - Web Dev" })
+    .getByRole("button", { name: "Actions for Opus 5.5 - Web Dev", exact: true });
   for (const [action, body] of [
     ["Pause opportunity", "Opus 5.5 - Web Dev is hidden from creators until you resume it."],
     ["End opportunity", "Opus 5.5 - Web Dev closes for good and can’t be reopened."],
@@ -114,4 +118,27 @@ test("an empty tab names what it's missing", async ({ page }) => {
   await expect(page.getByText("No live opportunities", { exact: true })).toBeVisible();
   await page.getByRole("tab", { name: /Past/ }).click();
   await expect(page.getByText("No past opportunities", { exact: true })).toBeVisible();
+});
+
+test("paused opportunities stay in Live with a Paused tag beside the title", async ({ page }) => {
+  await openCampaign(page);
+  await expect(page.getByRole("tab", { name: /Paused/ })).toHaveCount(0);
+  await expect(page.getByRole("tab", { name: "Live 3" })).toBeVisible();
+  const card = page.getByRole("article").filter({ hasText: "Opus 5.5 - Data Science" });
+  const title = (await card
+    .getByRole("heading", { name: "Opus 5.5 - Data Science" })
+    .boundingBox())!;
+  const tag = (await card.getByText("Paused", { exact: true }).boundingBox())!;
+  expect(Math.abs(tag.y + tag.height / 2 - (title.y + title.height / 2))).toBeLessThan(4);
+  await expect(card.getByText(/began/)).toHaveCount(0);
+  // Applicants and spots share one line, as in the hi-fi.
+  await expect(card.getByText("Spots left")).toBeVisible();
+});
+
+test("a card's menu offers Edit and Preview only", async ({ page }) => {
+  await openCampaign(page);
+  await page.getByRole("button", { name: "Actions for Opus 5.5 - Web Dev", exact: true }).click();
+  await expect(page.getByRole("menuitem")).toHaveText(["Edit", "Preview"]);
+  await page.getByRole("menuitem", { name: "Preview" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
 });

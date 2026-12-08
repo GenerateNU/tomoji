@@ -34,14 +34,14 @@ export function readMetrics(post: Doc<"posts">): Metrics {
   }
   return metrics;
 }
-function addMetrics(total: Metrics, next: Metrics) {
+export function addMetrics(total: Metrics, next: Metrics) {
   for (const key of metricNames) {
     const left = total[key];
     const right = next[key];
     total[key] = left === null || right === null ? null : safeAdd(left, right);
   }
 }
-function safeAdd(left: number, right: number) {
+export function safeAdd(left: number, right: number) {
   const result = left + right;
   if (!Number.isSafeInteger(result))
     throw apiError("invalid_state", { reason: "analytics_total_invalid" });
@@ -68,10 +68,10 @@ export async function currentCampaignPosts(
   };
 }
 
-type Money = Pick<PostRow, "spentAmount" | "baseAmount" | "cpmAmount">;
-const zeroMoney = (): Money => ({ spentAmount: 0, baseAmount: 0, cpmAmount: 0 });
-const unknownMoney = (): Money => ({ spentAmount: null, baseAmount: null, cpmAmount: null });
-function addMoney(total: Money, next: Money) {
+export type Money = Pick<PostRow, "spentAmount" | "baseAmount" | "cpmAmount">;
+export const zeroMoney = (): Money => ({ spentAmount: 0, baseAmount: 0, cpmAmount: 0 });
+export const unknownMoney = (): Money => ({ spentAmount: null, baseAmount: null, cpmAmount: null });
+export function addMoney(total: Money, next: Money) {
   total.spentAmount =
     total.spentAmount === null || next.spentAmount === null
       ? null
@@ -87,7 +87,7 @@ function addMoney(total: Money, next: Money) {
 }
 
 /** Calculations store increments; cumulative earned amounts would count the same money twice. */
-async function payoutMoney(ctx: QueryCtx, payout: Doc<"payouts">): Promise<Money> {
+export async function payoutMoney(ctx: QueryCtx, payout: Doc<"payouts">): Promise<Money> {
   const rows = await ctx.db
     .query("earningCalculations")
     .withIndex("by_payoutId", (q) => q.eq("payoutId", payout._id))
@@ -244,7 +244,7 @@ export async function postIdentity(ctx: QueryCtx, post: Doc<"posts">, joins: Cam
   };
 }
 
-function metricUpdatedAt(post: Doc<"posts">) {
+export function metricUpdatedAt(post: Doc<"posts">) {
   const times = [post.viewsUpdatedAt, ...Object.values(post.engagementUpdatedAt ?? {})].filter(
     (at): at is number => at !== undefined,
   );
@@ -312,7 +312,7 @@ export async function postMoney(
   return { money: isPartial ? unknownMoney() : money, isPartial };
 }
 
-async function moneyByPost(ctx: QueryCtx, payouts: Doc<"payouts">[]) {
+export async function moneyByPost(ctx: QueryCtx, payouts: Doc<"payouts">[]) {
   const byPost = new Map<Id<"posts">, Money>();
   for (const payout of payouts) {
     const current = byPost.get(payout.postId) ?? zeroMoney();
@@ -554,7 +554,7 @@ export async function listCampaignAnalyticsPosts(
   };
 }
 
-function readCursor(cursor: string | null, scope: string): string[] | null {
+export function readCursor(cursor: string | null, scope: string): string[] | null {
   if (cursor === null) return null;
   if (cursor.length > 32_768)
     throw apiError("invalid_state", { reason: "analytics_cursor_invalid" });

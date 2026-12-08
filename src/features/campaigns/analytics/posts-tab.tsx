@@ -4,6 +4,9 @@ import { useRef, useState } from "react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { useQuery } from "convex-helpers/react/cache/hooks";
+// Company page retries remount its boundary; retaining a failed cached read would prevent recovery.
+// eslint-disable-next-line no-restricted-imports
+import { useQuery as useUncachedQuery } from "convex/react";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Modal } from "@/components/modal";
@@ -26,9 +29,22 @@ import { cn } from "@/lib/utils";
 import { AnalyticsPostDetail } from "./analytics-post-detail";
 import { formatMetric, formatAmount } from "./data";
 import type { AnalyticsPostRow, AnalyticsOverview } from "./api-types";
+import type { CompanyAnalyticsPostRow } from "@convex/models/companyAnalyticsValidators";
 
-type SortColumn = "assignment" | "creator" | "opportunity" | "postedAt" | "views" | "spent";
+type SortColumn =
+  | "assignment"
+  | "creator"
+  | "opportunity"
+  | "campaign"
+  | "postedAt"
+  | "views"
+  | "spent";
 type SortDirection = "ascending" | "descending";
+type PostsOverview = Pick<AnalyticsOverview, "postCount" | "creators" | "currency">;
+type SharedPostRow = AnalyticsPostRow & { campaign?: CompanyAnalyticsPostRow["campaign"] };
+type PostsScope =
+  | { kind: "campaign"; campaignId: Id<"campaigns"> }
+  | { kind: "company"; campaignId?: Id<"campaigns">; from: number | null; to?: number };
 
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -40,11 +56,48 @@ const dateFormatter = new Intl.DateTimeFormat("en-US", {
 /** Each page is scoped, filtered and sorted by the backend; campaign totals come from overview. */
 export function PostsTab({
   campaignId,
-  overview: data,
+  overview,
   now,
 }: {
   campaignId: Id<"campaigns">;
   overview: AnalyticsOverview;
+  now: number;
+}) {
+  return (
+    <AnalyticsPostsTab scope={{ kind: "campaign", campaignId }} overview={overview} now={now} />
+  );
+}
+
+/** Shares the campaign table and detail dialog while reading one company-scoped page. */
+export function CompanyPostsTab({
+  campaignId,
+  from,
+  to,
+  overview,
+  now,
+}: {
+  campaignId?: Id<"campaigns">;
+  from: number | null;
+  to?: number;
+  overview: PostsOverview;
+  now: number;
+}) {
+  return (
+    <AnalyticsPostsTab
+      scope={{ kind: "company", campaignId, from, to }}
+      overview={overview}
+      now={now}
+    />
+  );
+}
+
+function AnalyticsPostsTab({
+  scope,
+  overview: data,
+  now,
+}: {
+  scope: PostsScope;
+  overview: PostsOverview;
   now: number;
 }) {
   const [search, setSearch] = useState("");
@@ -61,7 +114,7 @@ export function PostsTab({
     column: "postedAt",
     direction: "descending",
   });
-  const [selectedPost, setSelectedPost] = useState<AnalyticsPostRow | null>(null);
+  const [selectedPost, setSelectedPost] = useState<SharedPostRow | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [detailAttempt, setDetailAttempt] = useState(0);
   const lastTrigger = useRef<HTMLButtonElement>(null);
@@ -70,13 +123,11 @@ export function PostsTab({
     label: creator.name,
   }));
   const queryArgs = {
-    campaignId,
     ...(debouncedSearch ? { search: debouncedSearch } : {}),
     ...(creatorId !== "all" ? { creatorId: creatorId as Id<"creators"> } : {}),
-    sort: sort.column,
     direction: sort.direction === "ascending" ? ("asc" as const) : ("desc" as const),
   };
-  const resetKey = JSON.stringify(queryArgs);
+  const resetKey = JSON.stringify([scope, queryArgs, sort.column]);
   const [pagination, setPagination] = useState<{
     key: string;
     cursors: (string | null)[];
@@ -85,18 +136,44 @@ export function PostsTab({
   const position =
     pagination.key === resetKey ? pagination : { key: resetKey, cursors: [null], index: 0 };
   // Retain page metadata (matched count / partial results) alongside opaque cursor pagination.
-  const result = useQuery(
+  const invalidSearch = Boolean(searchError) || debouncedSearch.length > 200;
+  const paginationOpts = { numItems: 20, cursor: position.cursors[position.index] };
+  const campaignResult = useQuery(
     api.campaignAnalytics.listPosts,
-    searchError || debouncedSearch.length > 200
+    scope.kind !== "campaign" || invalidSearch
       ? "skip"
       : {
           ...queryArgs,
-          paginationOpts: { numItems: 20, cursor: position.cursors[position.index] },
+          campaignId: scope.campaignId,
+          sort: sort.column === "campaign" ? "opportunity" : sort.column,
+          paginationOpts,
         },
   );
+  const companyResult = useUncachedQuery(
+    api.companyAnalytics.listPosts,
+    scope.kind !== "company" || invalidSearch
+      ? "skip"
+      : {
+          ...queryArgs,
+          campaignId: scope.campaignId,
+          from: scope.from,
+          ...(scope.to === undefined ? {} : { to: scope.to }),
+          sort: sort.column === "opportunity" ? "campaign" : sort.column,
+          paginationOpts,
+        },
+  );
+  const result = scope.kind === "company" ? companyResult : campaignResult;
   const posts = result?.page ?? [];
   const searching = normalizedSearch !== debouncedSearch;
   const loading = !searchError && (result === undefined || searching);
+  const groupColumn = scope.kind === "company" ? "campaign" : "opportunity";
+  const groupTitle = (post: SharedPostRow) =>
+    scope.kind === "company"
+      ? (post.campaign?.title ?? "Unavailable campaign")
+      : post.opportunity.title;
+  const tableTitle = scope.kind === "company" ? "Company posts" : "Campaign posts";
+  const selectedCampaignId =
+    scope.kind === "campaign" ? scope.campaignId : selectedPost?.campaign?.id;
 
   function resetPagination() {
     setPagination({ key: "", cursors: [null], index: 0 });
@@ -111,7 +188,7 @@ export function PostsTab({
     }));
   }
 
-  function openDetails(post: AnalyticsPostRow, trigger: HTMLButtonElement | null) {
+  function openDetails(post: SharedPostRow, trigger: HTMLButtonElement | null) {
     lastTrigger.current = trigger;
     setSelectedPost(post);
     setDetailsOpen(true);
@@ -169,7 +246,8 @@ export function PostsTab({
       <TableCard
         bare
         hideTitle
-        title="Campaign posts"
+        data-analytics-table="posts"
+        title={tableTitle}
         count={result?.totalCount ?? 0}
         className="min-w-0 [&_table]:min-w-[960px]"
       >
@@ -190,10 +268,10 @@ export function PostsTab({
           </TableHead>
           <TableHead
             className="w-[22%]"
-            sort={columnSort("opportunity")}
-            onSort={() => sortBy("opportunity")}
+            sort={columnSort(groupColumn)}
+            onSort={() => sortBy(groupColumn)}
           >
-            Opportunity
+            {scope.kind === "company" ? "Campaign" : "Opportunity"}
           </TableHead>
           <TableHead
             className="w-[16%]"
@@ -249,7 +327,7 @@ export function PostsTab({
                 >
                   {post.creator.name}
                 </TableCell>
-                <TableCell title={post.opportunity.title}>{post.opportunity.title}</TableCell>
+                <TableCell title={groupTitle(post)}>{groupTitle(post)}</TableCell>
                 <TableCell>
                   {post.postedAt === null ? (
                     "—"
@@ -282,7 +360,7 @@ export function PostsTab({
         </div>
       )}
       {!searchError && (position.index > 0 || (result && !result.isDone)) && (
-        <nav aria-label="Campaign posts pages" className="flex items-center justify-center gap-3">
+        <nav aria-label={`${tableTitle} pages`} className="flex items-center justify-center gap-3">
           <Button
             variant="secondary-subtle"
             size="sm"
@@ -317,7 +395,7 @@ export function PostsTab({
           </Button>
         </nav>
       )}
-      {selectedPost && detailsOpen && (
+      {selectedPost && selectedCampaignId && detailsOpen && (
         <ErrorBoundary
           key={`${selectedPost.id}:${detailAttempt}`}
           fallback={() => (
@@ -335,7 +413,7 @@ export function PostsTab({
           )}
         >
           <AnalyticsPostDetail
-            campaignId={campaignId}
+            campaignId={selectedCampaignId}
             postId={selectedPost.id}
             title={selectedPost.title}
             currency={data.currency}

@@ -690,6 +690,70 @@ admins get the dispute action. The existing `assignments.get`, `deliverables.lis
 `opportunities.get`, and `disputes.create` operations independently enforce access.
 Analytics never returns provider tokens, payout source keys, or payment credentials.
 
+## Company-wide analytics
+
+`companyAnalytics` reuses the campaign money, identity, and historical-counter
+helpers. Its four company-only read queries derive the company from the caller's
+active membership; no caller-supplied company ID is accepted. An optional
+`campaignId` is ownership-checked before any campaign-indexed read. Company
+members and admins can read; creator, inactive, and unauthenticated callers cannot.
+
+| Query                | Inputs                                                                                  | Result                                                                                                                                        |
+| -------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `overview`           | Optional `campaignId`, `from` (nullable), `to`                                          | USD spend/components, shared campaign budgets, current-post metrics, campaign breakdown, creator and campaign filters, freshness/completeness |
+| `spendHistory`       | Optional `campaignId`; UTC day-boundary `from`/`to`, up to 84 days                      | Successful transfers grouped into UTC Monday weeks                                                                                            |
+| `performanceHistory` | Same range; optional nullable `postedFrom`                                              | Daily recorded cumulative totals for the chosen publication cohort                                                                            |
+| `listPosts`          | Overview period/scope plus `paginationOpts`, `search`, `creatorId`, `sort`, `direction` | Current verified posts with campaign identity, filtered and globally sorted before paging                                                     |
+
+**Period semantics.** Omitted/null `from` means all earlier retained history; omitted
+`to` means no upper bound. Explicit timestamps define a half-open `[from, to)`
+interval. The frontend supplies UTC week/month boundaries. Performance and Posts
+select current verified active posts by `postedAt`, then show their latest stored
+counters. This is a publication cohort, not engagement gained during the period.
+Successful payment totals and post-row Spent instead select by `transferredAt`.
+A historical post may contribute spend without contributing current performance.
+The post detail remains the existing lifetime campaign detail, so its successful
+payment total can differ from a period-filtered list row.
+
+The Spend chart's range is independent of the page Period filter. Performance
+history takes `postedFrom` for that filter and `from`/`to` for its chart window;
+it adds the selected posts' last recorded totals as of each UTC day's end.
+The campaign selector lists the company's non-draft campaigns independently of
+the selected period/campaign. Budget totals and accepted creator counts are
+campaign-level values, not period allocations. Each campaign's Budget used is its
+period's successful payments divided by that campaign's own shared budget.
+A deleted or otherwise unavailable historical campaign retains its successful
+company-scoped payments under “Unavailable campaign”, with unknown budget.
+
+**Bounds and incomplete data.** The company endpoints share caps of 100 non-draft
+campaigns, 200 current posts, 1,000 successful transfers, 500 assignments, and 6,000
+history observations per request; these limits are not multiplied by campaign
+count. Transfers use the company/payment-status/transfer-time index (or the
+existing campaign counterpart), applying selected dates before the cap. An
+indexed sentinel catches undated or negative-dated transfers that cannot be
+assigned to a period. Current-post date filtering follows the shared bounded
+post read because posts are indexed by campaign/active/verified, not publication
+time. Matching rows beyond that read remain partial rather than exact zeros.
+
+Truncated or invalid payment reads return null overview, breakdown, and post money
+amounts; an indexed existence check can still prove zero for a post that has never
+received a successful transfer. Missing recorded components remain null while a
+known successful gross amount stays available. Incomplete post/catalog reads
+return unknown aggregate counters/freshness, and incomplete campaign budgets are
+null. A missing publication date cannot silently certify a period's metrics as
+zero. `isPartial` remains visible for bounded results, and retained row/count
+values are only the visible subset. Pagination binds the company, campaign,
+period, search, creator, sort, and direction; cursor IDs only intersect already
+authorized records and never authorize additional database reads.
+
+No company-wide query fetches X, creates financial obligations, or changes lifecycle
+rules. The unchanged 32-day per-post collection window, 30-day earnings window,
+post-close verification, passive timestamp, and cumulative history behavior are
+shared with Campaign analytics. Tests cover cross-company denial, period and
+campaign filtering, deleted historical parents, incremental payment components,
+unknown/capped totals, pagination, shared history limits, and full-cap transactions
+with distinct post parents and unavailable historical campaigns.
+
 ## Campaign creators
 
 `assignments.listCampaignCreators` returns one row per creator on a campaign for the

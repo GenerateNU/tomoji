@@ -26,6 +26,7 @@ import {
   type CompanyApplicationTab,
 } from "../lib/company-application-status";
 import { formatAppliedDate } from "../lib/format";
+import { ApplicantPrefetch } from "../hooks/use-applicant-details";
 import { CompanyApplicationModal } from "./company-application-modal";
 
 const PAGE_SIZE = 25;
@@ -69,6 +70,9 @@ export function CompanyApplications({
     direction: "descending",
   });
   const [open, setOpen] = useState<Row | null>(null);
+  // The row under the pointer or focus. Its details load before the click, so
+  // the modal usually opens with the whole profile already in the cache.
+  const [warm, setWarm] = useState<Row | null>(null);
 
   const debouncedSearch = useDebouncedValue(search, 300);
   const { data: counts } = useStableQuery(api.applications.tabCountsForCompany, {});
@@ -169,6 +173,8 @@ export function CompanyApplications({
                   <TableRow
                     key={row.applicationId}
                     onClick={() => setOpen(row)}
+                    onPointerEnter={() => setWarm(row)}
+                    onFocus={() => setWarm(row)}
                     className="cursor-pointer"
                   >
                     <TableCell type="custom" className="text-body">
@@ -218,6 +224,7 @@ export function CompanyApplications({
         </TabsContent>
       </Tabs>
 
+      {warm && <ApplicantPrefetch applicant={warm} />}
       <CompanyApplicationModal
         row={open}
         onOpenChange={(next: boolean) => {

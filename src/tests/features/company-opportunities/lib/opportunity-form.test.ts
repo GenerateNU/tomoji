@@ -103,6 +103,25 @@ describe("validateOpportunityStep", () => {
     expect(Object.keys(errors).sort()).toEqual(["description", "title"]);
   });
 
+  it("uses the hi-fi wording for missing basics and eligibility", () => {
+    expect(validateOpportunityStep(EMPTY_OPPORTUNITY_FORM, "basics", { now })).toEqual({
+      title: "Give your opportunity a name",
+      description: "Add a description for your opportunity",
+    });
+    const errors = validateOpportunityStep(
+      { ...filled, niches: [], skills: [], minFollowerRange: "", maxSlots: "", deadlineDate: "" },
+      "application",
+      { now },
+    );
+    expect(errors).toMatchObject({
+      niches: "Select at least one niche",
+      skills: "Select at least one skill",
+      minFollowerRange: "Select a follower range",
+      maxSlots: "Enter how many spots are available",
+      deadlineDate: "Choose a deadline",
+    });
+  });
+
   it("requires the niches, skills and follower count creators are judged on", () => {
     const errors = validateOpportunityStep(
       { ...filled, niches: [], skills: [], minFollowerRange: "" },

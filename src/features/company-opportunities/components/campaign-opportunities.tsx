@@ -37,6 +37,14 @@ import { OpportunityCard } from "./opportunity-card";
 
 const PAGE_SIZE = 12;
 
+/** Each tab's empty state, worded like the hi-fi's "No past opportunities". */
+const EMPTY: Record<OpportunityTab, string> = {
+  open: "No live opportunities",
+  draft: "No draft opportunities",
+  paused: "No paused opportunities",
+  closed: "No past opportunities",
+};
+
 const CELL = "py-4 text-body";
 
 type RowOpportunity = Parameters<typeof OpportunityCard>[0]["opportunity"];
@@ -173,7 +181,7 @@ export function CampaignOpportunities({
               ))}
             </div>
           ) : results.length === 0 ? (
-            <EmptyState className="py-24">No opportunities to show</EmptyState>
+            <EmptyState className="py-24">{EMPTY[tab]}</EmptyState>
           ) : view === "grid" ? (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {results.map((opportunity) => (

@@ -20,6 +20,15 @@ const LABELS: Record<Doc<"applications">["status"], StatusTag> = {
   opportunityClosed: { label: "Opportunity closed", tone: "neutral" },
 };
 
+/** "Dec 2, 2026", as in the hi-fi. */
+export function formatAppliedDate(appliedAt: number): string {
+  return new Date(appliedAt).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
+}
+
 export function companyApplicationStatusTag(status: Doc<"applications">["status"]): StatusTag {
   return LABELS[status];
 }

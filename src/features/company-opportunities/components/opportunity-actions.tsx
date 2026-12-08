@@ -39,8 +39,9 @@ const LIFECYCLE: Record<
     icon: IconComponent;
     destructive?: boolean;
     title: string;
-    description: string;
-    /** The confirm button, when the menu label would clash with "Cancel". */
+    /** Given the opportunity title, for confirmations that name it. */
+    description: string | ((title: string) => string);
+    /** The confirm button; without one it reads "Yes". */
     confirmLabel?: string;
     confirmVariant: ComponentProps<typeof Button>["variant"];
     done: string;
@@ -57,10 +58,10 @@ const LIFECYCLE: Record<
   pause: {
     label: "Pause opportunity",
     icon: RiPauseCircleLine,
-    title: "Are you sure you want to pause this opportunity?",
-    description:
-      "Creators won’t be able to find or apply to it until you resume it. Creators already taking part keep going.",
-    confirmVariant: "secondary",
+    title: "Pause opportunity?",
+    description: (title) => `${title} is hidden from creators until you resume it.`,
+    confirmLabel: "Pause opportunity",
+    confirmVariant: "destructive",
     done: "is paused",
   },
   resume: {
@@ -75,10 +76,10 @@ const LIFECYCLE: Record<
     label: "End opportunity",
     icon: RiStopCircleLine,
     destructive: true,
-    title: "Are you sure you want to end this opportunity?",
-    description:
-      "It closes for good: no one new can apply, and waiting applicants are told it ended. Creators already taking part keep their work and pay.",
-    confirmVariant: "destructive-subtle",
+    title: "End opportunity?",
+    description: (title) => `${title} closes for good and can’t be reopened.`,
+    confirmLabel: "End opportunity",
+    confirmVariant: "destructive",
     done: "has ended",
   },
   remove: {
@@ -245,9 +246,15 @@ export function OpportunityActions({
             if (!open) setConfirming(null);
           }}
           title={current.title}
-          description={current.description}
-          confirmLabel={current.confirmLabel ?? current.label}
+          description={
+            typeof current.description === "function"
+              ? current.description(opportunity.title)
+              : current.description
+          }
+          confirmLabel={current.confirmLabel}
           confirmVariant={current.confirmVariant}
+          cancelVariant="secondary-subtle"
+          className="sm:max-w-104"
           pending={pending}
           error={error}
           onConfirm={() => run(confirming)}

@@ -40,7 +40,7 @@ export function AssignmentPicker({
     <div className="group flex flex-col gap-2">
       <Label htmlFor={inputId} className="gap-0.5">
         Assignment
-        <span aria-hidden className="text-gray-500">
+        <span aria-hidden className="text-red-600">
           *
         </span>
       </Label>
@@ -65,6 +65,7 @@ export function AssignmentPicker({
           <Combobox.Input
             id={inputId}
             placeholder="Search by company name"
+            aria-required
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? messageId : undefined}
             className="w-full min-w-0 bg-transparent text-body font-normal text-gray-950 outline-none placeholder:text-gray-400"

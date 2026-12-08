@@ -19,9 +19,6 @@ import { EvidenceField } from "./evidence-field";
 const TITLE_MAX = 200;
 const DESCRIPTION_MAX = 1000;
 
-// The design's required markers are gray.
-const grayRequiredMark = "[&_label>span]:text-gray-500";
-
 type Errors = Partial<Record<"assignment" | "title" | "description" | "evidence", string>>;
 
 type Upload = ReturnType<typeof createMediaUpload>;
@@ -98,7 +95,6 @@ function CreateDisputeForm({
     if (!assignmentId) next.assignment = "Choose the assignment this dispute is about";
     if (!title.trim()) next.title = "Add a title for your dispute";
     if (!description.trim()) next.description = "Describe what's wrong";
-    if (evidence.length === 0) next.evidence = "Upload at least one file as evidence";
     setErrors(next);
     if (!assignmentId || Object.values(next).some(Boolean)) return;
 
@@ -127,7 +123,7 @@ function CreateDisputeForm({
         reason: "other",
         customReason: title.trim(),
         description: description.trim(),
-        evidenceMediaIds,
+        evidenceMediaIds: evidenceMediaIds.length > 0 ? evidenceMediaIds : undefined,
       });
       onCreated({ disputeId, companyName: assignment?.companyName ?? "" });
     } catch (error) {
@@ -178,7 +174,6 @@ function CreateDisputeForm({
             clearError("title");
           }}
           error={errors.title}
-          className={grayRequiredMark}
         />
         <TextAreaField
           label="Describe your dispute"
@@ -191,10 +186,8 @@ function CreateDisputeForm({
             clearError("description");
           }}
           error={errors.description}
-          className={grayRequiredMark}
         />
         <EvidenceField
-          required
           files={evidence}
           onFilesChange={(files) => {
             setEvidence(files);

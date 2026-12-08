@@ -344,6 +344,9 @@ test("Open dispute asks why, then holds the payment", async ({ page }) => {
   // Clicking the preview opens it in the same full-screen viewer.
   await confirm.getByRole("button", { name: "Expand post-removed.png" }).click();
   await expect(page.getByRole("dialog", { name: "post-removed.png" })).toBeVisible();
+  // One file still shows its counter, so the viewer always looks the same.
+  await expect(page.getByText("1 / 1")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next file" })).toHaveCount(0);
   await expect(confirm).toBeHidden();
   await page.getByRole("button", { name: "Close" }).click();
   await expect(page.getByRole("dialog", { name: "post-removed.png" })).toHaveCount(0);

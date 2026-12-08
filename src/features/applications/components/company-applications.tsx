@@ -4,6 +4,7 @@ import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import { useMemo, useState } from "react";
 import { RiSearchLine } from "@remixicon/react";
+import { ErrorBoundary } from "@/components/error-boundary";
 import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
 import { Avatar, getInitials } from "@/components/ui/avatar";
@@ -224,7 +225,14 @@ export function CompanyApplications({
         </TabsContent>
       </Tabs>
 
-      {warm && <ApplicantPrefetch applicant={warm} />}
+      {/* Prefetching is speculative: a profile that can't load (say the creator
+          deactivated) must not take the page down just because the row was
+          hovered. Keyed so the next row gets a fresh boundary. */}
+      {warm && (
+        <ErrorBoundary key={warm.applicationId} fallback={() => null}>
+          <ApplicantPrefetch applicant={warm} />
+        </ErrorBoundary>
+      )}
       <CompanyApplicationModal
         row={open}
         onOpenChange={(next: boolean) => {

@@ -250,6 +250,42 @@ its own error boundary, so one failed read shows Retry in that card only.
   "In review", "Approved") instead of the design's "Due in N days". "Changes needed" is
   the one the creator must act on, so its icon and tag are red.
 
+### Company analytics
+
+The company's global Analytics navigation opens `/analytics`. Both company admins
+and members can read it; creator and operator accounts see an account-type notice.
+The page follows the [company sandbox](https://tomoji-sandbox.abrams-ni.workers.dev/ohani/company/analytics?data=first)
+and reads `companyAnalytics.overview`, `spendHistory`, `performanceHistory`, and
+`listPosts`. Campaign Analytics and Company Analytics share their summary cards,
+charts, breakdown tables, metric selectors, and post-details dialog. Company rows
+break down by campaign and use each campaign's own budget; the top budget is the
+sum of the selected campaigns' budgets. Missing budgets or incomplete payments
+display unavailable amounts/progress instead of invented zeros.
+
+Campaign selection scopes every tab and chart. Period defaults to **This week**;
+it also offers **This month** and **All time**. Calendar boundaries are UTC and a
+week starts Monday. Spend cards and breakdowns count successful transfers made
+during the period, including transfers for replaced posts. Performance and Posts
+use current verified posts published during that period, with their latest stored
+counters. A post's Spent column uses successful transfers during the selected
+period. Opening its details shows the post's full history and payment terms.
+**All time** also includes retained posts and successful transfers with unavailable
+dates; a calendar period cannot place those records and instead reports incomplete
+totals. Undated transfers still make weekly spend unavailable.
+
+The weekly spend chart has its own **Past 4/6/12 weeks** range, independent of the
+top Period filter. Performance charts cover the chosen week/month; **All time**
+totals include all retained posts, while their chart shows the latest six weeks
+with earlier known readings carried forward. Searches, creator filters, sorting,
+and pagination run on the server; changing the campaign or period resets the post
+filters and pagination. Empty, partial, loading, unavailable, and retry states are
+handled explicitly. Browser fixtures exercise these states without writing data
+or calling X.
+
+The page uses the same passive freshness label and **32-day per-post collection**
+behavior as Campaign Analytics. It adds no refresh action, collection jobs,
+campaign-closing restrictions, or changes to earnings calculations.
+
 ### Campaign analytics
 
 `/campaigns/[campaignId]/analytics` opens the campaign's Spend, Performance, and
@@ -257,8 +293,8 @@ Posts tabs. This frontend follows the [designer sandbox](https://tomoji-sandbox.
 which supersedes the earlier Figma analytics frames. The shared campaign workspace
 reads `campaigns.get` and checks the company account before rendering opportunities
 or analytics. Campaign detail routes use a compact global navigation rail without
-changing the saved sidebar preference. The global company Analytics item remains
-disabled; this page covers one campaign.
+changing the saved sidebar preference. The global company Analytics item opens
+`/analytics`, which covers the company across campaigns.
 
 The campaign content surface carries the page shadow beside the secondary navigation.
 Analytics uses the sandbox's bundled Host Grotesk font (including portaled dialogs),

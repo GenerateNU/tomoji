@@ -68,10 +68,10 @@ export function BudgetProgress({
   label,
 }: {
   spent: number | null;
-  budget: number;
+  budget: number | null;
   label: string;
 }) {
-  if (spent === null || budget <= 0)
+  if (spent === null || budget === null || budget <= 0)
     return (
       <span aria-label={`${label} unavailable`} className="text-body-sm text-gray-500">
         —

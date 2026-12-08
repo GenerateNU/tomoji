@@ -21,7 +21,7 @@ import {
 
 const DAY = 86_400_000;
 const WEEK = 7 * DAY;
-const SNAPSHOT_LIMIT = 6_000;
+export const SNAPSHOT_LIMIT = 6_000;
 
 export function requireAnalyticsRange({ from, to }: Pick<AnalyticsRange, "from" | "to">) {
   if (
@@ -38,7 +38,7 @@ export function requireAnalyticsRange({ from, to }: Pick<AnalyticsRange, "from" 
 }
 
 /** UTC Mondays give one consistent chart boundary independent of the viewer's locale. */
-function weekStart(at: number) {
+export function weekStart(at: number) {
   const day = new Date(at).getUTCDay();
   return Math.floor(at / DAY) * DAY - ((day + 6) % 7) * DAY;
 }
@@ -102,7 +102,7 @@ export async function getCampaignSpendHistory(
 }
 
 type Observation = { at: number; metrics: Partial<Record<(typeof metricNames)[number], number>> };
-type HistoryBudget = { remaining: number; isPartial: boolean };
+export type HistoryBudget = { remaining: number; isPartial: boolean };
 
 function withinHistoryBudget<T>(rows: T[], budget: HistoryBudget) {
   const isComplete = rows.length <= budget.remaining;
@@ -129,7 +129,7 @@ export function analyticsHistoryWindow(
 type HistoryWindow = ReturnType<typeof analyticsHistoryWindow>;
 
 /** Merge real analytics readings with legacy views evidence; never backfill today's totals. */
-async function observationsForPost(
+export async function observationsForPost(
   ctx: QueryCtx,
   postId: Id<"posts">,
   range: Pick<AnalyticsRange, "from" | "to">,
@@ -252,7 +252,7 @@ function applyObservation(
 }
 
 /** Last recorded cumulative counters at each UTC day's end, never a daily activity delta. */
-function dailyRecordedTotals(
+export function dailyRecordedTotals(
   observations: Observation[],
   range: Pick<AnalyticsRange, "from" | "to">,
   viewsCompleteBefore: number,

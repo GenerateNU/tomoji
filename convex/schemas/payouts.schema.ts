@@ -50,6 +50,12 @@ export const payoutsTable = defineTable({
   ])
   .index("by_companyId_and_reviewRequestedAt", ["companyId", "reviewRequestedAt"])
   .index("by_companyId_and_transferredAt", ["companyId", "transferredAt"])
+  // Company Analytics filters successful transfer dates before applying its shared read bound.
+  .index("by_companyId_and_paymentStatus_and_transferredAt", [
+    "companyId",
+    "paymentStatus",
+    "transferredAt",
+  ])
   .index("by_companyId_and_approvalStatus_and_reviewRequestedAt", [
     "companyId",
     "approvalStatus",

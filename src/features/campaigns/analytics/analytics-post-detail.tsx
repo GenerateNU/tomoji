@@ -3,7 +3,9 @@
 import { useId, useState, type RefObject } from "react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
-import { useQuery } from "convex-helpers/react/cache/hooks";
+// Post-detail retries remount their boundary; cached failed reads would prevent recovery.
+// eslint-disable-next-line no-restricted-imports
+import { useQuery } from "convex/react";
 import {
   RiExternalLinkLine,
   RiFileCopyLine,

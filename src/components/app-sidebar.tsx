@@ -132,7 +132,13 @@ export const companyNavItems = [
     activeIcon: RiPlayLargeFill,
     href: "/submissions",
   },
-  { id: "analytics", label: "Analytics", icon: RiLineChartLine, activeIcon: RiLineChartFill },
+  {
+    id: "analytics",
+    label: "Analytics",
+    icon: RiLineChartLine,
+    activeIcon: RiLineChartFill,
+    href: "/analytics",
+  },
   {
     id: "payout",
     label: "Pay out",

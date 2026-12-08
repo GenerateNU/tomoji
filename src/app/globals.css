@@ -14,9 +14,92 @@
   font-display: swap;
 }
 
-body:has([data-campaign-section="analytics"]) {
+body:has([data-campaign-section="analytics"]),
+body:has([data-company-analytics]) {
   --font-host-grotesk: "Host Grotesk Analytics", sans-serif;
   font-family: var(--font-host-grotesk);
+}
+
+/* Company analytics uses the sandbox's wider, larger table rows. Keep the
+   campaign tables unchanged, and expand the scroll wrapper rather than clipping
+   the first/last cells' padding with a negative margin on the table itself. */
+[data-company-analytics] {
+  [data-slot="table-container"]:has(> [data-analytics-table]) {
+    margin-inline: -0.75rem;
+    width: calc(100% + 1.5rem);
+  }
+
+  [data-analytics-table] {
+    border-collapse: separate;
+    border-spacing: 0;
+
+    th {
+      padding: 0.5rem 0.75rem;
+      font-size: 0.875rem;
+      line-height: normal;
+    }
+
+    td {
+      padding: 0.75rem;
+      font-size: 1rem;
+      line-height: normal;
+    }
+  }
+
+  [data-analytics-table="spend"] {
+    th {
+      width: 12.5%;
+    }
+
+    th:first-child {
+      width: 28%;
+    }
+
+    :is(th, td):nth-child(n + 2):nth-child(-n + 5) {
+      text-align: right;
+    }
+
+    :is(th, td):last-child {
+      width: 22%;
+      padding-left: 2rem;
+    }
+  }
+
+  [data-analytics-table="performance"] {
+    th {
+      width: 13.5%;
+    }
+
+    th:first-child {
+      width: 28%;
+    }
+
+    th:last-child {
+      width: 18%;
+    }
+
+    :is(th, td):not(:first-child) {
+      text-align: right;
+    }
+  }
+
+  [data-analytics-table="posts"] {
+    th:first-child {
+      width: 26%;
+    }
+
+    th:nth-child(3) {
+      width: 18%;
+    }
+
+    :is(th, td):nth-last-child(-n + 2) {
+      text-align: right;
+    }
+
+    td:first-child button {
+      font-weight: normal;
+    }
+  }
 }
 
 @theme inline {

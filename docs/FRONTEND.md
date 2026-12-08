@@ -134,7 +134,24 @@ follower range, and the measured post count and average likes from
 `creators.myStats`. The same component serves a company reading someone else's
 profile, from `creators.stats`, so both sides read the same numbers. Measured
 figures show a skeleton while they load, and an em-dash where nothing has been
-recorded; only the post count is ever a real zero. Country, language, niche, and
+recorded; only the post count is ever a real zero.
+
+Below the tiles, `CreatorViewActivity` draws 24 Monday-aligned weeks of daily
+view accrual from `creators.myViewActivity`, GitHub-style. A cell is the average
+new views **per post** that day, not the day's total: dividing by the posts
+actually read keeps the grid about how the work performed rather than how much
+of it there is, so a creator with thirty posts doesn't outshade one with three
+regardless of how either is doing. The query returns the total and the post
+count; the average is derived for display, and the CSV carries all three. The browser computes
+the window and passes its own time zone, so days are cut on the reader's
+midnights; the window ends at the start of tomorrow rather than this instant, so
+the query argument holds still for the whole day. Cell shading uses
+`quartileThresholds`, which splits the days that saw something into four even
+steps — quarters of the maximum would flatten every ordinary day next to one
+viral post. A day with no reading stays blank and reads as "No reading", which
+is not the same as a day that brought no views. The grid is drawn even when
+nothing has been measured, scrolls sideways below 32rem, and exports the
+measured days as CSV. Country, language, niche, and
 skill options reuse the shared predefined catalogs bundled with the app.
 The profile editor keeps space below its fixed header while fields scroll. Date of
 birth uses separate month, day, and year inputs with fixed slash separators and

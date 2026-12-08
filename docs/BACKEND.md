@@ -325,6 +325,31 @@ things and the UI shows them differently.
 that `get` hides. Stats are their own route rather than part of `creators.get`,
 so listing profiles doesn't read every creator's posts.
 
+### View activity
+
+`getCreatorViewActivity` returns the creator's daily view accrual: for each
+calendar day, how many new views their posts gained and how many of those posts
+were read. Both come back raw: the profile grid shades the average of the two,
+but the query keeps them separate so a caller can total, average or weigh them
+as it needs. Accrual is the rise between consecutive `postViewSnapshots` readings
+of the same post, so a day's figure follows when the sync actually ran rather
+than a fixed hour. A reading that goes backwards contributes nothing instead of
+a negative, matching the `metric_count_regressed` hold in earnings.
+
+Only days with a reading come back. A day missing from the result had no reading
+at all, which is not the same as a day that brought no new views, and the grid
+draws the two differently.
+
+The caller supplies `from`, `to` and an IANA `timeZone`, because a reading lands
+at whatever instant the sync happened and only the reader's browser knows which
+calendar day that is for them. The window may be up to a day longer than the 168
+the grid draws, since aligning it to local midnights crosses daylight-saving
+shifts. Reads are capped by the same post and snapshot budgets the company
+dashboard uses; `isPartial` says the totals are a lower bound.
+
+`creators.myViewActivity` is creator-only. A company browsing a creator sees the
+summary figures above, not the day-by-day history.
+
 ## Opportunity recommendations
 
 `opportunityScores` stores how well an open opportunity fits a creator, from 0 to 1.

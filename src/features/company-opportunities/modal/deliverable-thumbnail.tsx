@@ -30,7 +30,10 @@ export function DeliverableThumbnail({
     ({ mediaId }: { mediaId: Id<"mediaUploads"> }) => getExample({ deliverableId, mediaId }),
     [getExample, deliverableId],
   );
-  const image = usePrivateImage(exampleMediaIds?.[0], getImage, { shared: true });
+  // Not `shared`: that cache never evicts, and an example runs to 10 MiB with
+  // a different one per row. Mount-owned means the URL is revoked on unmount,
+  // at the cost of refetching when a row comes back.
+  const image = usePrivateImage(exampleMediaIds?.[0], getImage);
   return (
     <CompanyAvatar size={32} src={image.url} initials={title.trim().charAt(0).toUpperCase()} />
   );

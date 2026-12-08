@@ -284,6 +284,51 @@ test("onboarding selections collapse at rest and expand for keyboard removal", a
   expect(await page.evaluate(() => window.onboardingFixture.calls)).toEqual([]);
 });
 
+/** A 1×1 PNG, enough for the picker and the object-URL preview. */
+const PIXEL = {
+  name: "banner.png",
+  mimeType: "image/png",
+  buffer: Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+    "base64",
+  ),
+};
+
+for (const size of [
+  { name: "phone", width: 390, height: 844 },
+  { name: "desktop", width: 1470, height: 900 },
+]) {
+  test(`a company can upload its banner and logo on a ${size.name}`, async ({ page }, testInfo) => {
+    await page.setViewportSize(size);
+    await openStep(page, "profile-photo");
+
+    const banner = page.getByRole("button", { name: "Change banner", exact: true });
+    const logo = page.getByRole("button", { name: "Change profile picture", exact: true });
+    // One copy of the preview at a time, whichever fits the width.
+    await expect(banner).toHaveCount(1);
+    await expect(banner).toBeVisible();
+    await expect(logo).toHaveCount(1);
+    await expect(logo).toBeVisible();
+    await expect(page.getByRole("button", { name: "Later" })).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath(`onboarding-profile-photo-${size.name}.png`),
+      fullPage: true,
+    });
+
+    const chooser = page.waitForEvent("filechooser");
+    await banner.click();
+    await (await chooser).setFiles(PIXEL);
+
+    await expect(page.getByRole("button", { name: "Continue" })).toBeVisible();
+    await expect(
+      page.getByRole("article", { name: "Profile preview" }).locator("img").first(),
+    ).toBeVisible();
+    expect(
+      (await page.evaluate(() => window.onboardingFixture.calls)).map((call) => call.name),
+    ).toEqual(["media:requestUpload", "media:completeUpload"]);
+  });
+}
+
 test("captures the responsive onboarding steps", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openStep(page, "content");

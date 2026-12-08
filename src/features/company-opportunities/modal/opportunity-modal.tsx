@@ -427,7 +427,7 @@ function ExpandableText({ text }: { text: string }) {
             focusRing,
           )}
         >
-          {expanded ? "Show less" : "Show more"}
+          {expanded ? "See less" : "See more"}
         </button>
       ) : null}
     </div>

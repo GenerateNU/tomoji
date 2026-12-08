@@ -199,3 +199,14 @@ for (const viewport of [
     });
   });
 }
+
+test("the description and applications use the hi-fi labels", async ({ page }) => {
+  const opportunity = await openOpportunity(page, "?gated");
+  const toggle = opportunity.getByRole("button", { name: "See more", exact: true });
+  await toggle.click();
+  await expect(opportunity.getByRole("button", { name: "See less", exact: true })).toBeVisible();
+  await opportunity.getByRole("tab", { name: /Applications/ }).click();
+  await expect(
+    opportunity.getByRole("columnheader", { name: "Date applied", exact: true }),
+  ).toBeVisible();
+});

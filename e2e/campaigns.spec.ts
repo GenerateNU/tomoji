@@ -283,12 +283,12 @@ test("captures the responsive campaign creation modal", async ({ page }) => {
 test("edits campaign details without sending retired scheduling fields", async ({ page }) => {
   await openCampaigns(page, "company", "/actions");
   await page.getByRole("button", { name: "Actions for Owala Pastels" }).click();
-  await page.getByRole("menuitem", { name: "Edit Campaign", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Edit campaign details", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("Start Date", { exact: true })).toHaveCount(0);
   await expect(dialog.getByLabel("End Date", { exact: true })).toHaveCount(0);
   await dialog.getByLabel("Budget", { exact: true }).fill("1500");
-  await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
+  await dialog.getByRole("button", { name: "Save Changes", exact: true }).click();
   await expect(dialog).toBeHidden();
   expect(await page.evaluate(() => window.campaignsFixture.operations)).toEqual([
     {
@@ -305,7 +305,7 @@ test("edits campaign details without sending retired scheduling fields", async (
 
 async function openEndCampaign(page: Page) {
   await page.getByRole("button", { name: "Actions for Owala Pastels" }).click();
-  await page.getByRole("menuitem", { name: "End Campaign" }).click();
+  await page.getByRole("menuitem", { name: "End campaign", exact: true }).click();
   return page.getByRole("dialog");
 }
 
@@ -328,11 +328,11 @@ test("ending a campaign keeps a cancellable confirmation on desktop and mobile",
 }) => {
   await openCampaigns(page, "company", "/actions");
   const dialog = await openEndCampaign(page);
-  await expect(dialog).toContainText("Existing assignments keep their terms.");
+  await expect(dialog).toContainText("Owala Pastels closes for good and can’t be reopened.");
   await expect(dialog.getByRole("button", { name: "End campaign", exact: true })).toBeEnabled();
   await expect(dialog.getByText(/32 days|Earliest end|Contact support/)).toHaveCount(0);
   const title = dialog.getByRole("heading", {
-    name: "Are you sure you want to end Owala Pastels?",
+    name: "End campaign?",
     exact: true,
   });
   await expect(title).toBeVisible();
@@ -342,7 +342,7 @@ test("ending a campaign keeps a cancellable confirmation on desktop and mobile",
     { name: "mobile", width: 390, height: 844 },
   ]) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    await expect(dialog.getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toBeVisible();
     await page.screenshot({
       path: test.info().outputPath(`campaign-close-confirmation-${viewport.name}.png`),

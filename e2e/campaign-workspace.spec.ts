@@ -79,13 +79,39 @@ test("ordinary campaign visits do not show the creation intro", async ({ page })
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("opportunity confirmations match the hi-fi pause and end copy", async ({ page }) => {
+  await openCampaign(page);
+  const menu = page.getByRole("button", { name: "Actions for Opus 5.5 - Web Dev", exact: true });
+  for (const [action, body] of [
+    ["Pause opportunity", "Opus 5.5 - Web Dev is hidden from creators until you resume it."],
+    ["End opportunity", "Opus 5.5 - Web Dev closes for good and can’t be reopened."],
+  ]) {
+    await menu.click();
+    await page.getByRole("menuitem", { name: action, exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: `${action}?`, exact: true });
+    await expect(dialog).toContainText(body);
+    await expect(dialog.getByRole("button", { name: action, exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Yes", exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: "Close", exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toBeHidden();
+  }
+});
+
 test("the shared workspace keeps the existing campaign actions usable", async ({ page }) => {
   await openCampaign(page);
   await page.getByRole("button", { name: "Actions for Opus 5.5", exact: true }).click();
-  await page.getByRole("menuitem", { name: "Edit Campaign", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Edit campaign details", exact: true }).click();
   await expect(page.getByRole("dialog", { name: /Edit Campaign/ })).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByRole("button", { name: "Actions for Opus 5.5", exact: true }).click();
-  await page.getByRole("menuitem", { name: "End Campaign", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: /Are you sure you want to end/ })).toBeVisible();
+  await page.getByRole("menuitem", { name: "End campaign", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "End campaign?", exact: true })).toBeVisible();
+});
+
+test("an empty tab names what it's missing", async ({ page }) => {
+  await openCampaign(page, "?empty");
+  await expect(page.getByText("No live opportunities", { exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: /Past/ }).click();
+  await expect(page.getByText("No past opportunities", { exact: true })).toBeVisible();
 });

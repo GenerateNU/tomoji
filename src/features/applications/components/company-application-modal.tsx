@@ -10,6 +10,8 @@ import { Modal } from "@/components/modal";
 import { Spinner } from "@/components/spinner";
 import { Avatar, getInitials } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { Tag } from "@/components/ui/badge";
+import { companyApplicationStatusTag, formatAppliedDate } from "../lib/company-application-status";
 import {
   ProfileChips,
   ProfileFact,
@@ -102,6 +104,13 @@ export function CompanyApplicationModal({
       onOpenChange={onOpenChange}
       title={row?.creatorName ?? ""}
       eyebrow={joined ? `Joined ${joined}` : undefined}
+      titleAddon={
+        row && !decidable ? (
+          <Tag tone={companyApplicationStatusTag(row.status).tone}>
+            {companyApplicationStatusTag(row.status).label}
+          </Tag>
+        ) : undefined
+      }
       className="max-w-2xl"
       footer={
         decidable ? (
@@ -173,8 +182,7 @@ export function CompanyApplicationModal({
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <p className="text-body-lg font-medium text-gray-950">Application note</p>
               <p className="text-body-sm text-gray-500">
-                {row?.campaignTitle} · Applied{" "}
-                {row && new Date(row.appliedAt).toLocaleDateString("en-US")}
+                {row?.campaignTitle} · Applied {row && formatAppliedDate(row.appliedAt)}
               </p>
             </div>
             <div className="rounded-sm bg-gray-50 p-4">

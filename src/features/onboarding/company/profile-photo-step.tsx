@@ -20,7 +20,10 @@ type Company = {
   bannerMediaId?: Id<"mediaUploads">;
 };
 
-/** The last step. Both images are optional, so Continue never waits on one. */
+/**
+ * The last step. Both images are optional, so the button reads "Later" until
+ * one is uploaded, and never waits on one.
+ */
 export function ProfilePhotoStep({ company }: { company: Company }) {
   const router = useRouter();
   const requestUpload = useAction(api.media.requestUpload);
@@ -31,6 +34,9 @@ export function ProfilePhotoStep({ company }: { company: Company }) {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [uploaded, setUploaded] = useState(false);
+  const hasImage =
+    uploaded || company.profilePictureMediaId !== undefined || company.bannerMediaId !== undefined;
 
   // The object URLs belong to this step, so they are released when it unmounts.
   useEffect(() => {
@@ -50,6 +56,7 @@ export function ProfilePhotoStep({ company }: { company: Company }) {
         setStatus(phase === "uploading" ? "Uploading your image…" : "Saving your image…"),
       );
       setStatus(null);
+      setUploaded(true);
     } catch {
       setError("We couldn't upload that image. Try again.");
       setStatus(null);
@@ -70,30 +77,38 @@ export function ProfilePhotoStep({ company }: { company: Company }) {
     }
   }
 
+  // Both copies of the preview take the same props, so they cannot drift apart.
+  const preview = {
+    name: company.name,
+    website: company.website ?? "",
+    description: company.description ?? "",
+    pictureMediaId: company.profilePictureMediaId,
+    bannerMediaId: company.bannerMediaId,
+    pictureUrl: previews["company-profile-picture"],
+    bannerUrl: previews["company-banner"],
+    uploading,
+    onPick: (kind: CompanyMediaKind, file: File) => void pick(kind, file),
+  };
+
   return (
     <OnboardingShell
       steps={COMPANY_LABELS}
       current={companyStepIndex("profile-photo")}
       align="top"
-      aside={
-        <CompanyPreview
-          name={company.name}
-          website={company.website ?? ""}
-          description={company.description ?? ""}
-          pictureMediaId={company.profilePictureMediaId}
-          bannerMediaId={company.bannerMediaId}
-          pictureUrl={previews["company-profile-picture"]}
-          bannerUrl={previews["company-banner"]}
-          uploading={uploading}
-          onPick={(kind, file) => void pick(kind, file)}
-        />
-      }
+      aside={<CompanyPreview {...preview} />}
     >
       <form noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-8">
         <StepHeading
           title="Customize your profile"
           description="Click your profile picture or banner in the preview to upload images and personalize your company profile."
         />
+
+        {/* The right-hand pane holds the preview from `lg` up and is hidden
+            below it, so on narrow screens the preview, and with it the only
+            way to upload, sits in the form instead. */}
+        <div className="lg:hidden">
+          <CompanyPreview {...preview} inline />
+        </div>
 
         {status !== null && (
           <p role="status" className="text-body-sm font-normal text-gray-500">
@@ -109,6 +124,7 @@ export function ProfilePhotoStep({ company }: { company: Company }) {
         <StepActions
           back={companyStepPath("description")}
           pending={pending || uploading}
+          label={hasImage ? "Continue" : "Later"}
           pendingLabel={uploading ? "Uploading…" : "Finishing…"}
         />
       </form>

@@ -67,6 +67,9 @@ function EditBadge({
  *
  * Passing `onPick` turns on the pencils, which is what the photo step uses to
  * let someone upload from the preview itself.
+ *
+ * `inline` drops the map backdrop and fills the column, for narrow screens
+ * where the preview sits in the form instead of the right-hand pane.
  */
 export function CompanyPreview({
   name,
@@ -78,7 +81,9 @@ export function CompanyPreview({
   bannerUrl,
   uploading = false,
   onPick,
+  inline = false,
 }: {
+  inline?: boolean;
   name: string;
   /** Shown in the first box, as typed. */
   website?: string;
@@ -101,22 +106,32 @@ export function CompanyPreview({
   const banner = bannerUrl ?? savedBanner?.url;
 
   return (
-    <div className="relative flex w-full max-w-2xl items-center justify-center overflow-hidden">
+    <div
+      className={cn(
+        "relative flex w-full items-center justify-center overflow-hidden",
+        !inline && "max-w-2xl",
+      )}
+    >
       {/* Scaled past the card so the map reads as a backdrop, the way the
           design shows it; the artwork is centred in its own file. */}
-      <Image
-        src="/onboarding/company-map.png"
-        alt=""
-        width={1728}
-        height={3037}
-        aria-hidden
-        priority
-        className="pointer-events-none absolute top-1/2 left-1/2 w-[100%] max-w-none -translate-x-1/2 -translate-y-1/2"
-      />
+      {!inline && (
+        <Image
+          src="/onboarding/company-map.png"
+          alt=""
+          width={1728}
+          height={3037}
+          aria-hidden
+          priority
+          className="pointer-events-none absolute top-1/2 left-1/2 w-[100%] max-w-none -translate-x-1/2 -translate-y-1/2"
+        />
+      )}
 
       <article
         aria-label="Profile preview"
-        className="relative my-8 w-full max-w-xs overflow-hidden rounded-lg bg-gray-0 shadow-tile"
+        className={cn(
+          "relative w-full overflow-hidden rounded-lg bg-gray-0",
+          inline ? "border border-gray-100" : "my-8 max-w-xs shadow-tile",
+        )}
       >
         <div className="relative h-36 w-full bg-gray-100">
           {banner !== undefined && (
@@ -172,7 +187,7 @@ export function CompanyPreview({
               </a>
             )}
           </div>
-          <div className="min-h-64 rounded-sm bg-gray-50 p-3">
+          <div className={cn("rounded-sm bg-gray-50 p-3", inline ? "min-h-24" : "min-h-64")}>
             {written !== "" && <p className="text-body-sm font-normal text-gray-700">{written}</p>}
           </div>
         </div>

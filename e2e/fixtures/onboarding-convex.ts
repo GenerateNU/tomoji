@@ -133,6 +133,19 @@ function operation(reference: FunctionReference<"mutation" | "action">) {
         notify();
         return profile;
       }
+      // The company photo step. The spec answers the S3 POST to this URL.
+      if (name === "media:requestUpload") {
+        return {
+          uploadId: "test-upload",
+          url: "http://onboarding.test/upload",
+          fields: {},
+          expiresAt: Date.now() + 60_000,
+        };
+      }
+      if (name === "media:completeUpload") {
+        return { mediaId: "test-media", kind: args.kind ?? "company-banner" };
+      }
+      if (name === "companies:completeOnboarding") return null;
       if (name === "xAccounts:start") {
         return { authorizationUrl: "https://x.example.test/authorize", expiresAt: Date.now() };
       }

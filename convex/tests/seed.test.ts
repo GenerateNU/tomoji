@@ -5,6 +5,7 @@ import { api, internal } from "../_generated/api";
 import type { TableNames } from "../_generated/dataModel";
 import schema from "../schema";
 import { getCreatorViewActivity } from "../models/creatorActivity";
+import { listEarningPosts } from "../models/posts";
 import { notificationTargetKind } from "../schemas/notifications.schema";
 import { expectApiError, seedUser } from "./helpers";
 
@@ -55,7 +56,10 @@ test("seeds demo tables without earnings evidence and preserves existing data on
   ]);
   expect(first.created).toBe(true);
 
-  expect(await t.mutation(internal.seed.run, {})).toEqual({ ...first, created: false });
+  expect(await t.mutation(internal.seed.run, {})).toEqual({
+    ...first,
+    created: false,
+  });
   expect(await countRows()).toEqual(counts);
   expect(await t.run((ctx) => ctx.db.get("creators", first.creatorId))).toBeTruthy();
   expect(
@@ -127,7 +131,12 @@ test("dev sign-ins see the same linked fixtures across creator and company scree
     "review",
   ]);
   const filters = await asCreator.query(api.assignments.listMineFilterOptions, {});
-  expect(filters.counts).toEqual({ notStarted: 1, review: 1, changesNeeded: 1, approved: 2 });
+  expect(filters.counts).toEqual({
+    notStarted: 1,
+    review: 1,
+    changesNeeded: 1,
+    approved: 2,
+  });
   const past = await asCreator.query(api.assignments.listMineSummaries, {
     phase: "past",
     paginationOpts,
@@ -144,7 +153,10 @@ test("dev sign-ins see the same linked fixtures across creator and company scree
     {
       status: "changesRequested",
       reviewerType: "ai",
-      aiReview: { status: "completed", failedCriteria: [{ id: "sponsorship" }] },
+      aiReview: {
+        status: "completed",
+        failedCriteria: [{ id: "sponsorship" }],
+      },
     },
   ]);
   const submissionId = drafts.page[0]._id;
@@ -165,7 +177,9 @@ test("dev sign-ins see the same linked fixtures across creator and company scree
     review: { status: "approved" },
   });
   expect(
-    await asCreator.query(api.submissions.get, { submissionId: pending.page[0]._id }),
+    await asCreator.query(api.submissions.get, {
+      submissionId: pending.page[0]._id,
+    }),
   ).toMatchObject({
     status: "approved",
   });
@@ -205,9 +219,15 @@ test("the larger demo catalog can be rerun and never introduces fake filled slot
   vi.stubEnv("TOMOJI_DEV_SEED", "true");
   const t = convexTest(schema, modules);
   await t.mutation(internal.seed.run, {});
-  expect(await t.mutation(internal.seed.more, { count: 3 })).toEqual({ added: 3 });
-  expect(await t.mutation(internal.seed.more, { count: 5 })).toEqual({ added: 2 });
-  expect(await t.mutation(internal.seed.more, { count: 3 })).toEqual({ added: 0 });
+  expect(await t.mutation(internal.seed.more, { count: 3 })).toEqual({
+    added: 3,
+  });
+  expect(await t.mutation(internal.seed.more, { count: 5 })).toEqual({
+    added: 2,
+  });
+  expect(await t.mutation(internal.seed.more, { count: 3 })).toEqual({
+    added: 0,
+  });
   const catalog = await t.run(async (ctx) => {
     const campaign = await ctx.db.query("campaigns").unique();
     return await ctx.db
@@ -238,7 +258,9 @@ test("reset preserves a campaign with the same name when it has no seed marker",
 
   expect(await t.run((ctx) => ctx.db.query("postViewSnapshots").collect())).not.toHaveLength(0);
 
-  expect(await t.mutation(internal.seed.clearDemo, {})).toMatchObject({ campaigns: 1 });
+  expect(await t.mutation(internal.seed.clearDemo, {})).toMatchObject({
+    campaigns: 1,
+  });
   expect(await t.run((ctx) => ctx.db.get("campaigns", campaignId))).toBeNull();
   expect(await t.run((ctx) => ctx.db.get("campaigns", unrelated))).not.toBeNull();
   // The seeded reading history goes with the post it describes, so reseeding
@@ -285,4 +307,161 @@ test("seeds every notification type whose page exists, with a target that exists
     const firstRead = mine.findIndex((n) => n.isRead);
     expect(mine.slice(firstRead).every((n) => n.isRead)).toBe(true);
   }
+});
+
+const dayMs = 86_400_000;
+const metrics = ["views", "likes", "comments", "reposts", "quotes"] as const;
+
+async function seedWithPosts(posts?: number) {
+  vi.stubEnv("TOMOJI_DEV_SEED", "true");
+  const t = convexTest(schema, modules);
+  const asCreator = await seedUser(t, { subject: "demo_viewer" });
+  await t.mutation(internal.seed.run, {
+    creatorEmail: "demo_viewer@example.com",
+  });
+  const result = posts === undefined ? undefined : await t.mutation(internal.seed.more, { posts });
+  return { t, asCreator, result };
+}
+
+const postTables = ["posts", "postViewSnapshots", "postMetricSnapshots", "payouts"] as const;
+const countPostTables = (t: ReturnType<typeof convexTest>) =>
+  t.run(async (ctx) =>
+    Promise.all(postTables.map(async (table) => (await ctx.db.query(table).collect()).length)),
+  );
+
+test("more with posts adds history-bearing posts and no catalog briefs", async () => {
+  const { t, result } = await seedWithPosts(4);
+  expect(result).toEqual({ added: 0, postsAdded: 4 });
+  const titles = await t.run(async (ctx) =>
+    (await ctx.db.query("opportunities").collect()).map((row) => row.title),
+  );
+  expect(titles.filter((title) => title.startsWith("[Catalog]"))).toHaveLength(0);
+  expect(titles.filter((title) => title.startsWith("[Posts]"))).toHaveLength(4);
+});
+
+test("the creator's post list includes the new posts next to the existing demo posts", async () => {
+  const { t, asCreator } = await seedWithPosts();
+  const before = await asCreator.query(api.posts.listMine, {});
+  await t.mutation(internal.seed.more, { posts: 4 });
+  const after = await asCreator.query(api.posts.listMine, {});
+  const added = after.posts.filter((post) => post.opportunityTitle.startsWith("[Posts]"));
+  expect(added).toHaveLength(4);
+  expect(after.posts).toHaveLength(before.posts.length + 4);
+  for (const post of before.posts)
+    expect(after.posts.map((row) => row.postId)).toContain(post.postId);
+  for (const post of added) expect(post.isVerified).toBe(true);
+});
+
+test("each new post's history of every metric adds up to its current counter", async () => {
+  const { asCreator } = await seedWithPosts(3);
+  const { posts } = await asCreator.query(api.posts.listMine, {});
+  const added = posts.filter((post) => post.opportunityTitle.startsWith("[Posts]"));
+  expect(added).toHaveLength(3);
+  for (const post of added) {
+    for (const metric of metrics) {
+      const history = await asCreator.query(api.posts.viewHistory, {
+        from: null,
+        postId: post.postId,
+        metric,
+      });
+      expect(history.views.length).toBeGreaterThan(0);
+      const sum = history.views.reduce((acc, point) => acc + point.amount, 0);
+      expect(sum).toBe(history.total);
+      expect(history.total).toBe(post[metric]);
+    }
+    const recent = await asCreator.query(api.posts.viewHistory, {
+      from: Date.now() - 30 * dayMs,
+      postId: post.postId,
+    });
+    expect(recent.total).toBeGreaterThan(0);
+  }
+});
+
+test("new posts earn backdated payouts that show up in the payout summary", async () => {
+  const { t, asCreator } = await seedWithPosts();
+  const existing = new Set(
+    await t.run(async (ctx) => (await ctx.db.query("payouts").collect()).map((row) => row._id)),
+  );
+  const summaryBefore = await asCreator.query(api.payouts.summary, {
+    from: Date.now() - 60 * dayMs,
+    previousFrom: null,
+  });
+  await t.mutation(internal.seed.more, { posts: 3 });
+  const created = await t.run(async (ctx) =>
+    (await ctx.db.query("payouts").collect()).filter((row) => !existing.has(row._id)),
+  );
+  expect(created.length).toBeGreaterThanOrEqual(3);
+  const now = Date.now();
+  for (const payout of created) {
+    expect(payout.reviewRequestedAt).toBeLessThan(now);
+    expect(payout.approvalStatus).toBe("approved");
+    expect(payout.paymentStatus).toBe("transferred");
+    expect(payout.deliverableId).toBeDefined();
+    expect(payout.amount).toBeGreaterThanOrEqual(1);
+  }
+  const summary = await asCreator.query(api.payouts.summary, {
+    from: Date.now() - 60 * dayMs,
+    previousFrom: null,
+  });
+  expect(summary.earnings.length).toBeGreaterThanOrEqual(summaryBefore.earnings.length + 1);
+  expect(summary.total).toBeGreaterThan(summaryBefore.total);
+});
+
+test("rerunning more with posts is idempotent and a larger count adds only the difference", async () => {
+  const { t } = await seedWithPosts(4);
+  const counts = await countPostTables(t);
+  expect(await t.mutation(internal.seed.more, { posts: 4 })).toEqual({
+    added: 0,
+    postsAdded: 0,
+  });
+  expect(await countPostTables(t)).toEqual(counts);
+  expect(await t.mutation(internal.seed.more, { posts: 6 })).toEqual({
+    added: 0,
+    postsAdded: 2,
+  });
+});
+
+test.each([0, 21, 1.5])("more rejects %s as a post count", async (posts) => {
+  const { t } = await seedWithPosts();
+  await expectApiError(
+    () => t.mutation(internal.seed.more, { posts }),
+    "invalid_state",
+    "invalid_seed_post_count",
+  );
+});
+
+test("seeded posts stay inert: no earnings evidence and nothing scheduled", async () => {
+  const { t } = await seedWithPosts(4);
+  const state = await t.run(async (ctx) => ({
+    collection: await listEarningPosts(ctx, Date.now(), {
+      numItems: 100,
+      cursor: null,
+    }),
+    deliverableEarnings: await ctx.db.query("deliverableEarnings").collect(),
+    earningCalculations: await ctx.db.query("earningCalculations").collect(),
+    earningsSchedules: await ctx.db.query("earningsSchedules").collect(),
+    scheduled: await ctx.db.system.query("_scheduled_functions").collect(),
+  }));
+  expect(state.collection.page).toEqual([]);
+  expect(state.deliverableEarnings).toEqual([]);
+  expect(state.earningCalculations).toEqual([]);
+  expect(state.earningsSchedules).toEqual([]);
+  expect(state.scheduled).toEqual([]);
+});
+
+test("clearDemo removes the seeded post history, payouts and briefs", async () => {
+  const { t } = await seedWithPosts(3);
+  await t.mutation(internal.seed.clearDemo, {});
+  const left = await t.run(async (ctx) => ({
+    metrics: await ctx.db.query("postMetricSnapshots").collect(),
+    views: await ctx.db.query("postViewSnapshots").collect(),
+    payouts: await ctx.db.query("payouts").collect(),
+    opportunities: (await ctx.db.query("opportunities").collect()).filter((row) =>
+      row.title.startsWith("[Posts]"),
+    ),
+  }));
+  expect(left.metrics).toEqual([]);
+  expect(left.views).toEqual([]);
+  expect(left.payouts).toEqual([]);
+  expect(left.opportunities).toEqual([]);
 });

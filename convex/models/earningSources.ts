@@ -145,6 +145,10 @@ export const postViewObservation = v.object({
   postId: v.id("posts"),
   observedAt: v.number(),
   views: v.number(),
+  likes: v.optional(v.number()),
+  comments: v.optional(v.number()),
+  reposts: v.optional(v.number()),
+  quotes: v.optional(v.number()),
   sourceKey: v.string(),
 });
 
@@ -266,7 +270,10 @@ export async function recordPostViewSnapshot(
     args.observedAt < 0 ||
     args.observedAt > now ||
     !Number.isSafeInteger(args.views) ||
-    args.views < 0
+    args.views < 0 ||
+    [args.likes, args.comments, args.reposts, args.quotes].some(
+      (count) => count !== undefined && (!Number.isSafeInteger(count) || count < 0),
+    )
   ) {
     throw apiError("invalid_state", { reason: "view_snapshot_invalid" });
   }

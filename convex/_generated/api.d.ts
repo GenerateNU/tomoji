@@ -136,7 +136,6 @@ import type * as payouts from "../payouts.js";
 import type * as postVerification from "../postVerification.js";
 import type * as postVerificationsInternal from "../postVerificationsInternal.js";
 import type * as posts from "../posts.js";
-import type * as postsDemo from "../postsDemo.js";
 import type * as seed from "../seed.js";
 import type * as skills from "../skills.js";
 import type * as stripeAccounts from "../stripeAccounts.js";
@@ -284,7 +283,6 @@ declare const fullApi: ApiFromModules<{
   postVerification: typeof postVerification;
   postVerificationsInternal: typeof postVerificationsInternal;
   posts: typeof posts;
-  postsDemo: typeof postsDemo;
   seed: typeof seed;
   skills: typeof skills;
   stripeAccounts: typeof stripeAccounts;

@@ -1,6 +1,6 @@
 import { api } from "@convex/_generated/api";
 import type { Doc } from "@convex/_generated/dataModel";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { mockAnalytics } from "@/features/campaigns/lib/mock-analytics";
 
 export type OpportunityStats = {

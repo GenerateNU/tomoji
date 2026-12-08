@@ -14,9 +14,12 @@ const result = await build({
     {
       name: "company-applicant-service-double",
       setup(builder) {
-        builder.onResolve({ filter: /^convex\/react$/ }, () => ({
-          path: resolve("e2e/fixtures/company-applicant-convex.ts"),
-        }));
+        builder.onResolve(
+          { filter: /^(convex\/react|convex-helpers\/react\/cache\/hooks)$/ },
+          () => ({
+            path: resolve("e2e/fixtures/company-applicant-convex.ts"),
+          }),
+        );
         builder.onResolve({ filter: /^next\/navigation$/ }, () => ({
           path: resolve("e2e/fixtures/next-navigation.ts"),
         }));

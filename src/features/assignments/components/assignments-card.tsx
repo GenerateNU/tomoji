@@ -1,6 +1,6 @@
 "use client";
 
-import { usePaginatedQuery } from "convex/react";
+import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
 import Link from "next/link";
 import { api } from "@convex/_generated/api";
 import { AssignmentRow } from "@/components/assignment-row";

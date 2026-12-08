@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { api } from "@convex/_generated/api";
 import { RiAddLine, RiCircleLine } from "@remixicon/react";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { useState, type ReactNode } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Button } from "@/components/ui/button";

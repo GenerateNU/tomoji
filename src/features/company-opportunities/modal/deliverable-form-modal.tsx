@@ -66,9 +66,9 @@ type DeliverableFormModalProps = {
 };
 
 /**
- * Creates or edits one assignment (a backend deliverable) in its own modal over
- * the opportunity: its title, the description creators read, and the criteria
- * a review checks. Closing with unsaved changes asks first.
+ * Creates or edits one assignment (a backend deliverable) in its own modal,
+ * shown in place of the opportunity: its title, the description creators read,
+ * and the criteria a review checks. Closing with unsaved changes asks first.
  */
 export function DeliverableFormModal({
   open,
@@ -112,8 +112,7 @@ export function DeliverableFormModal({
         </span>
       }
       finalFocus={finalFocus}
-      // Nested dialogs skip the backdrop, so a shadow lifts it off the modal below.
-      className="shadow-overlay sm:max-w-[40rem]"
+      className="sm:max-w-[40rem]"
       footer={
         <Button type="submit" form={formId} disabled={submitting}>
           {submitting ? <Spinner size={16} label="Saving" className="text-current" /> : null}
@@ -126,6 +125,7 @@ export function DeliverableFormModal({
         id={formId}
         deliverable={deliverable}
         onDirtyChange={setDirty}
+        submitting={submitting}
         onSubmittingChange={setSubmitting}
         {...formProps}
       />
@@ -155,6 +155,8 @@ type DeliverableFormProps = {
   requireCriteria: boolean;
   onSaved: (deliverableId: Id<"deliverables">) => void;
   onDirtyChange: (dirty: boolean) => void;
+  /** Owned by the modal, whose footer holds the submit button. */
+  submitting: boolean;
   onSubmittingChange: (submitting: boolean) => void;
 };
 
@@ -166,7 +168,8 @@ function DeliverableForm({
   requireCriteria,
   onSaved,
   onDirtyChange,
-  onSubmittingChange,
+  submitting,
+  onSubmittingChange: setSubmitting,
 }: DeliverableFormProps) {
   const create = useMutation(api.deliverables.create);
   const update = useMutation(api.deliverables.update);
@@ -177,7 +180,6 @@ function DeliverableForm({
   // Opening a stacked modal moves focus around before the user does anything,
   // so leaving a field only counts once it has been typed in.
   const edited = useRef<Partial<Record<Field, boolean>>>({});
-  const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const descriptionRef = useRef<HTMLTextAreaElement>(null);
@@ -189,11 +191,6 @@ function DeliverableForm({
     criteria: fieldProblem("criteria", values.criteria, requireCriteria),
   };
   const shown = (field: Field) => (touched[field] ? (problems[field] ?? undefined) : undefined);
-
-  function setSubmittingBoth(next: boolean) {
-    setSubmitting(next);
-    onSubmittingChange(next);
-  }
 
   const bind = (field: Field) => ({
     value: values[field],
@@ -224,7 +221,7 @@ function DeliverableForm({
       target.current?.focus();
       return;
     }
-    setSubmittingBoth(true);
+    setSubmitting(true);
     setFormError(null);
     const reviewCriteria = criteriaFromText(values.criteria, existingCriteria);
     try {
@@ -248,10 +245,10 @@ function DeliverableForm({
         toast.success("Assignment created.");
         onSaved(deliverableId);
       }
-      setSubmittingBoth(false);
+      setSubmitting(false);
     } catch (error) {
       setFormError(deliverableErrorMessage(error));
-      setSubmittingBoth(false);
+      setSubmitting(false);
     }
   }
 

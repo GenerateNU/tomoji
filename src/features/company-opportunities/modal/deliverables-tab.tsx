@@ -62,8 +62,8 @@ type DeliverablesTabProps = {
   onAdd: () => void;
   onOpen: (deliverableId: Id<"deliverables">) => void;
   onEdit: (deliverableId: Id<"deliverables">) => void;
-  /** Moves focus to this row's title, or to the Add button, when the list mounts. */
-  focusTarget?: Id<"deliverables"> | "add";
+  /** Moves focus to this row's title when the list mounts, e.g. back from its details. */
+  focusTarget?: Id<"deliverables">;
 };
 
 /** The Assignments tab: the opportunity's deliverables, with add, open, edit, duplicate and delete. */

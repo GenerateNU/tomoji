@@ -11,7 +11,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** One assignment's requirements, read-only. Editing happens in DeliverableForm. */
+/** One assignment's requirements, read-only. Editing happens in DeliverableFormModal. */
 export function DeliverableDetails({
   deliverable,
   deadline,

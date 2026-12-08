@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 import { ApplicationsTab } from "./applications-tab";
 import { CreatorsTab } from "./creators-tab";
 import { DeliverableDetails } from "./deliverable-details";
-import { DeliverableFormModal } from "./deliverable-form";
+import { DeliverableFormModal } from "./deliverable-form-modal";
 import { DeliverablesTab } from "./deliverables-tab";
 import { deliverableRules, type DeliverableRules } from "./lib/deliverable-rules";
 import { countLabel } from "./lib/status-labels";
@@ -47,7 +47,7 @@ export type CompanyOpportunityModalProps = {
 // a creator's claim on the opportunity, so code says deliverable and copy says
 // assignment.
 type View =
-  | { kind: "list"; focus?: Id<"deliverables"> | "add" }
+  | { kind: "list"; focus?: Id<"deliverables"> }
   | { kind: "details"; deliverableId: Id<"deliverables"> };
 
 /** The assignment form stacked over either view; `deliverableId` is unset for a new one. */
@@ -188,7 +188,7 @@ function OpportunityModalContent({
     count: deliverables.length,
     now,
   });
-  const backToList = (focus?: Id<"deliverables"> | "add") => setView({ kind: "list", focus });
+  const backToList = (focus?: Id<"deliverables">) => setView({ kind: "list", focus });
   // Each view is a new screen in the same dialog, so its back button takes
   // focus (keyed by view so it remounts) unless a form field claims it.
   const back = (onClick: () => void, autoFocus: boolean) => (

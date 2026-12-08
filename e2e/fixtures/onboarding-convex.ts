@@ -53,6 +53,15 @@ let session = {
   xConnected: parameters.has("xConnected"),
 };
 
+/** `?role=company` signs in a company admin part-way through its own onboarding. */
+const role = parameters.get("role") === "company" ? "company" : "creator";
+let company: {
+  name: string;
+  website?: string;
+  description?: string;
+  onboardingCompletedAt?: number;
+} = { name: "Acme Robotics" };
+
 function notify() {
   revision += 1;
   for (const listener of listeners) listener();
@@ -96,7 +105,7 @@ export function useQuery(reference: FunctionReference<"query">, args: unknown) {
   if (name === "users:me") {
     return {
       synced: true,
-      role: "creator",
+      role,
       userId: "test-user",
       firstName: profile.firstName,
       lastName: profile.lastName,
@@ -104,6 +113,7 @@ export function useQuery(reference: FunctionReference<"query">, args: unknown) {
     };
   }
   if (name === "creators:me") return profile;
+  if (name === "companies:me") return company;
   if (name === "xAccounts:me") {
     return session.xConnected ? { xUserId: "123", username: "zahra" } : null;
   }
@@ -132,6 +142,29 @@ function operation(reference: FunctionReference<"mutation" | "action">) {
         profile = { ...profile, onboardingCompletedAt: Date.now() };
         notify();
         return profile;
+      }
+      // The company photo step. The spec answers the S3 POST to this URL.
+      if (name === "media:requestUpload") {
+        return {
+          uploadId: "test-upload",
+          url: "http://onboarding.test/upload",
+          fields: {},
+          expiresAt: Date.now() + 60_000,
+        };
+      }
+      if (name === "media:completeUpload") {
+        return { mediaId: "test-media", kind: args.kind ?? "company-banner" };
+      }
+      if (name === "companies:update") {
+        company = { ...company, ...args } as typeof company;
+        notify();
+        return null;
+      }
+      // Like Convex, the query sees the finished company before the call resolves.
+      if (name === "companies:completeOnboarding") {
+        company = { ...company, onboardingCompletedAt: Date.now() };
+        notify();
+        return null;
       }
       if (name === "xAccounts:start") {
         return { authorizationUrl: "https://x.example.test/authorize", expiresAt: Date.now() };

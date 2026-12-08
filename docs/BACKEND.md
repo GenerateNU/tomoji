@@ -228,6 +228,11 @@ stops every count at `COUNT_CAP` and returns `{ value, capped }`; the dashboard 
 a capped count as `1,000+`. Add counts there rather than scanning a table in a route,
 and keep each one behind an index.
 
+`operators.signups` buckets new users into twelve fixed seven-day weeks from a `from`
+the caller passes, reading creators and company users separately off `by_role`.
+`operators.companiesByActivity` ranks companies by active assignments. Both stop at a
+cap and report `isCapped`, because neither can be counted without reading every row.
+
 `campaigns.counts` does the same per campaign status, capped at 100.
 `opportunities.counts` counts one campaign's opportunities per status, and
 `opportunities.applicantCount` counts one opportunity's `pending` applications (those

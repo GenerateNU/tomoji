@@ -1,8 +1,8 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
-import { COUNT_CAP } from "../models/operators";
+import { ACTIVITY_CAP, COUNT_CAP, SIGNUP_WEEKS } from "../models/operators";
 import schema from "../schema";
 import {
   expectApiError,
@@ -170,3 +170,201 @@ async function deactivate(t: TestConvex, subject: string) {
     await ctx.db.patch("users", user._id, { isActive: false });
   });
 }
+
+const WEEK_MS = 7 * 86_400_000;
+// A Monday, so the weeks read as weeks.
+const START = Date.UTC(2026, 8, 7);
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** Seeds rows at a chosen week, since `_creationTime` is the clock at insert. */
+function atWeek(week: number) {
+  vi.setSystemTime(START + week * WEEK_MS);
+}
+
+describe("operators.signups", () => {
+  test("buckets creators and company users into their own weeks", async () => {
+    const t = convexTest(schema, modules);
+    vi.useFakeTimers();
+    atWeek(0);
+    const asOperator = await seedOperator(t, "signups_operator");
+    await seedCreatorId(t, "signups_a");
+    await seedCreatorId(t, "signups_b");
+    atWeek(2);
+    await seedCreatorId(t, "signups_c");
+    await seedUser(t, { subject: "signups_company", org: { id: "org_signups" } });
+
+    const { weeks, isCapped } = await asOperator.query(api.operators.signups, { from: START });
+
+    expect(isCapped).toBe(false);
+    expect(weeks).toHaveLength(SIGNUP_WEEKS);
+    expect(weeks[0]).toEqual({ startsAt: START, creators: 2, companyUsers: 0 });
+    expect(weeks[1]).toEqual({ startsAt: START + WEEK_MS, creators: 0, companyUsers: 0 });
+    expect(weeks[2]).toEqual({
+      startsAt: START + 2 * WEEK_MS,
+      creators: 1,
+      companyUsers: 1,
+    });
+  });
+
+  test("leaves out signups from before the window and operators entirely", async () => {
+    const t = convexTest(schema, modules);
+    vi.useFakeTimers();
+    atWeek(-3);
+    await seedCreatorId(t, "signups_old");
+    atWeek(0);
+    // An operator is neither a creator nor a company user, so it is in no bucket.
+    const asOperator = await seedOperator(t, "signups_excluded_operator");
+    await seedCreatorId(t, "signups_new");
+
+    const { weeks } = await asOperator.query(api.operators.signups, { from: START });
+
+    expect(weeks[0]).toEqual({ startsAt: START, creators: 1, companyUsers: 0 });
+    expect(weeks.reduce((sum, week) => sum + week.creators + week.companyUsers, 0)).toBe(1);
+  });
+
+  test("reports every week even on an empty deployment", async () => {
+    const t = convexTest(schema, modules);
+    const asOperator = await seedOperator(t, "signups_empty");
+
+    const { weeks, isCapped } = await asOperator.query(api.operators.signups, { from: START });
+
+    expect(isCapped).toBe(false);
+    expect(weeks.every((week) => week.creators === 0 && week.companyUsers === 0)).toBe(true);
+  });
+
+  test("rejects a creator", async () => {
+    const t = convexTest(schema, modules);
+    const caller = await seedUser(t, { subject: "signups_creator" });
+
+    await expectApiError(() => caller.query(api.operators.signups, { from: START }), "forbidden");
+  });
+});
+
+describe("operators.companiesByActivity", () => {
+  /** One company named `label`, with `count` active assignments under it. */
+  async function seedBusyCompany(t: TestConvex, label: string, count: number) {
+    const { opportunityId } = await seedOpportunity(t, {
+      subject: `${label}_owner`,
+      orgId: `org_${label}`,
+    });
+    await t.run(async (ctx) => {
+      const opportunity = await ctx.db.get("opportunities", opportunityId);
+      if (opportunity === null) throw new Error("expected seeded opportunity");
+      await ctx.db.patch("companies", opportunity.companyId, {
+        name: label,
+        nameKey: label.toLowerCase(),
+      });
+    });
+    for (let index = 0; index < count; index++) {
+      await seedAssignment(t, {
+        opportunityId,
+        creatorId: await seedCreatorId(t, `${label}_creator_${index}`),
+        status: "active",
+      });
+    }
+    return opportunityId;
+  }
+
+  test("ranks companies by their active assignments, busiest first", async () => {
+    const t = convexTest(schema, modules);
+    const asOperator = await seedOperator(t, "activity_operator");
+    await seedBusyCompany(t, "quiet", 1);
+    await seedBusyCompany(t, "busy", 3);
+
+    const { companies, isCapped } = await asOperator.query(api.operators.companiesByActivity, {
+      limit: 5,
+    });
+
+    expect(isCapped).toBe(false);
+    expect(companies.map(({ name, activeAssignments }) => [name, activeAssignments])).toEqual([
+      ["busy", 3],
+      ["quiet", 1],
+    ]);
+  });
+
+  test("counts only active assignments", async () => {
+    const t = convexTest(schema, modules);
+    const asOperator = await seedOperator(t, "activity_statuses");
+    const opportunityId = await seedBusyCompany(t, "Mixed", 0);
+    for (const status of ["active", "completed", "termsPending"] as const) {
+      await seedAssignment(t, {
+        opportunityId,
+        creatorId: await seedCreatorId(t, `activity_${status}`),
+        status,
+      });
+    }
+
+    const { companies } = await asOperator.query(api.operators.companiesByActivity, { limit: 5 });
+
+    expect(companies).toMatchObject([{ name: "Mixed", activeAssignments: 1 }]);
+  });
+
+  test("returns only as many companies as asked for", async () => {
+    const t = convexTest(schema, modules);
+    const asOperator = await seedOperator(t, "activity_limit");
+    for (const label of ["one", "two", "three"]) {
+      await seedBusyCompany(t, label, 1);
+    }
+
+    const { companies } = await asOperator.query(api.operators.companiesByActivity, { limit: 2 });
+
+    expect(companies).toHaveLength(2);
+  });
+
+  test("says so when the scan stopped at the cap", async () => {
+    const t = convexTest(schema, modules);
+    const asOperator = await seedOperator(t, "activity_capped");
+    const opportunityId = await seedBusyCompany(t, "Bulk", 0);
+    const creatorId = await seedCreatorId(t, "activity_bulk_creator");
+    await t.run(async (ctx) => {
+      const opportunity = await ctx.db.get("opportunities", opportunityId);
+      if (opportunity === null) throw new Error("expected seeded opportunity");
+      for (let index = 0; index <= ACTIVITY_CAP; index++) {
+        await ctx.db.insert("assignments", {
+          opportunityId,
+          creatorId,
+          companyId: opportunity.companyId,
+          campaignId: opportunity.campaignId,
+          fixedFeeCents: 10_000,
+          cpmRateCents: 500,
+          paymentCapCents: 25_000,
+          usesAiReview: true,
+          status: "active",
+        });
+      }
+    });
+
+    const { companies, isCapped } = await asOperator.query(api.operators.companiesByActivity, {
+      limit: 5,
+    });
+
+    expect(isCapped).toBe(true);
+    expect(companies).toMatchObject([{ activeAssignments: ACTIVITY_CAP }]);
+  });
+
+  test("is empty when nothing is in flight", async () => {
+    const t = convexTest(schema, modules);
+    const asOperator = await seedOperator(t, "activity_empty");
+
+    expect(await asOperator.query(api.operators.companiesByActivity, { limit: 5 })).toEqual({
+      companies: [],
+      isCapped: false,
+    });
+  });
+
+  test("rejects a company user", async () => {
+    const t = convexTest(schema, modules);
+    const caller = await seedUser(t, {
+      subject: "activity_company",
+      org: { id: "org_activity_deny", role: "admin" },
+    });
+
+    await expectApiError(
+      () => caller.query(api.operators.companiesByActivity, { limit: 5 }),
+      "forbidden",
+    );
+  });
+});

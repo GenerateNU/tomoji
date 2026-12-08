@@ -19,12 +19,22 @@ import { Tag } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { iconProps } from "@/lib/icons";
 import { useMe } from "@/features/users/hooks/use-me";
-import { COMPANY_ACTIVITY, SIGNUPS } from "../lib/analytics-data";
+import { signupWindowStart, weekLabels } from "../lib/analytics";
 import { formatCount } from "../lib/labels";
 import { OperatorDisputesTable } from "./operator-disputes";
 import { OperatorDisputeModal } from "./operator-dispute-modal";
 
 const DISPUTES_ON_HOME = 5;
+const COMPANIES_RANKED = 5;
+
+/** A read that stopped at its cap is a floor, and the page should say so. */
+function CappedNote({ children }: { children: ReactNode }) {
+  return (
+    <p role="status" className="text-body-sm text-gray-500">
+      {children}
+    </p>
+  );
+}
 
 function Section({
   title,
@@ -50,6 +60,10 @@ function Section({
 export function OperatorHome() {
   const me = useMe();
   const overview = useQuery(api.operators.overview, {});
+  // Fixed for the life of the page, so the query argument doesn't move under it.
+  const [windowStart] = useState(() => signupWindowStart(Date.now()));
+  const signups = useQuery(api.operators.signups, { from: windowStart });
+  const activity = useQuery(api.operators.companiesByActivity, { limit: COMPANIES_RANKED });
   const [viewing, setViewing] = useState<Id<"disputes"> | null>(null);
 
   const tiles = [
@@ -112,28 +126,61 @@ export function OperatorHome() {
 
       <div className="grid gap-8 xl:grid-cols-2">
         <Section title="Signups over time">
-          <Chart
-            className="rounded bg-gray-0 px-5 py-4 shadow-tile"
-            aria-label="New creators and company users per week"
-            values={[...SIGNUPS.creators]}
-            compare={{ label: "Company users", values: [...SIGNUPS.companyUsers] }}
-            labels={[...SIGNUPS.weeks]}
-            seriesLabel="Creators"
-            legend={
-              <>
-                <LegendItem>Creators</LegendItem>
-                <LegendItem variant="context">Company users</LegendItem>
-              </>
-            }
-          />
+          {signups === undefined ? (
+            <Skeleton className="h-64 w-full rounded" />
+          ) : (
+            <>
+              <Chart
+                className="rounded bg-gray-0 px-5 py-4 shadow-tile"
+                aria-label="New creators and company users per week"
+                values={signups.weeks.map((week) => week.creators)}
+                compare={{
+                  label: "Company users",
+                  values: signups.weeks.map((week) => week.companyUsers),
+                }}
+                labels={weekLabels(signups.weeks)}
+                seriesLabel="Creators"
+                legend={
+                  <>
+                    <LegendItem>Creators</LegendItem>
+                    <LegendItem variant="context">Company users</LegendItem>
+                  </>
+                }
+              />
+              {signups.isCapped && (
+                <CappedNote>
+                  More signups than this chart reads, so the later weeks are a lower bound.
+                </CappedNote>
+              )}
+            </>
+          )}
         </Section>
 
         <Section title="Companies by activity">
-          <BarList
-            aria-label="Companies ranked by active assignments"
-            items={[...COMPANY_ACTIVITY]}
-            seriesLabel="Active assignments"
-          />
+          {activity === undefined ? (
+            <Skeleton className="h-64 w-full rounded" />
+          ) : activity.companies.length === 0 ? (
+            <p className="text-body-sm text-gray-500">
+              No company has an assignment in flight right now.
+            </p>
+          ) : (
+            <>
+              <BarList
+                aria-label="Companies ranked by active assignments"
+                items={activity.companies.map((company) => ({
+                  label: company.name,
+                  value: company.activeAssignments,
+                }))}
+                seriesLabel="Active assignments"
+              />
+              {activity.isCapped && (
+                <CappedNote>
+                  More assignments in flight than this ranking reads; these counts are a lower
+                  bound.
+                </CappedNote>
+              )}
+            </>
+          )}
         </Section>
       </div>
 

@@ -24,8 +24,10 @@ export const companyOverview = v.object({
   spend: v.object({ amounts, campaignCount: v.number(), isPartial: v.boolean() }),
   performance: v.object({
     views: v.union(v.number(), v.null()),
-    history: v.array(v.object({ at: v.number(), views: v.union(v.number(), v.null()) })),
+    history: v.array(v.object({ at: v.number(), views: v.number() })),
     postsWithoutMetrics: v.number(),
+    /** Verified posts the chart leaves out because they predate no reading. */
+    historyExcludedPosts: v.number(),
     isPartial: v.boolean(),
   }),
 });
@@ -132,19 +134,28 @@ async function getPerformance(
     }
   }
 
-  // Carry forward observed counts only. An unknown baseline stays null until measured.
-  const counts = new Map<Id<"posts">, number | null>();
+  // The chart follows the posts already measured when the period opened, and
+  // only those. Summing a post from the moment it is first read would draw its
+  // whole back catalogue as a jump, and holding the total back until every post
+  // is read leaves the week blank until the slowest one arrives — which is most
+  // of the week, since a post is read about once a week.
+  const counts = new Map<Id<"posts">, number>();
   const observations = new Map<number, { postId: Id<"posts">; views: number }[]>();
+  let historyExcludedPosts = 0;
   let remainingSnapshots = SNAPSHOT_LIMIT;
   for (const post of posts) {
     const baseline = await ctx.db
       .query("postViewSnapshots")
       .withIndex("by_postId_and_observedAt", (q) =>
-        q.eq("postId", post._id).lt("observedAt", range.from),
+        q.eq("postId", post._id).lte("observedAt", range.from),
       )
       .order("desc")
       .first();
-    counts.set(post._id, baseline?.views ?? null);
+    if (baseline === null) {
+      historyExcludedPosts += 1;
+      continue;
+    }
+    counts.set(post._id, baseline.views);
     const rows = await ctx.db
       .query("postViewSnapshots")
       .withIndex("by_postId_and_observedAt", (q) =>
@@ -159,12 +170,8 @@ async function getPerformance(
     }
     remainingSnapshots -= Math.min(rows.length, remainingSnapshots);
   }
-  /** Unknown observations prevent claiming an exact historical total. */
-  const total = () =>
-    [...counts.values()].some((n) => n === null)
-      ? null
-      : [...counts.values()].reduce<number>((sum, n) => sum + (n ?? 0), 0);
-  const history = posts.length === 0 ? [] : [{ at: range.from, views: total() }];
+  const total = () => [...counts.values()].reduce((sum, n) => sum + n, 0);
+  const history = counts.size === 0 ? [] : [{ at: range.from, views: total() }];
   for (const [at, bucket] of [...observations].sort(([a], [b]) => a - b)) {
     for (const { postId, views } of bucket) counts.set(postId, views);
     const point = { at, views: total() };
@@ -176,6 +183,7 @@ async function getPerformance(
     views: postsWithoutMetrics === 0 ? posts.reduce((sum, p) => sum + (p.views ?? 0), 0) : null,
     history,
     postsWithoutMetrics,
+    historyExcludedPosts,
     isPartial,
   };
 }

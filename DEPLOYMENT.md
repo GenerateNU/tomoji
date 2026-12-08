@@ -82,7 +82,9 @@ Pro), counted from creation. Pushing again to a PR whose preview has expired
 creates a new, empty one.
 
 Crons in [convex/crons.ts](convex/crons.ts) also run on preview deployments,
-against that preview's data only.
+against that preview's data only. Every live preview runs every cron, so none runs more
+often than every 15 minutes: a minute interval is 1,440 calls a day per job per
+deployment, even with nothing to do. `convex/tests/crons.test.ts` enforces this.
 
 ### Known preview limitations
 

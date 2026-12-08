@@ -116,6 +116,26 @@ seed-review EMAIL *VIDEOS:
 seed-review-clear EMAIL:
     @bunx convex run seed:clearReviewQueue {{quote('{"companyAdminEmail": "' + EMAIL + '"}')}}
 
+# Build the showcase world (optional JSON: creatorEmail, companyAdminEmail)
+seed-showcase ARGS="{}":
+    @bunx convex run seedShowcase:run {{quote(ARGS)}}
+
+# Delete every row the showcase seed created, leaving real accounts alone
+seed-showcase-clear:
+    @bunx convex run seedShowcase:clear
+
+# Count the rows the showcase seed is holding, by table
+seed-showcase-status:
+    @bunx convex run seedShowcase:status
+
+# Fetch showcase logos, banners and clips into assets/showcase/ for review
+seed-showcase-assets *ARGS:
+    @bun scripts/fetch-showcase-assets.ts {{ARGS}}
+
+# Upload everything in assets/showcase/ and hang it on the seeded world
+seed-showcase-media *ARGS:
+    @bun scripts/upload-showcase-media.ts {{ARGS}}
+
 # Print the webhook URL to send a TL, who creates your WorkOS webhook
 webhook-url:
     @echo "$(bunx convex env get CONVEX_SITE_URL)/workos/webhook"

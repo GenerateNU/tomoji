@@ -2,9 +2,10 @@
 
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
-import { RiFileTextLine, RiVideoLine } from "@remixicon/react";
-import { useQuery } from "convex-helpers/react/cache/hooks";
-import { useState } from "react";
+import { RiFileTextLine, RiPlayFill } from "@remixicon/react";
+import { useAction } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
+import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,34 +16,43 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/skeleton";
 import { formatRelativeTime } from "@/lib/relative-time";
+import { focusRing } from "@/lib/styles";
+import { cn } from "@/lib/utils";
 import { submissionStatusLabel } from "./assignment-status";
 import { SubmissionPreview } from "./submission-preview";
 import { SubmissionRejection } from "./submission-rejection";
 import { SubmittedVideo } from "./submitted-video";
 
-/** Summarizes the latest draft and opens the creator’s recorded feedback. */
+type Submission = FunctionReturnType<typeof api.submissions.get>;
+
+/** Summarizes one round of drafts and opens the creator’s recorded feedback. */
 export function AssignmentSubmission({
-  submissionId,
-  title,
+  submission,
+  label,
+  postUrl,
   onResubmit,
 }: {
-  submissionId: Id<"submissions">;
-  title: string;
+  submission: Submission;
+  /** The round, e.g. "Round 2". */
+  label: string;
+  /** The X post made from this draft, once there is one. */
+  postUrl?: string;
   onResubmit?: () => void;
 }) {
-  const submission = useQuery(api.submissions.get, { submissionId });
   const [now] = useState(() => Date.now());
-  if (!submission) return <Skeleton aria-label="Loading submission" className="h-30 w-full" />;
 
   const changesNeeded = submission.status === "changesRequested";
+  const badgeTone = changesNeeded
+    ? "destructive"
+    : submission.status === "approved"
+      ? "primary"
+      : "neutral";
   const status = submission.closedWithoutReview
     ? "Closed without review"
     : changesNeeded
       ? "Changes needed"
       : submissionStatusLabel[submission.status];
-  const MediaIcon = submission.mediaId ? RiVideoLine : RiFileTextLine;
   const preview = (
     <SubmissionPreview caption={submission.caption}>
       {submission.mediaId && <SubmittedVideo mediaId={submission.mediaId} eager />}
@@ -51,32 +61,32 @@ export function AssignmentSubmission({
 
   return (
     <Dialog>
-      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-4 sm:grid-cols-[auto_minmax(0,1fr)_auto] rounded-lg bg-gray-0 p-4 shadow-[0_0_10px_rgb(0_0_0/0.05)] sm:p-6">
-        <span className="grid size-16 shrink-0 place-items-center rounded-lg bg-gray-50 text-gray-500 sm:size-20">
-          <MediaIcon aria-hidden className="size-6" />
-        </span>
-        <div className="flex min-w-0 flex-col items-start gap-1">
-          <Badge tone={changesNeeded ? "destructive" : "neutral"}>{status}</Badge>
-          <h3 className="text-body-lg font-medium break-words">{title}</h3>
+      <DialogTrigger
+        aria-label={`${label}, ${status}. ${changesNeeded ? "View comments" : "View submission"}`}
+        className={cn(
+          "flex w-full cursor-pointer items-center gap-4 rounded-lg bg-gray-0 p-4 text-left shadow-page transition-shadow hover:shadow-overlay",
+          focusRing,
+        )}
+      >
+        <SubmissionThumbnail mediaId={submission.mediaId} />
+        <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
+          <span className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="text-body font-medium break-words text-gray-950">{label}</span>
+            <Badge size="md" tone={badgeTone}>
+              {status}
+            </Badge>
+          </span>
+          {submission.caption && (
+            <span className="line-clamp-1 text-body-sm text-gray-700">{submission.caption}</span>
+          )}
           <time
             className="text-body-sm text-gray-500"
             dateTime={new Date(submission._creationTime).toISOString()}
           >
             Submitted {formatRelativeTime(submission._creationTime, now)}
           </time>
-        </div>
-        <DialogTrigger
-          render={
-            <Button
-              type="button"
-              variant="secondary-subtle"
-              className="col-span-2 justify-self-end sm:col-span-1"
-            />
-          }
-        >
-          {changesNeeded ? "View comments" : "View submission"}
-        </DialogTrigger>
-      </div>
+        </span>
+      </DialogTrigger>
       <DialogContent
         className="min-h-[min(79.4dvh,780px)] max-w-[1186px] [align-content:safe_center] overflow-y-auto px-5 py-14 shadow-page"
         overlayClassName="bg-gray-950/20 backdrop-blur-[2px]"
@@ -111,6 +121,16 @@ export function AssignmentSubmission({
               <p className="text-body-sm break-words whitespace-pre-wrap text-gray-700">
                 {submission.draftDescription}
               </p>
+              {postUrl && (
+                <a
+                  href={postUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={cn("text-body-sm font-medium text-primary underline", focusRing)}
+                >
+                  View post on X
+                </a>
+              )}
             </div>
             <DialogClose
               render={
@@ -123,5 +143,45 @@ export function AssignmentSubmission({
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** A still of the submitted video, or a document icon for a caption-only draft. */
+function SubmissionThumbnail({ mediaId }: { mediaId?: Id<"mediaUploads"> }) {
+  const getVideoUrl = useAction(api.media.getVideoUrl);
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    if (!mediaId) return;
+    let stale = false;
+    void getVideoUrl({ mediaId }).then(
+      (result) => !stale && setUrl(result.url),
+      () => {},
+    );
+    return () => {
+      stale = true;
+    };
+  }, [getVideoUrl, mediaId]);
+  if (!mediaId)
+    return (
+      <span className="grid aspect-video w-24 shrink-0 sm:w-36 place-items-center rounded-lg bg-gray-50 text-gray-500">
+        <RiFileTextLine aria-hidden className="size-6" />
+      </span>
+    );
+  return (
+    <span className="relative grid aspect-video w-24 shrink-0 sm:w-36 place-items-center overflow-hidden rounded-lg bg-gray-950">
+      {url && (
+        <video
+          aria-hidden
+          src={`${url}#t=0.1`}
+          preload="metadata"
+          muted
+          playsInline
+          className="absolute inset-0 size-full object-cover"
+        />
+      )}
+      <span className="relative grid size-10 place-items-center rounded-full bg-gray-950/60 text-gray-0">
+        <RiPlayFill aria-hidden className="size-5" />
+      </span>
+    </span>
   );
 }

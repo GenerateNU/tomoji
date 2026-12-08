@@ -2,23 +2,26 @@
 
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
-import { RiFileLine } from "@remixicon/react";
+import { RiLoader4Line, RiPlayFill } from "@remixicon/react";
 import { useAction } from "convex/react";
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { focusRing } from "@/lib/styles";
+import { cn } from "@/lib/utils";
 
 /** Shows the media references attached by the company to this deliverable. */
 export function AssignmentExamples({
   deliverableId,
   mediaIds,
+  title = "Example videos",
 }: {
   deliverableId: Id<"deliverables">;
   mediaIds: Id<"mediaUploads">[];
+  title?: string;
 }) {
   return (
-    <div className="space-y-2">
-      <h3 className="text-body-sm font-medium text-gray-500">Examples</h3>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <section className="flex flex-col gap-2">
+      <h3 className="text-body-sm font-medium text-gray-500">{title}</h3>
+      <ul className="grid gap-3 sm:grid-cols-2">
         {mediaIds.map((mediaId, index) => (
           <AssignmentExample
             key={mediaId}
@@ -27,8 +30,8 @@ export function AssignmentExamples({
             label={`Example ${index + 1}`}
           />
         ))}
-      </div>
-    </div>
+      </ul>
+    </section>
   );
 }
 
@@ -44,7 +47,7 @@ function AssignmentExample({
 }) {
   const getExample = useAction(api.media.getDeliverableExample);
   const mounted = useRef(false);
-  const [file, setFile] = useState<{ url: string; image: boolean }>();
+  const [file, setFile] = useState<{ url: string; image: boolean; video: boolean }>();
   const [state, setState] = useState<"loading" | "error">();
 
   useEffect(() => {
@@ -66,6 +69,7 @@ function AssignmentExample({
       setFile({
         url: URL.createObjectURL(new Blob([bytes], { type: contentType })),
         image: contentType.startsWith("image/"),
+        video: contentType.startsWith("video/"),
       });
       setState(undefined);
     } catch {
@@ -74,35 +78,66 @@ function AssignmentExample({
   }
 
   return (
-    <div className="flex min-h-24 min-w-0 flex-col items-center justify-center gap-2 rounded-md bg-gray-50 p-2">
+    <li className="flex flex-col gap-3 rounded-lg bg-gray-0 p-4 shadow-page">
+      <span className="text-body-sm font-medium text-gray-950">{label}</span>
       {file ? (
-        <a href={file.url} target="_blank" rel="noreferrer" className="text-body-xs underline">
-          {file.image ? (
-            // Blob URLs are created after authorized media reads in the browser.
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={file.url} alt={label} className="max-h-40 rounded-sm object-contain" />
-          ) : (
-            `Open ${label.toLowerCase()}`
-          )}
-        </a>
+        file.video ? (
+          <video
+            aria-label={label}
+            src={file.url}
+            controls
+            autoPlay
+            playsInline
+            className="aspect-video w-full rounded-lg bg-gray-950 object-contain"
+          />
+        ) : file.image ? (
+          // Blob URLs are created after authorized media reads in the browser.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={file.url}
+            alt={label}
+            className="aspect-video w-full rounded-lg bg-gray-50 object-contain"
+          />
+        ) : (
+          <a
+            href={file.url}
+            target="_blank"
+            rel="noreferrer"
+            className={cn(
+              "grid aspect-video w-full place-items-center rounded-lg bg-gray-50 text-body-sm text-gray-700 underline",
+              focusRing,
+            )}
+          >
+            Open {label.toLowerCase()}
+          </a>
+        )
       ) : (
-        <Button
-          size="sm"
+        <button
           type="button"
-          variant="secondary-ghost"
-          className="max-w-full"
+          aria-label={
+            state === "loading" ? `Loading ${label.toLowerCase()}` : `Play ${label.toLowerCase()}`
+          }
           onClick={loadExample}
           disabled={state === "loading"}
+          className={cn(
+            "grid aspect-video w-full cursor-pointer place-items-center rounded-lg bg-gray-950 text-gray-0 disabled:cursor-progress",
+            focusRing,
+          )}
         >
-          <RiFileLine aria-hidden />
-          {state === "loading" ? "Loading…" : label}
-        </Button>
+          <span className="grid size-14 place-items-center rounded-full bg-gray-0/15">
+            {state === "loading" ? (
+              <RiLoader4Line aria-hidden className="size-7 animate-spin" />
+            ) : (
+              <RiPlayFill aria-hidden className="size-7" />
+            )}
+          </span>
+        </button>
       )}
       {state === "error" && (
-        <p role="alert" className="text-body-xs text-red-700">
-          Try again.
+        <p role="alert" className="text-body-sm text-red-700">
+          Couldn’t load this example. Try again.
         </p>
       )}
-    </div>
+    </li>
   );
 }

@@ -151,6 +151,15 @@ test("labels partial totals and missing metrics", async ({ page }) => {
   await expect(page.getByRole("status")).toContainText("Some totals and previews are partial");
 });
 
+test("says how many posts the view line does not cover yet", async ({ page }) => {
+  await openHome(page, "joined");
+  const performance = page.getByRole("region", { name: "Performance", exact: true });
+  await expect(
+    performance.getByRole("img", { name: "Observed post views this week" }),
+  ).toBeVisible();
+  await expect(performance).toContainText("2 posts joined this week and are not in the line yet.");
+});
+
 test("keeps missing view metrics unknown instead of showing zero", async ({ page }) => {
   await openHome(page, "missing");
   await expect(page.getByRole("region", { name: "Performance", exact: true })).toContainText(

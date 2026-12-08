@@ -76,11 +76,11 @@ const overview = {
   performance: {
     views: empty ? 0 : scenario === "missing" ? null : 1200000,
     postsWithoutMetrics: scenario === "missing" ? 1 : 0,
+    historyExcludedPosts: scenario === "missing" ? 1 : scenario === "joined" ? 2 : 0,
     isPartial: false,
-    history: empty
-      ? []
-      : scenario === "missing"
-        ? [{ at: now - day, views: null }]
+    history:
+      empty || scenario === "missing"
+        ? []
         : points.map((views, i) => ({ at: now - (7 - i) * day, views })),
   },
 };

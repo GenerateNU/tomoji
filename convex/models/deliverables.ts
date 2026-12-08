@@ -41,7 +41,7 @@ function toCreatorDeliverable(deliverable: Doc<"deliverables">): CreatorDelivera
 }
 
 /** Whether any creator has ever been assigned, whatever the assignment's status now. */
-async function hasAssignments(
+export async function hasAssignments(
   ctx: QueryCtx | MutationCtx,
   opportunityId: Id<"opportunities">,
 ): Promise<boolean> {

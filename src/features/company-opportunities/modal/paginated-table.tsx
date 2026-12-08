@@ -1,4 +1,5 @@
 import type { PaginationStatus } from "convex/react";
+import type { RemixiconComponentType } from "@remixicon/react";
 import type { ReactNode } from "react";
 import { Spinner } from "@/components/spinner";
 import { Button } from "@/components/ui/button";
@@ -7,12 +8,25 @@ import { Skeleton } from "@/components/ui/skeleton";
 /** The page size each modal table asks for. */
 export const PAGE_SIZE = 25;
 
-/** A centered message in a tab's gray body: empty lists, unavailable features. */
-export function TabMessage({ title, children }: { title?: string; children: ReactNode }) {
+/** A message centered in a tab's body: empty lists, unavailable features. */
+export function TabMessage({
+  title,
+  icon: Icon,
+  children,
+}: {
+  title?: string;
+  icon?: RemixiconComponentType;
+  children?: ReactNode;
+}) {
   return (
-    <div className="flex flex-col items-center gap-2 py-16 text-center">
+    <div className="flex h-full flex-1 flex-col items-center justify-center gap-3 py-16 text-center">
+      {Icon ? (
+        <span className="flex size-12 items-center justify-center rounded-full bg-gray-100 text-gray-500">
+          <Icon size={24} aria-hidden />
+        </span>
+      ) : null}
       {title ? <p className="text-body-lg font-medium text-gray-950">{title}</p> : null}
-      <p className="max-w-sm text-body text-gray-500">{children}</p>
+      {children ? <p className="max-w-sm text-body text-gray-500">{children}</p> : null}
     </div>
   );
 }

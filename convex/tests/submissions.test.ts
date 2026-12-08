@@ -17,6 +17,7 @@ import {
   seedSubmission,
   seedUser,
   seedWrongOrgCaller,
+  seedXAccount,
   seedSubmissionVideo,
   seedCreatorId,
   seedAssignment,
@@ -559,4 +560,53 @@ test("an opportunity's drafts survive a company queue crowded by newer assignmen
     () => fixture.asCreator.query(api.submissions.listOpportunityQueue, { opportunityId }),
     "forbidden",
   );
+});
+
+describe("queue rows identify the creator", () => {
+  test("carry the creator ID and X handle on both queues", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    await seedSubmission(t, fixture, "pending");
+    await seedXAccount(t, "fixture-creator", { username: "ada_makes" });
+    const opportunityId = await t.run(async (ctx) => {
+      const assignment = await ctx.db.get("assignments", fixture.assignmentId);
+      if (assignment === null) throw new Error("expected seeded assignment");
+      return assignment.opportunityId;
+    });
+    const expected = {
+      creatorId: fixture.creatorId,
+      creatorHandle: "ada_makes",
+    };
+
+    const opportunityQueue = await fixture.asCompany.query(api.submissions.listOpportunityQueue, {
+      opportunityId,
+    });
+    const companyQueue = await fixture.asCompany.query(api.submissions.listCompanyQueue, {});
+
+    expect(opportunityQueue.rows).toHaveLength(1);
+    expect(opportunityQueue.rows[0]).toMatchObject(expected);
+    expect(companyQueue.rows).toHaveLength(1);
+    expect(companyQueue.rows[0]).toMatchObject(expected);
+  });
+
+  test("give a null handle to a creator without a connected X account", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    await seedSubmission(t, fixture, "pending");
+    const opportunityId = await t.run(async (ctx) => {
+      const assignment = await ctx.db.get("assignments", fixture.assignmentId);
+      if (assignment === null) throw new Error("expected seeded assignment");
+      return assignment.opportunityId;
+    });
+
+    const { rows } = await fixture.asCompany.query(api.submissions.listOpportunityQueue, {
+      opportunityId,
+    });
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      creatorId: fixture.creatorId,
+      creatorHandle: null,
+    });
+  });
 });

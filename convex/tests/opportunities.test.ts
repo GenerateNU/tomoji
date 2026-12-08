@@ -1296,6 +1296,66 @@ describe("opportunities.applicantCount", () => {
   });
 });
 
+describe("opportunities.applicationCount", () => {
+  test("counts applications in every status", async () => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, {
+      subject: "application_count_owner",
+      role: "member",
+    });
+    await seedOpportunityHistory(t, owner.opportunityId);
+
+    expect(
+      await owner.asCompany.query(api.opportunities.applicationCount, {
+        opportunityId: owner.opportunityId,
+      }),
+    ).toEqual({ value: 3, capped: false });
+  });
+
+  test("stops at 100 and flags the count as capped", async () => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, {
+      subject: "application_count_cap_owner",
+    });
+    const creatorId = await seedCreatorId(t, "application_count_cap_creator");
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 101; i++) {
+        await ctx.db.insert("applications", {
+          opportunityId: owner.opportunityId,
+          creatorId,
+          companyId: owner.membership.companyId,
+          status: "pending",
+        });
+      }
+    });
+
+    expect(
+      await owner.asCompany.query(api.opportunities.applicationCount, {
+        opportunityId: owner.opportunityId,
+      }),
+    ).toEqual({ value: 100, capped: true });
+  });
+
+  test("rejects another company's opportunity", async () => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, {
+      subject: "application_count_owner",
+    });
+    const other = await seedCampaign(t, {
+      subject: "application_count_other",
+      orgId: "org_other",
+    });
+
+    await expectApiError(
+      () =>
+        other.asCompany.query(api.opportunities.applicationCount, {
+          opportunityId: owner.opportunityId,
+        }),
+      "not_found",
+    );
+  });
+});
+
 describe("opportunities.create", () => {
   test("rejects an inactive company through the shared membership guard", async () => {
     const t = convexTest(schema, modules);

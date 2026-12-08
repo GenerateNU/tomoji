@@ -237,6 +237,13 @@ cap and report `isCapped`, because neither can be counted without reading every 
 `opportunities.counts` counts one campaign's opportunities per status, and
 `opportunities.applicantCount` counts one opportunity's `pending` applications (those
 waiting for the company to decide), both capped at 100.
+`opportunities.applicationCount` counts the same opportunity's applications in every
+status, also capped at 100, for the modal's Applications tab.
+
+`applications.list` (one opportunity's applications, for the modal) returns each stored
+application plus `creator: { name, handle } | null`: the creator's name and X handle,
+or null once they are no longer visible, the same rule as `creators.get`
+(missing, deactivated, or not a creator).
 
 `campaigns.metrics` totals one campaign's views from the daily X sync (`posts.views` on
 verified, active posts) and its spend (USD payouts with `paymentStatus: "transferred"`).
@@ -436,6 +443,19 @@ deliverable separately:
 - Each approved deliverable has at most one active post. `posts.list` by
   assignment returns every active post on it in one page, newest first, which
   the 20-deliverable cap keeps bounded.
+
+`deliverables.submissionCounts` backs the opportunity modal's Assignments tab. For each
+deliverable, in `deliverables.list` order, it counts the opportunity's creators who have
+submitted: resubmission rounds don't add. It applies the same filter as the Submissions
+tab (`isReviewableQueueRow` in `models/submissionQueue.ts`: a pending latest draft on a
+non-active assignment, or an assignment whose creator row is gone, is skipped), so the
+counts add up to `submissions.listOpportunityQueue` rows. It walks the
+`by_deliverableId_and_assignmentId` index, taking each assignment's newest draft with one
+`.first()` read, on a shared budget of 1,000 drafts; a deliverable the budget cut short
+reports `isCapped: true` and the UI shows `N+`. `hasAssignments` rides along, because the
+modal needs it to lock edits and listing every assignment just for that is wasteful.
+Queue rows also carry `creatorId` and `creatorHandle` (the creator's `xAccounts.username`,
+or null with no X account).
 
 Public post reads and mutation responses use the explicit `postView` projection.
 They include verification/removal times and caption-check status, but omit earnings

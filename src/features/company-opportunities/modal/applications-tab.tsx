@@ -1,7 +1,8 @@
 "use client";
 
-import type { Doc } from "@convex/_generated/dataModel";
+import type { api } from "@convex/_generated/api";
 import type { PaginationStatus } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { useMemo, useState } from "react";
 import { Tag } from "@/components/ui/badge";
 import {
@@ -12,30 +13,53 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatRelativeTime } from "@/lib/relative-time";
-import { CreatorCell } from "./creator-cell";
+import { CreatorIdentityCell } from "./creator-cell";
+import { formatModalDate } from "./lib/format";
 import { applicationStatusTag } from "./lib/status-labels";
 import { LoadMore, TableSkeleton, TabMessage } from "./paginated-table";
+
+type Row = FunctionReturnType<typeof api.applications.list>["page"][number];
+type SortKey = "creator" | "applied" | "status";
+type Sort = { key: SortKey; direction: "ascending" | "descending" };
+
+const statusLabel = (row: Row) => applicationStatusTag(row.status).label;
 
 type ApplicationsTabProps = {
   /** Only gated opportunities take applications; others are claimed directly. */
   isGated: boolean;
-  results: Doc<"applications">[];
+  results: Row[];
   status: PaginationStatus;
   loadMore: () => void;
-  now: number;
 };
 
 /**
- * The Applications tab: who applied to a gated opportunity, newest first, and
- * where each application stands. Read-only here; offers are made elsewhere.
+ * The Applications tab: who applied to a gated opportunity and where each
+ * application stands. Sorting covers the pages loaded so far. Read-only here;
+ * offers are made elsewhere.
  */
-export function ApplicationsTab({ isGated, results, status, loadMore, now }: ApplicationsTabProps) {
-  const [direction, setDirection] = useState<"ascending" | "descending">("descending");
+export function ApplicationsTab({ isGated, results, status, loadMore }: ApplicationsTabProps) {
+  const [sort, setSort] = useState<Sort>({ key: "applied", direction: "descending" });
   const sorted = useMemo(() => {
-    const rows = [...results].sort((a, b) => a._creationTime - b._creationTime);
-    return direction === "ascending" ? rows : rows.reverse();
-  }, [results, direction]);
+    const compare = {
+      creator: (a: Row, b: Row) => {
+        // Creators the company can't see sort last whichever way the column runs.
+        if (a.creator === null || b.creator === null) {
+          return Number(a.creator === null) - Number(b.creator === null);
+        }
+        const order = a.creator.name.localeCompare(b.creator.name);
+        return sort.direction === "ascending" ? order : -order;
+      },
+      applied: (a: Row, b: Row) => {
+        const order = a._creationTime - b._creationTime;
+        return sort.direction === "ascending" ? order : -order;
+      },
+      status: (a: Row, b: Row) => {
+        const order = statusLabel(a).localeCompare(statusLabel(b));
+        return sort.direction === "ascending" ? order : -order;
+      },
+    }[sort.key];
+    return [...results].sort(compare);
+  }, [results, sort]);
 
   if (!isGated) {
     return (
@@ -54,6 +78,14 @@ export function ApplicationsTab({ isGated, results, status, loadMore, now }: App
     );
   }
 
+  const sortBy = (key: SortKey) => () =>
+    setSort((current) => ({
+      key,
+      direction:
+        current.key === key && current.direction === "ascending" ? "descending" : "ascending",
+    }));
+  const sortOf = (key: SortKey) => (sort.key === key ? sort.direction : "unsorted");
+
   return (
     <div className="flex flex-col items-center gap-6">
       <TableCard
@@ -64,37 +96,36 @@ export function ApplicationsTab({ isGated, results, status, loadMore, now }: App
         className="self-stretch"
       >
         <TableHeader>
-          <TableHead>Creator</TableHead>
+          <TableHead sort={sortOf("creator")} onSort={sortBy("creator")}>
+            Creator
+          </TableHead>
           <TableHead
-            sort={direction}
-            onSort={() =>
-              setDirection((current) => (current === "ascending" ? "descending" : "ascending"))
-            }
+            sort={sortOf("applied")}
+            onSort={sortBy("applied")}
             className="w-36 max-sm:hidden"
           >
-            Applied
+            Date applied
           </TableHead>
-          <TableHead className="w-30 sm:w-40">Status</TableHead>
+          <TableHead sort={sortOf("status")} onSort={sortBy("status")} className="w-30 sm:w-40">
+            Status
+          </TableHead>
         </TableHeader>
         <TableBody>
-          {sorted.map((application) => {
-            const tag = applicationStatusTag(application.status);
-            return (
-              <TableRow key={application._id}>
-                <TableCell type="custom">
-                  <CreatorCell creatorId={application.creatorId} secondary={application.note} />
-                </TableCell>
-                <TableCell className="max-sm:hidden">
-                  <time dateTime={new Date(application._creationTime).toISOString()}>
-                    {formatRelativeTime(application._creationTime, now)}
-                  </time>
-                </TableCell>
-                <TableCell type="custom">
-                  <Tag tone={tag.tone}>{tag.label}</Tag>
-                </TableCell>
-              </TableRow>
-            );
-          })}
+          {sorted.map((application) => (
+            <TableRow key={application._id}>
+              <TableCell type="custom">
+                <CreatorIdentityCell creator={application.creator} />
+              </TableCell>
+              <TableCell className="max-sm:hidden">
+                <time dateTime={new Date(application._creationTime).toISOString()}>
+                  {formatModalDate(application._creationTime)}
+                </time>
+              </TableCell>
+              <TableCell type="custom">
+                <Tag tone="neutral">{statusLabel(application)}</Tag>
+              </TableCell>
+            </TableRow>
+          ))}
         </TableBody>
       </TableCard>
       <LoadMore status={status} onLoadMore={loadMore} />

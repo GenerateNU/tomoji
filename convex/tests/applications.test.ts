@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import schema from "../schema";
 import type { DeliverableCreate } from "../models/deliverableDrafts";
+import { deactivateUser } from "../models/users";
 import { listOpportunityDeliverables } from "../models/deliverableDrafts";
 import {
   deliverableArgs,
@@ -14,6 +15,7 @@ import {
   seedOperator,
   seedUser,
   seedWrongOrgCaller,
+  seedXAccount,
   workosIdentity,
   type TestConvex,
 } from "./helpers";
@@ -180,7 +182,54 @@ describe("applications.list", () => {
       paginationOpts: firstPage,
     });
 
-    expect(result.page.map((application) => application._id)).toEqual([applicationId]);
+    expect(result.page).toHaveLength(1);
+    expect(result.page[0]).toMatchObject({
+      _id: applicationId,
+      opportunityId,
+      note: "I film daily.",
+      status: "pending",
+      creator: { name: "Test", handle: null },
+    });
+  });
+
+  test("joins each creator's name and X handle onto the row", async () => {
+    const t = convexTest(schema, modules);
+    const { opportunityId, asCompany } = await seedApplication(t);
+    await t.run(async (ctx) => {
+      const user = await ctx.db
+        .query("users")
+        .withIndex("by_workosId", (q) => q.eq("workosId", "creator_a"))
+        .unique();
+      if (user === null) throw new Error("expected seeded creator");
+      await ctx.db.patch("users", user._id, {
+        firstName: "Ada",
+        lastName: "Lovelace",
+      });
+    });
+    await seedXAccount(t, "creator_a", { username: "ada_makes" });
+
+    const result = await asCompany.query(api.applications.list, {
+      opportunityId,
+      paginationOpts: firstPage,
+    });
+
+    expect(result.page.map((row) => row.creator)).toEqual([
+      { name: "Ada Lovelace", handle: "ada_makes" },
+    ]);
+  });
+
+  test("returns a null creator when the creator is no longer visible", async () => {
+    const t = convexTest(schema, modules);
+    const { opportunityId, asCompany, applicationId } = await seedApplication(t);
+    await t.run(async (ctx) => await deactivateUser(ctx, "creator_a"));
+
+    const result = await asCompany.query(api.applications.list, {
+      opportunityId,
+      paginationOpts: firstPage,
+    });
+
+    expect(result.page).toHaveLength(1);
+    expect(result.page[0]).toMatchObject({ _id: applicationId, creator: null });
   });
 
   test("hides another company's opportunity as not found", async () => {

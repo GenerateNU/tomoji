@@ -160,7 +160,7 @@ export function DeliverablesTab({
         </div>
       ) : (
         <>
-          <TableCard title="Assignments" count={deliverables.length} className="self-stretch">
+          <TableCard title="Assignments" count={deliverables.length} bare className="self-stretch">
             <TableHeader>
               <TableHead sort={sortOf("title")} onSort={sortBy("title")}>
                 Title

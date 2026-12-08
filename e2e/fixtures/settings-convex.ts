@@ -29,6 +29,7 @@ let profile: Profile = {
   email: "zahra@example.test",
   githubLink: "https://github.com/zahra",
   countryOfResidence: "ID",
+  followerRange: "100k-500k",
   additionalLinks: [],
   niches: [],
   skills: [],
@@ -41,11 +42,15 @@ const delays = new Map<string, { promise: Promise<void>; release: () => void }>(
 const parameters = new URLSearchParams(location.search);
 let session = {
   role: parameters.get("role") ?? "creator",
+  companyRole: parameters.get("companyRole") ?? "admin",
+  paymentStatus: parameters.get("paymentStatus") ?? "missing",
   isAuthenticated: !parameters.has("auth"),
   isLoading: parameters.get("auth") === "loading",
   synced: parameters.get("account") !== "unsynced",
   userLoading: parameters.get("account") === "loading",
   profileLoading: parameters.get("profile") === "loading",
+  statsLoading: parameters.get("stats") === "loading",
+  stats: parameters.get("stats") ?? "",
   failedQuery: parameters.get("failedQuery") ?? "",
   // The creator's Stripe account status, `notStarted` unless the URL names one.
   stripe: parameters.get("stripeStatus") ?? "notStarted",
@@ -238,6 +243,23 @@ function queryResult(reference: FunctionReference<"query">, args: unknown) {
   const home = homeQuery(name, args);
   if (home !== undefined) return stable(`${name}:${JSON.stringify(args)}`, () => home.value);
   if (name === "xAccounts:me") return xAccount;
+  if (name === "users:removeMeStatus") return { allowed: true };
+  if (name === "stripeCustomers:me") {
+    return session.paymentStatus === "loading"
+      ? undefined
+      : {
+          status: session.paymentStatus,
+          card:
+            session.paymentStatus === "missing"
+              ? null
+              : {
+                  brand: "visa",
+                  last4: "4242",
+                  expMonth: 12,
+                  expYear: session.paymentStatus === "expired" ? 2025 : 2030,
+                },
+        };
+  }
   if (name === "stripeAccounts:me") {
     return session.stripe === "loading" ? undefined : { status: session.stripe };
   }
@@ -250,6 +272,8 @@ function queryResult(reference: FunctionReference<"query">, args: unknown) {
     return {
       synced: session.synced,
       role: session.role,
+      companyRole: session.companyRole,
+      orgId: "company-org",
       userId: "test-user",
       firstName: profile.firstName,
       lastName: profile.lastName,
@@ -262,6 +286,13 @@ function queryResult(reference: FunctionReference<"query">, args: unknown) {
       throw new Error("Only a synced creator must request creators.me");
     }
     return session.profileLoading ? undefined : profile;
+  }
+  if (name === "creators:myStats") {
+    if (session.statsLoading) return undefined;
+    // `?stats=none` is a creator who has published nothing the sync has measured.
+    return session.stats === "none"
+      ? { posts: 0, averageLikes: null }
+      : { posts: 128, averageLikes: 1_422 };
   }
   if (name === "creators:completion") {
     return session.profileLoading
@@ -317,6 +348,9 @@ function operation(reference: FunctionReference<"mutation" | "action">) {
           ...("countryOfResidence" in args
             ? { countryOfResidence: (args.countryOfResidence as string | null) ?? undefined }
             : {}),
+          ...("followerRange" in args
+            ? { followerRange: (args.followerRange as Profile["followerRange"]) ?? undefined }
+            : {}),
         };
         notify();
         return profile;
@@ -347,6 +381,14 @@ function operation(reference: FunctionReference<"mutation" | "action">) {
             ),
             (character) => character.charCodeAt(0),
           ).buffer,
+        };
+      }
+      if (name === "stripeCustomers:setupPaymentMethod") {
+        return {
+          url:
+            parameters.get("checkout") === "hash"
+              ? `${location.origin}${location.pathname}${location.search}#stripe-checkout`
+              : `${location.origin}/stripe-checkout?returnPath=${encodeURIComponent(String(args.returnPath))}`,
         };
       }
       if (name === "stripeAccounts:onboardingLink") {

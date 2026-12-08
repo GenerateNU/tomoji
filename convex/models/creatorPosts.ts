@@ -246,8 +246,10 @@ export async function getViewHistory(
     }
     // Each refresh saves the post's current count with its snapshot, so the total
     // doesn't depend on how much history the cap let through.
+    // In a range, an undated count from before history was kept isn't growth.
     const latest = post[metric];
-    if (latest !== undefined) total += latest - start;
+    const seenInRange = from === null || truncated || rows.length > 0;
+    if (latest !== undefined && seenInRange) total += latest - start;
   }
 
   views.sort((a, b) => a.at - b.at);

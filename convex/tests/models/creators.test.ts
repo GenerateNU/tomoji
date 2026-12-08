@@ -7,6 +7,8 @@ import { updateCreatorNiches } from "../../models/creatorNiches";
 import { updateCreatorSkills } from "../../models/creatorSkills";
 import {
   getCreatorByUserId,
+  getCreatorStats,
+  getVisibleCreatorStats,
   hasCreatorActivity,
   listCreators,
   completeCreatorOnboarding,
@@ -22,13 +24,16 @@ import { SKILLS } from "../../models/skills";
 import {
   expectApiError,
   seedAssignment,
+  seedAssignmentFixture,
   seedCreatorId,
+  seedPost,
   seedOpportunity,
   seedOperator,
   seedProfilePictureUpload,
   seedUser,
   seedXAccount,
   requireSeededUser,
+  type TestConvex,
 } from "../helpers";
 
 const modules = import.meta.glob("../../**/*.ts");
@@ -907,6 +912,148 @@ describe("requireAdditionalLinks", () => {
       async () => requireAdditionalLinks(["http://example.com"]),
       "invalid_state",
       "invalid_link",
+    );
+  });
+});
+
+describe("getCreatorStats", () => {
+  /**
+   * Seeds one real verified post for a creator, then clones it with overrides
+   * so each case differs only in the field under test.
+   */
+  async function seedPosts(
+    t: TestConvex,
+    overrides: Partial<{
+      isVerified: boolean;
+      isActive: boolean;
+      likes: number;
+      creatorId: Id<"creators">;
+    }>[],
+  ) {
+    const fixture = await seedAssignmentFixture(t);
+    const postId = await seedPost(t, fixture.assignmentId);
+    await t.run(async (ctx) => {
+      const base = (await ctx.db.get("posts", postId))!;
+      await ctx.db.delete("posts", postId);
+      for (const [index, override] of overrides.entries()) {
+        const { _id, _creationTime, ...fields } = base;
+        void _id;
+        void _creationTime;
+        await ctx.db.insert("posts", {
+          ...fields,
+          xPostId: `${base.xPostId}-${index}`,
+          url: `https://x.com/creator/status/${index}`,
+          ...override,
+        });
+      }
+    });
+    return fixture.creatorId;
+  }
+
+  const statsFor = async (t: TestConvex, creatorId: Id<"creators">) =>
+    await t.run(async (ctx) => await getCreatorStats(ctx, creatorId));
+
+  test("counts verified posts and averages their likes", async () => {
+    const t = convexTest(schema, modules);
+    const creatorId = await seedPosts(t, [{ likes: 100 }, { likes: 300 }]);
+
+    expect(await statsFor(t, creatorId)).toEqual({ posts: 2, averageLikes: 200 });
+  });
+
+  test("ignores posts that are not verified", async () => {
+    const t = convexTest(schema, modules);
+    const creatorId = await seedPosts(t, [{ likes: 100 }, { isVerified: false, likes: 9_000 }]);
+
+    expect(await statsFor(t, creatorId)).toEqual({ posts: 1, averageLikes: 100 });
+  });
+
+  test("ignores a replaced post, which is no longer active", async () => {
+    const t = convexTest(schema, modules);
+    const creatorId = await seedPosts(t, [{ likes: 100 }, { isActive: false, likes: 9_000 }]);
+
+    expect(await statsFor(t, creatorId)).toEqual({ posts: 1, averageLikes: 100 });
+  });
+
+  test("leaves an unmeasured post out of the average but still counts it", async () => {
+    const t = convexTest(schema, modules);
+    const creatorId = await seedPosts(t, [{ likes: 100 }, { likes: undefined }]);
+
+    // Counting the unmeasured post as zero would halve the average.
+    expect(await statsFor(t, creatorId)).toEqual({ posts: 2, averageLikes: 100 });
+  });
+
+  test("reports no average when nothing has been measured yet", async () => {
+    const t = convexTest(schema, modules);
+    const creatorId = await seedPosts(t, [{ likes: undefined }]);
+
+    expect(await statsFor(t, creatorId)).toEqual({ posts: 1, averageLikes: null });
+  });
+
+  test("is empty for a creator who has never posted", async () => {
+    const t = convexTest(schema, modules);
+    const creatorId = await seedCreatorId(t, "unpublished_creator");
+
+    expect(await statsFor(t, creatorId)).toEqual({ posts: 0, averageLikes: null });
+  });
+
+  test("counts only that creator's own posts", async () => {
+    const t = convexTest(schema, modules);
+    const rival = await seedCreatorId(t, "rival_creator");
+    const mine = await seedPosts(t, [
+      { likes: 100 },
+      { likes: 9_000, creatorId: rival },
+      { likes: 9_000, creatorId: rival },
+    ]);
+
+    expect(await statsFor(t, mine)).toEqual({ posts: 1, averageLikes: 100 });
+    expect(await statsFor(t, rival)).toEqual({ posts: 2, averageLikes: 9_000 });
+  });
+
+  test("rounds a fractional average", async () => {
+    const t = convexTest(schema, modules);
+    const creatorId = await seedPosts(t, [{ likes: 10 }, { likes: 11 }]);
+
+    expect(await statsFor(t, creatorId)).toEqual({ posts: 2, averageLikes: 11 });
+  });
+});
+
+describe("getVisibleCreatorStats", () => {
+  test("returns the same figures for a visible creator", async () => {
+    const t = convexTest(schema, modules);
+    const creatorId = await seedCreatorId(t, "visible_stats_creator");
+
+    expect(await t.run(async (ctx) => await getVisibleCreatorStats(ctx, creatorId))).toEqual({
+      posts: 0,
+      averageLikes: null,
+    });
+  });
+
+  test("reports a missing creator rather than empty figures", async () => {
+    const t = convexTest(schema, modules);
+    const creatorId = await seedCreatorId(t, "deleted_stats_creator");
+    await t.run(async (ctx) => await ctx.db.delete("creators", creatorId));
+
+    await expectApiError(
+      () => t.run(async (ctx) => await getVisibleCreatorStats(ctx, creatorId)),
+      "not_found",
+    );
+  });
+
+  test("hides a creator row attached to a non-creator user", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, {
+      subject: "stats_company_row",
+      org: { id: "org_stats_company_row" },
+    });
+    const creatorId = await t.run(async (ctx) => {
+      const user = await getUserByWorkosId(ctx, "stats_company_row");
+      if (user === null) throw new Error("expected seeded user");
+      return await ctx.db.insert("creators", { userId: user._id });
+    });
+
+    await expectApiError(
+      () => t.run(async (ctx) => await getVisibleCreatorStats(ctx, creatorId)),
+      "not_found",
     );
   });
 });

@@ -4,9 +4,7 @@ import type { CriterionResult } from "./jev";
 export const AI_REVIEW_MIN_PROBABILITY = 0.8;
 export const AI_REVIEW_MAX_DURATION_SECONDS = 5 * 60;
 export const AI_REVIEW_TIMEOUT_MS = 10 * 60_000;
-export const AI_REVIEW_POLL_INTERVAL_MS = 10_000;
 export const AI_REVIEW_MAX_RETRIES = 3;
-export const AI_REVIEW_MAX_POLLS = 60;
 
 export type AiReviewDecision =
   | { status: "approved" }

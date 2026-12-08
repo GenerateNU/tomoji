@@ -15,6 +15,7 @@ import { listOpportunityDeliverables } from "./deliverableDrafts";
 import { getLatestSubmission } from "./submissions";
 import { getXAccountByCreatorId } from "./xAccountLookup";
 import { postCaptionCheck } from "../schemas/posts.schema";
+import { startPostVerification } from "./postVerifications";
 import { normalizeCaption, type getXPostForCaptionCheck } from "../lib/xApi";
 import { holdPostEarnings, initializePostEarnings, recordPostViewSnapshot } from "./earningSources";
 import schema from "../schema";
@@ -35,6 +36,7 @@ export const postView = schema
     "firstVerifiedAt",
     "removedAt",
     "captionCheck",
+    "videoCheck",
     "views",
     "viewsUpdatedAt",
     "likes",
@@ -60,6 +62,7 @@ export function toPostView(post: Doc<"posts">): PostView {
     "firstVerifiedAt",
     "removedAt",
     "captionCheck",
+    "videoCheck",
     "views",
     "viewsUpdatedAt",
     "likes",
@@ -201,6 +204,7 @@ export async function createPost(
   return await ctx.db.insert("posts", {
     submissionId: submission._id,
     campaignId: assignment.campaignId,
+    creatorId,
     url,
     xPostId,
     isActive: true,
@@ -239,24 +243,45 @@ async function requirePostAccess(
 }
 
 /**
- * The post, for an operator changing its verification. Verification can only
+ * The post, for a reviewer changing its verification. Verification can only
  * change while the assignment is active, since payouts are settled from it;
- * later fixes go through disputes.
+ * later fixes go through disputes. The viewer decides which posts are reachable
+ * at all: a company user only ever sees their own company's.
  *
- * @throws `not_found` if the post doesn't exist.
+ * @throws `not_found` if the post doesn't exist or the viewer may not see it.
  * @throws `invalid_state` if the post was replaced (`post_inactive`) or the
  * assignment ended (`assignment_not_active`).
  */
-async function requireOperatorEditablePost(
-  ctx: MutationCtx,
+async function requireEditablePost(
+  ctx: QueryCtx | MutationCtx,
+  viewer: PostViewer,
   postId: Id<"posts">,
 ): Promise<Doc<"posts">> {
-  const { post, assignment } = await requirePostAccess(ctx, { role: "operator" }, postId);
+  const { post, assignment } = await requirePostAccess(ctx, viewer, postId);
   requireActive(post);
   if (assignment.status !== "active") {
     throw apiError("invalid_state", { reason: "assignment_not_active" });
   }
   return post;
+}
+
+/**
+ * Authorizes a reviewer and names the post to read from X. Nothing is written:
+ * the publish time is read first so it is never typed by hand.
+ *
+ * @throws `not_found` if the post doesn't exist or the viewer may not see it.
+ * @throws `invalid_state` if the post was replaced, the assignment ended, or
+ * the post is already verified.
+ */
+export async function startPostVerificationRead(
+  ctx: QueryCtx | MutationCtx,
+  viewer: PostViewer,
+  postId: Id<"posts">,
+): Promise<{ xPostId: string }> {
+  const post = await requireEditablePost(ctx, viewer, postId);
+  if (post.isVerified) throw apiError("invalid_state", { reason: "post_already_verified" });
+  if (post.removedAt !== undefined) throw apiError("invalid_state", { reason: "post_removed" });
+  return { xPostId: post.xPostId };
 }
 
 /** The new link for a creator's post. */
@@ -298,6 +323,7 @@ export async function replacePost(
   const newPostId = await ctx.db.insert("posts", {
     submissionId: post.submissionId,
     campaignId: post.campaignId,
+    creatorId,
     url,
     xPostId,
     isActive: true,
@@ -311,18 +337,18 @@ export async function replacePost(
   return (await ctx.db.get("posts", newPostId))!;
 }
 
-/** What the operator reads off the post on X when verifying it. */
-export const postVerification = v.object({
-  postedAt: v.number(), // Unix milliseconds.
-});
-export type PostVerification = Infer<typeof postVerification>;
+/** When the post went live, read off X rather than typed by whoever verifies it. */
+export type PostVerification = { postedAt: number }; // Unix milliseconds.
 
 /**
  * Marks an unverified post verified and records when it went live on X.
- * Operators do this by hand for now; automatic verification through the X API
- * is a separate ticket.
  *
- * @throws `not_found` if the post doesn't exist.
+ * `viewer` defaults to the operator scope for the automatic paths, which act
+ * for the system rather than for a signed-in user. A route verifying on
+ * someone's behalf passes that caller's own scope instead, so a company user
+ * can only ever reach their own company's posts.
+ *
+ * @throws `not_found` if the post doesn't exist or the viewer may not see it.
  * @throws `invalid_state` if the assignment isn't active, the post is already
  * verified, or `postedAt` isn't a past Unix time in whole milliseconds.
  */
@@ -330,8 +356,9 @@ export async function verifyPost(
   ctx: MutationCtx,
   postId: Id<"posts">,
   { postedAt }: PostVerification,
+  viewer: PostViewer = { role: "operator" },
 ): Promise<Doc<"posts">> {
-  const post = await requireOperatorEditablePost(ctx, postId);
+  const post = await requireEditablePost(ctx, viewer, postId);
   if (post.isVerified) {
     throw apiError("invalid_state", { reason: "post_already_verified" });
   }
@@ -416,8 +443,12 @@ async function scheduleEarningsReads(
  * @throws `not_found` if the post doesn't exist.
  * @throws `invalid_state` if the assignment isn't active or the post isn't verified.
  */
-export async function unverifyPost(ctx: MutationCtx, postId: Id<"posts">): Promise<Doc<"posts">> {
-  const post = await requireOperatorEditablePost(ctx, postId);
+export async function unverifyPost(
+  ctx: MutationCtx,
+  postId: Id<"posts">,
+  viewer: PostViewer = { role: "operator" },
+): Promise<Doc<"posts">> {
+  const post = await requireEditablePost(ctx, viewer, postId);
   if (!post.isVerified) {
     throw apiError("invalid_state", { reason: "post_not_verified" });
   }
@@ -596,6 +627,10 @@ const captionCheckRetryMs = 30_000;
 export const creatorCaptionCheck = v.union(
   v.literal("alreadyChecked"),
   v.literal("inProgress"),
+  // The caption matched and the published video is being compared with the approved file.
+  v.literal("checkingVideo"),
+  // The caption matched but the post carries no video to compare with the draft.
+  v.literal("videoMissing"),
   postCaptionCheck,
 );
 
@@ -618,6 +653,7 @@ export async function startCreatorCaptionCheck(
   requireActive(post);
   if (assignment.status !== "active")
     throw apiError("invalid_state", { reason: "assignment_not_active" });
+  if (post.videoCheck === "checking") return { status: "checkingVideo" };
   if (post.isVerified || post.captionCheck === "match" || post.captionCheck === "manualReview")
     return { status: "alreadyChecked" };
   const submission = await ctx.db.get("submissions", post.submissionId);
@@ -651,6 +687,7 @@ export async function finishCreatorCaptionCheck(
   requireActive(post);
   if (assignment.status !== "active")
     throw apiError("invalid_state", { reason: "assignment_not_active" });
+  if (post.videoCheck === "checking") return "checkingVideo";
   if (post.isVerified || post.captionCheck === "match" || post.captionCheck === "manualReview")
     return "alreadyChecked";
   if (post.captionCheckStartedAt !== startedAt) return "inProgress";
@@ -664,23 +701,50 @@ export async function finishCreatorCaptionCheck(
       ? "match"
       : "mismatch";
 
-  // A caption match cannot verify a video's content. Extra media and reposts also need review.
-  if (
-    status === "match" &&
-    !submission.mediaId &&
-    !published.hasExtraContent &&
-    published.postedAt >= Math.floor(submission._creationTime / 1000) * 1000
-  ) {
-    await verifyPost(ctx, postId, { postedAt: published.postedAt });
-    // The reading at verification gives analytics day-zero counts and is the
-    // baseline earnings measure later views against.
-    if (published.views !== undefined)
-      await updatePostViews(ctx, postId, published.views, published.engagement);
-    if (published.engagement !== undefined)
-      await updatePostEngagement(ctx, postId, published.engagement);
-  }
+  // Extra media and reposts carry content no check here can account for.
+  const publishedAfterDraft =
+    published.postedAt >= Math.floor(submission._creationTime / 1000) * 1000;
+  const eligible = status === "match" && !published.hasExtraContent && publishedAfterDraft;
   await ctx.db.patch("posts", postId, { captionCheck: status });
+  if (!eligible) return status;
+
+  // Without fingerprinting there is no approved transcript to match, so a video
+  // draft keeps waiting for a person exactly as it did before.
+  if (submission.mediaId && env.VIDEO_FINGERPRINT_ENABLED === "true") {
+    // A caption match cannot verify a video's content; the approved file has to be matched.
+    if (!published.video) {
+      await ctx.db.patch("posts", postId, { videoCheck: "mismatch" });
+      return "videoMissing";
+    }
+    await startPostVerification(ctx, postId, submission.mediaId, {
+      // The live version is what gets verified, even when a pre-edit link was pasted.
+      xPostId: published.latestEditId,
+      durationMs: published.video.durationMs,
+      url: published.video.url,
+      postedAt: published.postedAt,
+    });
+    await recordPublishedCounts(ctx, postId, published);
+    return "checkingVideo";
+  }
+
+  if (submission.mediaId) return status;
+  await verifyPostFromX(ctx, postId, published);
   return status;
+}
+
+/**
+ * The reading at check time gives analytics day-zero counts and is the baseline
+ * earnings measure later views against.
+ */
+async function recordPublishedCounts(
+  ctx: MutationCtx,
+  postId: Id<"posts">,
+  published: Awaited<ReturnType<typeof getXPostForCaptionCheck>>,
+): Promise<void> {
+  if (published.views !== undefined)
+    await updatePostViews(ctx, postId, published.views, published.engagement);
+  if (published.engagement !== undefined)
+    await updatePostEngagement(ctx, postId, published.engagement);
 }
 
 // The earnings window, measured from first verification, plus two days: the sync
@@ -689,6 +753,35 @@ export async function finishCreatorCaptionCheck(
 // final total is stored.
 const SYNC_MARGIN_DAYS = 2;
 const SYNC_WINDOW_MS = EARNING_WINDOW_MS + SYNC_MARGIN_DAYS * DAY_MS;
+
+/** A verification reading of the post on X, taken at the moment it is confirmed. */
+export const publishedVerification = v.object({
+  postedAt: v.number(),
+  views: v.optional(v.number()),
+  engagement: v.optional(postEngagement),
+});
+export type PublishedVerification = Infer<typeof publishedVerification>;
+
+/**
+ * Verifies a post from a reading of the live X post. The reading at
+ * verification gives analytics day-zero counts and is the baseline earnings
+ * measure later views against.
+ *
+ * @throws everything `verifyPost` throws.
+ */
+export async function verifyPostFromX(
+  ctx: MutationCtx,
+  postId: Id<"posts">,
+  published: PublishedVerification,
+  viewer: PostViewer = { role: "operator" },
+): Promise<Doc<"posts">> {
+  await verifyPost(ctx, postId, { postedAt: published.postedAt }, viewer);
+  if (published.views !== undefined)
+    await updatePostViews(ctx, postId, published.views, published.engagement);
+  if (published.engagement !== undefined)
+    await updatePostEngagement(ctx, postId, published.engagement);
+  return (await ctx.db.get("posts", postId))!;
+}
 
 /** What the daily X sync needs to fetch a post's counts and store them. */
 export const earningPost = v.object({ postId: v.id("posts"), xPostId: v.string() });

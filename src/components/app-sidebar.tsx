@@ -133,7 +133,13 @@ export const companyNavItems = [
     href: "/submissions",
   },
   { id: "analytics", label: "Analytics", icon: RiLineChartLine, activeIcon: RiLineChartFill },
-  { id: "payout", label: "Pay out", icon: RiWallet3Line, activeIcon: RiWallet3Fill },
+  {
+    id: "payout",
+    label: "Pay out",
+    icon: RiWallet3Line,
+    activeIcon: RiWallet3Fill,
+    href: "/payouts",
+  },
   { id: "disputes", label: "Disputes", icon: RiAuctionLine, activeIcon: RiAuctionFill },
 ] as const satisfies readonly NavEntry<string>[];
 

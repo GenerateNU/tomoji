@@ -1,13 +1,13 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { useMutation, useQuery } from "convex/react";
 import { MultiSelectField } from "@/components/multi-select-field";
 import { SelectField } from "@/components/select-field";
-import { TextField } from "@/components/text-field";
+import { BirthdateField } from "@/features/profile/components/birthdate-field";
 import { useOnboardingDraft } from "../hooks/use-onboarding-draft";
 import { ONBOARDING_LABELS, nextPath, previousPath, stepIndex } from "../lib/steps";
 import { birthdateError, parseBirthdate, selectionError, requiredError } from "../lib/validation";
@@ -38,6 +38,7 @@ export function BasicInfoStep({
   const [errors, setErrors] = useState<Errors>({});
   const [pending, setPending] = useState(false);
   const [pictureUrl, setPictureUrl] = useState<string>();
+  const id = useId();
 
   // Correcting a field clears its own message, so a fixed field stops looking wrong.
   function clear(field: keyof Errors) {
@@ -89,20 +90,27 @@ export function BasicInfoStep({
         <OnboardingPicture name={name} mediaId={pictureMediaId} onPreviewChange={setPictureUrl} />
 
         <div className="flex flex-col gap-6">
-          <TextField
-            label="Date of birth"
-            placeholder="MM/DD/YYYY"
-            inputMode="numeric"
-            autoComplete="bday"
+          <BirthdateField
+            id={`${id}-birthdate`}
+            required
             value={draft.birthdate}
             error={errors.birthdate}
-            onChange={(event) => {
-              setDraft({ birthdate: event.target.value });
+            onValueChange={(value) => {
+              setDraft({ birthdate: value });
               clear("birthdate");
+            }}
+            // A started date is checked on leaving; a blank one waits for Continue.
+            onBlur={() => {
+              if (draft.birthdate.trim() === "") return;
+              setErrors((current) => ({
+                ...current,
+                birthdate: birthdateError(draft.birthdate) ?? undefined,
+              }));
             }}
           />
           <SelectField
             label="Country of residence"
+            required
             placeholder="Select country"
             options={(countries ?? []).map((entry) => ({
               value: entry.code,
@@ -118,6 +126,7 @@ export function BasicInfoStep({
           />
           <MultiSelectField
             label="Languages"
+            required
             placeholder="Select one or more languages"
             searchPlaceholder="Search languages"
             options={(languages ?? []).map((entry) => ({

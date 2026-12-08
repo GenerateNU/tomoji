@@ -6,16 +6,18 @@ import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { useMutation, useQuery } from "convex/react";
 import { MultiSelectField } from "@/components/multi-select-field";
+import { SelectField } from "@/components/select-field";
+import { FOLLOWER_RANGE_OPTIONS, toFollowerRange } from "@/lib/follower-range";
 import { useOnboardingDraft } from "../hooks/use-onboarding-draft";
 import { ONBOARDING_LABELS, nextPath, previousPath, stepIndex } from "../lib/steps";
-import { selectionError } from "../lib/validation";
+import { requiredError, selectionError } from "../lib/validation";
 import { OnboardingShell, StepHeading } from "./onboarding-shell";
 import { ProfilePreview } from "./profile-preview";
 import { StepActions } from "./step-actions";
 
-type Errors = { niches?: string; skills?: string };
+type Errors = { niches?: string; skills?: string; followerRange?: string };
 
-/** Step 3. The niches and skills companies match briefs against. */
+/** Step 3. The niches, skills and reach companies match briefs against. */
 export function ContentStep({
   name,
   joinedAt,
@@ -42,16 +44,20 @@ export function ContentStep({
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
+    const { followerRange } = draft;
     const found: Errors = {
       niches: selectionError(draft.niches, "Select at least one niche") ?? undefined,
       skills: selectionError(draft.skills, "Select at least one skill") ?? undefined,
+      followerRange: requiredError(followerRange, "Select your follower range") ?? undefined,
     };
     setErrors(found);
-    if (Object.values(found).some((message) => message !== undefined)) return;
+    if (Object.values(found).some((message) => message !== undefined) || followerRange === "") {
+      return;
+    }
 
     setPending(true);
     try {
-      await update({ niches: draft.niches, skills: draft.skills });
+      await update({ niches: draft.niches, skills: draft.skills, followerRange });
       router.push(nextPath("content"));
     } catch {
       setErrors({ niches: "We couldn't save those. Try again." });
@@ -82,6 +88,7 @@ export function ContentStep({
         <div className="flex flex-col gap-6">
           <MultiSelectField
             label="Niches"
+            required
             placeholder="Select one or more niches"
             searchPlaceholder="Search niches"
             options={(niches ?? []).map((entry) => ({ value: entry.name, label: entry.label }))}
@@ -95,6 +102,7 @@ export function ContentStep({
           />
           <MultiSelectField
             label="Skills"
+            required
             placeholder="Select one or more skills"
             searchPlaceholder="Search skills"
             options={(skills ?? []).map((entry) => ({ value: entry.name, label: entry.label }))}
@@ -104,6 +112,18 @@ export function ContentStep({
             onValueChange={(value) => {
               setDraft({ skills: value });
               clear("skills");
+            }}
+          />
+          <SelectField
+            label="How many followers do you have on X?"
+            required
+            placeholder="Select a range"
+            options={FOLLOWER_RANGE_OPTIONS}
+            value={draft.followerRange}
+            error={errors.followerRange}
+            onValueChange={(value) => {
+              setDraft({ followerRange: toFollowerRange(value) });
+              clear("followerRange");
             }}
           />
         </div>

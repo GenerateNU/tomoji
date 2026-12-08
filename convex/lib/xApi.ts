@@ -128,13 +128,31 @@ function readCaption(post: Record<string, unknown>, xPostId: string): string {
   return restoreCaptionLinks(caption.text.trimEnd(), urls);
 }
 
-/** Reads the published caption, verification metadata, and the post's current counts. */
+/** One attached video, with a URL a transcription provider can read directly. */
+export type XPostVideo = { durationMs: number; url: string };
+
+const postCheckFields =
+  "post.fields=note_post,entities,author_id,created_at,attachments,referenced_posts,public_metrics,edit_history_post_ids" +
+  "&expansions=attachments.media_keys&media.fields=duration_ms,type,variants";
+
+/**
+ * Reads the published caption, verification metadata, attached video, and the
+ * post's current counts. An edited post is read again at its latest version, so
+ * a creator who pasted a pre-edit link is still checked against what is live.
+ */
 export async function getXPostForCaptionCheck(bearerToken: string, xPostId: string) {
+  const first = await readPostForCaptionCheck(bearerToken, xPostId);
+  if (first.latestEditId === xPostId) return first;
+  // The chain's last id is the live version; its counts and media are the real ones.
+  return await readPostForCaptionCheck(bearerToken, first.latestEditId);
+}
+
+async function readPostForCaptionCheck(bearerToken: string, xPostId: string) {
   if (!xPostIdPattern.test(xPostId))
     throw apiError("invalid_state", { reason: "x_post_id_invalid" });
   const response = await xJson(
     await xRequest(
-      `tweets/${xPostId}?post.fields=note_post,entities,author_id,created_at,attachments,referenced_posts,public_metrics`,
+      `tweets/${xPostId}?${postCheckFields}`,
       { headers: { Authorization: `Bearer ${bearerToken}` } },
       rateLimited,
     ),
@@ -146,13 +164,66 @@ export async function getXPostForCaptionCheck(bearerToken: string, xPostId: stri
   // Counts come from the same request at no extra cost. Unusable counts are left
   // out so they can never block a caption check.
   const counts = postResult(xPostId, post.public_metrics);
+  const attached = readAttachedVideo(post, response.includes);
   return {
     text: readCaption(post, xPostId),
     authorId: post.author_id,
     postedAt,
-    hasExtraContent: post.attachments !== undefined || post.referenced_posts !== undefined,
+    latestEditId: readLatestEditId(post, xPostId),
+    hasExtraContent: post.referenced_posts !== undefined || attached.hasOtherContent,
+    ...(attached.video === undefined ? {} : { video: attached.video }),
     ...(counts === undefined ? {} : { views: counts.views, engagement: counts.engagement }),
   };
+}
+
+/** The chain's last id is the live version; an unedited post is its own chain. */
+function readLatestEditId(post: Record<string, unknown>, xPostId: string): string {
+  const chain = post.edit_history_post_ids;
+  if (!Array.isArray(chain) || chain.length === 0) return xPostId;
+  const latest = chain[chain.length - 1];
+  // An unreadable chain must never redirect the check to an attacker-chosen post.
+  return typeof latest === "string" && xPostIdPattern.test(latest) ? latest : xPostId;
+}
+
+/**
+ * Resolves the single attached video. Anything else attached — photos, several
+ * media, a GIF with no speech — is content a transcript cannot verify, so it is
+ * reported as extra content for a person to review.
+ */
+function readAttachedVideo(
+  post: Record<string, unknown>,
+  includes: unknown,
+): { video?: XPostVideo; hasOtherContent: boolean } {
+  if (post.attachments === undefined) return { hasOtherContent: false };
+  const keys = object(post.attachments).media_keys;
+  if (!Array.isArray(keys) || keys.length === 0) return { hasOtherContent: false };
+  if (keys.length > 1) return { hasOtherContent: true };
+  const media = includes === undefined ? undefined : object(includes).media;
+  const entry = Array.isArray(media)
+    ? media.map(object).find((item) => item.media_key === keys[0])
+    : undefined;
+  const url = entry === undefined ? undefined : readVariantUrl(entry.variants);
+  if (entry?.type !== "video" || typeof entry.duration_ms !== "number" || url === undefined)
+    return { hasOtherContent: true };
+  return { video: { durationMs: entry.duration_ms, url }, hasOtherContent: false };
+}
+
+/**
+ * The cheapest MP4 rendition: only the audio is transcribed, so the largest
+ * rendition would pay for bandwidth that changes nothing.
+ */
+function readVariantUrl(variants: unknown): string | undefined {
+  if (!Array.isArray(variants)) return undefined;
+  let best: { bitRate: number; url: string } | undefined;
+  for (const variant of variants) {
+    const { bit_rate: bitRate, content_type: contentType, url } = object(variant);
+    if (contentType !== "video/mp4" || typeof bitRate !== "number" || typeof url !== "string")
+      continue;
+    // The URL is handed to a transcription provider, so only X's own media host is accepted.
+    if (!/^https:\/\/[a-z0-9-]+\.twimg\.com\//.test(url)) continue;
+    if (best === undefined || bitRate < best.bitRate) best = { bitRate, url };
+  }
+  return best?.url;
 }
 
 /** Normalizes Unicode, line endings, and outer whitespace before exact comparison. */

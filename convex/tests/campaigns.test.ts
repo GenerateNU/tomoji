@@ -17,6 +17,7 @@ import {
   seedOperator,
   seedPayout,
   seedPost,
+  seedSavedCardForOrg,
   seedUser,
   workosIdentity,
   type TestConvex,
@@ -829,6 +830,7 @@ describe("campaigns.pause", () => {
         subject: "cascade-other",
         org: { id: "org_other", role: "admin" },
       });
+      await seedSavedCardForOrg(t, "org_acme");
       const campaignId = await asOwner.mutation(api.campaigns.create, campaignArgs());
       const opportunityIds: Id<"opportunities">[] = [];
       for (let i = 0; i < 105; i++) {
@@ -984,6 +986,7 @@ describe("campaigns.pause", () => {
         subject: "cpa-teammate",
         org: { id: "org_acme", role },
       });
+      await seedSavedCardForOrg(t, "org_acme");
       const campaignId = await asAuthor.mutation(api.campaigns.create, campaignArgs());
       const opportunityIds: Id<"opportunities">[] = [];
       for (let i = 0; i < opportunityCount; i++) {

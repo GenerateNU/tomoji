@@ -46,12 +46,15 @@ export function StatTile({
         {icon}
         {label}
       </p>
-      {/* In a narrow tile the tag wraps under the value instead of spilling past the edge. */}
-      <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {/* A div, not a p: `value` takes any node, and a loading placeholder is a
+          block element, which a paragraph cannot legally contain. It wraps so
+          that in a narrow tile the tag goes under the value rather than past
+          the edge. */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {layout === "horizontal" && tag}
         <span className="text-heading-md text-gray-950">{value}</span>
         {layout === "vertical" && tag}
-      </p>
+      </div>
     </div>
   );
 }

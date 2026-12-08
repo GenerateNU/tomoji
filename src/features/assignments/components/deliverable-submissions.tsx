@@ -1,8 +1,9 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import type { Doc, Id } from "@convex/_generated/dataModel";
+import type { Id } from "@convex/_generated/dataModel";
 import { usePaginatedQuery, useQuery } from "convex-helpers/react/cache/hooks";
+import { RiArrowDownSLine } from "@remixicon/react";
 import type { FunctionReturnType } from "convex/server";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -14,6 +15,8 @@ import { SubmittedVideo } from "./submitted-video";
 import { PublishedPost } from "./published-post";
 
 type Submission = FunctionReturnType<typeof api.submissions.get>;
+/** What `posts.list` serves, which omits the document's internal earnings bookkeeping. */
+type PostView = FunctionReturnType<typeof api.posts.list>["page"][number];
 
 type Props = {
   assignmentId: Id<"assignments">;
@@ -27,7 +30,7 @@ type Props = {
   startPost: boolean;
   submissionId?: Id<"submissions">;
   active: boolean;
-  post?: Doc<"posts">;
+  post?: PostView;
   postsLoading: boolean;
 };
 
@@ -147,6 +150,10 @@ export function DeliverableSubmissions({
             onClick={() => setShowHistory(!showHistory)}
           >
             {showHistory ? "Hide submission history" : "Submission history"}
+            <RiArrowDownSLine
+              aria-hidden
+              className={`size-4 transition-transform ${showHistory ? "rotate-180" : ""}`}
+            />
           </Button>
           {showHistory && (
             <SubmissionHistory assignmentId={assignmentId} deliverableId={deliverableId} />

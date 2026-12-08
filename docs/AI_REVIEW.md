@@ -10,6 +10,9 @@ are created internally for the provider, expire after one hour, and are never st
 The worker rechecks the attempt, pending submission, active assignment, and media
 ownership before provider work. Client-supplied draft URLs are never transcribed.
 
+Transcription is a separate workflow that review consumes; see
+[Shared transcripts](#shared-transcripts).
+
 `submissions.create` accepts a completed video `mediaId`, a nonblank `caption`,
 or both. Videos must belong to the creator and the same assignment. The optional
 caption is separate from the required draft description. Existing video-only
@@ -21,6 +24,25 @@ deliverable when created, enabled, published, resumed, or edited; manual-review
 opportunities may clear them with `[]`. Existing assignment locking applies.
 Creators receive normalized criteria alongside the deliverable text, with `[]`
 when none are stored.
+
+## Shared transcripts
+
+A video is transcribed once, by whichever consumer asks first, and the result is
+stored in `mediaTranscripts` keyed by `mediaId`. Review no longer transcribes its
+own copy: it calls `ensureTranscript`, waits for that row, and adopts the result.
+When `VIDEO_FINGERPRINT_ENABLED=true`, `submissions.create` also starts one for
+every submitted video, including briefs that never reach AI review, so a published
+post can later be matched against the file that was approved.
+
+The row records only what the provider observed — transcript text, word timings,
+and duration. Review limits are applied by each consumer when it reads the row, so
+a video too long for automatic review is still transcribed and still usable as a
+fingerprint. Either consumer alone is enough to make a video eligible: transcription
+runs when `AI_REVIEW_ENABLED` or `VIDEO_FINGERPRINT_ENABLED` is `true`.
+
+The row carries its own dispatch reservation, provider job ID, ten-minute deadline,
+and scheduled release, so one transcription is billed per video no matter how many
+submissions or review attempts reference it.
 
 ## Inputs and decisions
 
@@ -35,7 +57,7 @@ consistent line endings, and trimmed outer whitespace. When X identifies an
 appended media link in its URL metadata, the check omits that link. For
 creator-authored links, it uses X’s expanded destinations when available.
 Case, punctuation, and internal spacing remain significant. The check returns
-`match`, `mismatch`, or `no_caption` and leaves verification with the operator.
+`match`, `mismatch`, or `no_caption` and leaves verification with a reviewer.
 It uses the existing app-only `X_BEARER_TOKEN`. The authenticated lookup still
 needs a live test.
 
@@ -65,10 +87,54 @@ behavior is unchanged.
 
 After approval, creators can save the published link. Tomoji compares the linked
 account and normalized caption through the X API. A matching caption-only post
-with no attached or referenced content may verify automatically. Video drafts
-and other posts that need content verification remain unverified until an operator
-reviews them. A lookup failure leaves the link saved and can be retried. Set
-`X_BEARER_TOKEN` on Convex to enable the lookup for connected accounts.
+with no attached or referenced content verifies automatically. A lookup failure
+leaves the link saved and can be retried. Set `X_BEARER_TOKEN` on Convex to enable
+the lookup for connected accounts.
+
+The single-post lookup also asks for `edit_history_post_ids` and expands
+`attachments.media_keys`. An edited post is read a second time at the chain's last
+id, so a creator who pasted a pre-edit link is still checked against what is live.
+An unreadable chain never redirects the check.
+
+### Video drafts
+
+When the draft has a video and `VIDEO_FINGERPRINT_ENABLED=true`, a caption match
+starts a `postVerifications` attempt instead of verifying. The attempt waits for
+the approved file's transcript, then:
+
+| Evidence                                                  | Outcome                                     |
+| --------------------------------------------------------- | ------------------------------------------- |
+| Published duration more than 2s from the approved file    | `durationMismatch`, no transcription bought |
+| Word overlap >= 0.85                                      | `match` — the post verifies                 |
+| Word overlap <= 0.60                                      | `transcriptMismatch`                        |
+| Between those                                             | `uncertain` — a person decides              |
+| Transcription failure, timeout, or no approved transcript | the post waits for a person                 |
+
+Overlap is `2 x LCS / (words(a) + words(b))` over lowercased, punctuation-stripped
+words, so order matters and a reshuffled script does not pass. X re-encodes every
+upload, so the two transcripts never match exactly; the bands absorb that. They are
+operating policy in `convex/lib/ai/transcriptMatch.ts`, not measured accuracy —
+**calibrate them on real posts before relying on the mismatch band**, since a wrong
+mismatch tells a creator their genuine post is not theirs.
+
+Verification costs one extra AssemblyAI transcription per checked post: the
+published video is read from the cheapest MP4 rendition X lists, and only from
+X's own media host. The duration check runs first so an obviously different video
+is rejected without buying it. A published video is transcribed once, in the same
+`mediaTranscripts` table and through the same billing reservation as uploads.
+
+The post carries `videoCheck` (`checking`, `match`, `mismatch`, `manualReview`)
+alongside `captionCheck`, so the creator's dialog can tell "the caption matched,
+we are comparing the video" apart from "a reviewer will finish this". With the flag
+off, a video draft behaves exactly as before: the caption match is recorded and the
+post waits for a person.
+
+`posts.verify` is that fallback queue's action. Operators and the owning
+company's users may both call it; a creator is refused, since confirming their
+own post would be confirming their own payout. The action reads the live post
+to take `postedAt` and the day-zero counts from X, so nobody types a publish
+time. It needs `X_BEARER_TOKEN` and fails with `misconfigured` without it.
+`posts.unverify` is the undo and is open to the same callers.
 
 ## Recovery and limits
 
@@ -78,13 +144,16 @@ automatically retried: a dispatch reservation prevents another billed submission
 a response or database acknowledgement is lost. Ambiguous outcomes go to a person.
 
 Polling runs at ten-second intervals, with at most 60 polls and three transient
-poll failures. Jev gets at most three calls and reuses the stored transcript. Retries
+poll failures. Review polls the shared transcript row on the same interval, so it
+can notice a finished transcript up to ten seconds late. Jev gets at most three
+calls and reuses the stored transcript. Retries
 honor provider backoff. Each HTTP request has a 15-second timeout; the attempt has a
 ten-minute deadline. A separate scheduled deadline and workflow completion callback
 release stopped workers to manual review. Disabling automation also stops further
 provider calls and automatic decisions. Already submitted provider jobs are not canceled.
 
-Videos over five minutes fall back based on AssemblyAI's returned duration. This
+Videos over five minutes fall back based on AssemblyAI's returned duration, applied
+by review when it reads the shared row rather than by transcription. This
 check happens **after transcription**: it does not cap the initial transcription bill
 or replace the existing 250 MiB upload limit. No truncated transcript is approved as
 a complete video review. A strict duration check before transcription requires trusted
@@ -102,6 +171,9 @@ Set server-only `ASSEMBLYAI_API_KEY` and `TYPESAFE_API_KEY` together in `.env.lo
 `just convex-env` copies them to the selected Convex deployment when present. Neither
 key is required for unrelated development. Never use a `NEXT_PUBLIC_` prefix.
 `AI_REVIEW_ENABLED=false` is the default; copying credentials does not enable review.
+`VIDEO_FINGERPRINT_ENABLED=false` is likewise the default. Turning it on transcribes
+every submitted video, including on manual-review briefs, which bills AssemblyAI for
+submissions that no automation reads yet. It needs only `ASSEMBLYAI_API_KEY`.
 
 Before enabling on a deployment:
 

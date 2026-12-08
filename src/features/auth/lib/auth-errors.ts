@@ -21,7 +21,7 @@ const GENERIC = "Something went wrong. Try again.";
 export const EMAIL_TAKEN: Extract<AuthFailure, { kind: "field" }> = {
   kind: "field",
   field: "email",
-  message: "That email already has an account. Log in instead.",
+  message: "An account with this email already exists",
 };
 
 /**
@@ -78,12 +78,18 @@ function hasCode(error: unknown, code: string): boolean {
  */
 export function classifyAuthError(error: unknown, flow: AuthFlow): AuthFailure {
   if (error instanceof RateLimitExceededException) {
-    return { kind: "form", message: "Too many attempts. Wait a minute and try again." };
+    return {
+      kind: "form",
+      message: "Too many attempts. Wait a minute and try again.",
+    };
   }
 
   if (error instanceof AuthenticationException) {
     if (error.code === "email_verification_required" && error.pendingAuthenticationToken) {
-      return { kind: "verify_email", pendingAuthenticationToken: error.pendingAuthenticationToken };
+      return {
+        kind: "verify_email",
+        pendingAuthenticationToken: error.pendingAuthenticationToken,
+      };
     }
     if (error.code === "sso_required") {
       return {
@@ -102,7 +108,11 @@ export function classifyAuthError(error: unknown, flow: AuthFlow): AuthFailure {
 
   // WorkOS's code for an email it can't parse, whichever flow sent it.
   if (mentions(error, "email_required")) {
-    return { kind: "field", field: "email", message: "Enter a valid email address." };
+    return {
+      kind: "field",
+      field: "email",
+      message: "Enter a valid email address.",
+    };
   }
 
   const password = passwordProblem(error);
@@ -132,10 +142,17 @@ export function classifyAuthError(error: unknown, flow: AuthFlow): AuthFailure {
       break;
     case "verify_email":
       if (hasCode(error, "invalid_pending_authentication_token")) {
-        return { kind: "form", message: "Your sign-in expired. Log in again to get a new code." };
+        return {
+          kind: "form",
+          message: "Your sign-in expired. Log in again to get a new code.",
+        };
       }
       if (error instanceof OauthException || error instanceof UnprocessableEntityException) {
-        return { kind: "field", field: "code", message: "That code isn't right or has expired." };
+        return {
+          kind: "field",
+          field: "code",
+          message: "That code isn't right or has expired.",
+        };
       }
       break;
   }

@@ -93,6 +93,11 @@ For application, assignment, submission, and payout reads, `requireCallerViewer`
 own missing-row errors and resource-specific rules. Do not apply that ownership policy
 to opportunity discovery or private media reads, which have different visibility rules.
 
+Two variants narrow who the scope is resolved for. `requireCallerAdminViewer` makes a
+company caller an admin of their company. `requireCallerReviewerViewer` refuses
+creators outright, for routes where someone signs off on another party's work, such
+as `posts.verify`.
+
 ## Accounts, invites, and the operator org
 
 Nobody signs themselves up. An operator sends a WorkOS invitation, and the account
@@ -302,6 +307,24 @@ ineligible creator (`invalid_state` `not_eligible`), since a claim skips company
 results can't be streamed, so it reads the top 200 matches, filters them, and pages by
 position; its cursor is a count, not a stream cursor.
 
+## Creator statistics
+
+`getCreatorStats` sums up what a creator has published: verified, still-active
+posts, read through `posts.by_creatorId_and_isActive_and_postedAt`, plus the
+average likes across them.
+
+A post the X sync hasn't measured yet has no `likes`. It counts in `posts` but
+stays out of the average, so an unmeasured post can't drag the average down. With
+nothing measured, `averageLikes` is `null`, not `0`: the two mean different
+things and the UI shows them differently.
+
+`creators.myStats` serves the signed-in creator their own figures.
+`creators.stats` serves a company someone else's, through
+`getVisibleCreatorStats`, which applies the same visibility rule as
+`creators.get` first — otherwise a post count would reveal a deactivated creator
+that `get` hides. Stats are their own route rather than part of `creators.get`,
+so listing profiles doesn't read every creator's posts.
+
 ## Opportunity recommendations
 
 `opportunityScores` stores how well an open opportunity fits a creator, from 0 to 1.
@@ -351,6 +374,12 @@ order they were added, at most 20 per opportunity.
   `notStarted`, `next: null`).
 - A deliverable's description is its guidelines: AI review snapshots it as the
   attempt's `contentRequirements`, falling back to the opportunity's when blank.
+- Opening an opportunity also needs a valid saved company card, since creators can
+  then apply for paid work: `opportunities.create` with `status: "open"`, `publish`,
+  and `resume` return `invalid_state` with reason `payment_method_required` without
+  one, or when the card has expired. Drafts need no card. Only company admins can
+  add a card (`stripeCustomers.setupPaymentMethod`), so a member sees the same error
+  until an admin adds one. Resuming a paused campaign doesn't recheck the card.
 - Once the opportunity has an assignment, in any status, its deliverables can't be
   edited or removed, so the work a creator agreed to never changes under them and
   their drafts keep pointing at real rows. New deliverables can still be added.
@@ -681,12 +710,87 @@ missing parent records do not independently block review of an existing obligati
 - Already-approved payouts are unchanged on repeated calls, preserving the first
   approval's source, time, and actor even if another dispute is opened later.
   Manual approval and the automatic sweep can safely race; the first approval wins.
+- Manual approval needs a card the company can be charged to. Companies need one to
+  open an opportunity at all, so this guards a card that expired since. Without a saved card,
+  or with an expired one, `payouts.approve` and `payouts.approveMany` return
+  `invalid_state` with reason `payment_method_required` and nothing is approved.
+  This is checked after disputes, so a disputed payout still reports
+  `payout_disputed`. Automatic approval does not check the card; collection marks
+  those payouts `needsAttention` (`company_card_missing`) and retries them once a
+  card is saved.
+- `payouts.approveMany({ payoutIds })` is Pay All: up to 50 ids in one transaction
+  (`too_many_payouts` past that), company admins only. It approves each pending,
+  undisputed payout of the caller's company like `approve` does, and returns
+  `{ approved, skipped }`. Skipped payouts carry a reason: `payout_disputed`,
+  `not_pending`, or `not_found` (missing or another company's). Duplicate ids are
+  handled once.
+
+### Company Pay out page
+
+Company members and admins read the Pay out page through two `companyQuery` routes;
+the logic is in `models/companyPayouts.ts`.
+
+- `payouts.listForCompany({ tab, paginationOpts })` pages the company's payouts.
+  `tab: "pending"` (the All tab) is newest `reviewRequestedAt` first; `tab: "approved"`
+  (Past Payments) is newest `approvedAt` first. Each row is the public payout view
+  plus `campaignTitle`, `creatorName` (for sorting; empty without a name on file), the
+  assignment's `cpmRateCents` and `fixedFeeCents` (null
+  once the parent is deleted), and `earnings: { variableCents, fixedCents }`, summed
+  from the recorded calculations linked to the payout. `earnings` is null when no
+  calculation records the payout. `paymentIssue` is the latest attempt's `failureCode` while
+  the payout needs attention (a charge block such as `payout_disputed`, or a Stripe
+  decline code), else null. `openDisputeId` is the open dispute on the
+  assignment holding the payout, or null.
+- `payouts.companyTotals({})` returns `paidOut` (transferred) and `owed` (everything
+  not yet transferred, pending or approved) per currency. It reads at most 2,000
+  payouts per payment status; `isPartial` says more exist.
 
 Dispute holds are derived from current dispute rows, not copied to each payout.
 Approval preserves the amount, deadline, and payment status; it does not send money.
 Stripe execution and bank-payout reconciliation remain separate integration work.
 That future payment operation must check current disputes again before transferring
 funds, including disputes opened after approval.
+
+### Company disputes page
+
+The company Disputes page reads the shared dispute routes plus two `companyQuery`
+routes; the logic is in `models/disputes.ts` and `models/assignments.ts`.
+
+- `disputes.list` and `disputes.get` add `creatorName` for every side (the modal's
+  Opened by), `creatorEmail` for company users and operators, `reviewerEmail` (the claiming Tomoji admin's) for every side
+  once a dispute is claimed, and `actionNeeded` for the caller (see below). Creators
+  never get user IDs.
+- `disputes.counts({})` returns the company's `open` and `resolved` counts for the
+  Active and Past tabs. Each reads at most 101 rows and reports `{ value, capped }`
+  with `value` stopping at 100.
+- `assignments.searchForCompany({ creatorName? })` finds the company's assignments in
+  any status by creator name (substring, ignoring case; blank lists all), newest
+  first: up to 20 from the newest 200. Each option carries `creatorId`,
+  `creatorName`, and `opportunityTitle` so the create form can pick a creator and,
+  when they have more than one assignment, which one.
+
+### Dispute review
+
+Companies (admins) and creators open disputes; Tomoji operators review them. The two
+sides settle a dispute over email, and only the reviewer records the result.
+
+- `disputes.claim({ disputeId })` (operators) makes the caller the reviewer of an open
+  dispute, replacing any earlier one, which is also how a dispute changes hands.
+  Claiming one you already review is a no-op; otherwise both sides get a
+  `disputeClaimed` notification.
+- `disputes.resolve({ disputeId, outcome, note? })` (operators) ends it as `approved`
+  (the opener's favor), `denied`, or `closed` (settled with no ruling). Only the
+  reviewer can (`forbidden`, reason `not_reviewer`); a resolved dispute is
+  `invalid_state` `already_resolved`. The reviewer is stored as `resolvedBy`.
+- Operators can't open disputes (`forbidden`, reason `operator_cannot_open`).
+- `actionNeeded` is false until a dispute is claimed. Then it is true for the company
+  (it always starts the email to the creator and the reviewer), for the creator only
+  when the company opened it, and for the operator who reviews it.
+
+There is no migration, since production had no disputes. A dev deployment holding
+disputes from before this design (`withdrawn`, `resolvedByRole`,
+`overriddenResolution`) won't accept the schema: clear its `disputes` table, then
+push again.
 
 ## Tests
 

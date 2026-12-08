@@ -11,12 +11,14 @@ import {
   campaignArgs,
   expectApiError,
   opportunityArgs,
+  removeSavedCard,
   seedCampaign,
   seedAssignment,
   seedCreatorId,
   seedOperator,
   seedOpportunity,
   seedOpportunityHistory,
+  seedSavedCard,
   seedUser,
   seedWrongOrgCaller,
   withoutDeliverables,
@@ -1735,5 +1737,69 @@ describe("opportunities.star / unstar / listStarred", () => {
       () => t.mutation(api.opportunities.star, { opportunityId }),
       "not_authenticated",
     );
+  });
+});
+
+describe("opening an opportunity needs a saved card", () => {
+  test("creating an open opportunity is refused without a card; a draft is allowed", async () => {
+    const t = convexTest(schema, modules);
+    const { asCompany, campaignId } = await seedCampaign(t, {
+      subject: "card_create",
+      savedCard: false,
+    });
+
+    await expectApiError(
+      () => asCompany.mutation(api.opportunities.create, opportunityArgs(campaignId)),
+      "invalid_state",
+      "payment_method_required",
+    );
+    expect(await t.run(async (ctx) => await ctx.db.query("opportunities").take(1))).toEqual([]);
+
+    const draftId = await asCompany.mutation(
+      api.opportunities.create,
+      opportunityArgs(campaignId, { status: "draft" }),
+    );
+    expect(await t.run(async (ctx) => await ctx.db.get("opportunities", draftId))).toMatchObject({
+      status: "draft",
+    });
+  });
+
+  test.each([
+    ["no saved card", null],
+    ["an expired card", { expYear: 2020 }],
+  ] as const)("publishing a draft is refused with %s", async (_label, card) => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, { subject: "card_publish" }, { status: "draft" });
+    if (card === null) await removeSavedCard(t, owner.membership.companyId);
+    else await seedSavedCard(t, owner.membership.companyId, card);
+
+    await expectApiError(
+      () =>
+        owner.asCompany.mutation(api.opportunities.publish, { opportunityId: owner.opportunityId }),
+      "invalid_state",
+      "payment_method_required",
+    );
+    expect(
+      await t.run(async (ctx) => await ctx.db.get("opportunities", owner.opportunityId)),
+    ).toMatchObject({ status: "draft" });
+  });
+
+  test("resuming a paused opportunity is refused without a card", async () => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, { subject: "card_resume" });
+    await t.run(
+      async (ctx) => await ctx.db.patch("opportunities", owner.opportunityId, { status: "paused" }),
+    );
+    await removeSavedCard(t, owner.membership.companyId);
+
+    await expectApiError(
+      () =>
+        owner.asCompany.mutation(api.opportunities.resume, { opportunityId: owner.opportunityId }),
+      "invalid_state",
+      "payment_method_required",
+    );
+    expect(
+      await t.run(async (ctx) => await ctx.db.get("opportunities", owner.opportunityId)),
+    ).toMatchObject({ status: "paused" });
   });
 });

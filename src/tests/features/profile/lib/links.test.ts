@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vitest";
-import { duplicateLinks, parseAdditionalLinks } from "@/features/profile/lib/links";
+import { duplicateLinks, parseAdditionalLinks, withHttps } from "@/features/profile/lib/links";
+
+test("withHttps prefixes links typed without a scheme", () => {
+  expect(withHttps(" github.com/me ")).toBe("https://github.com/me");
+  expect(withHttps("http://a.example")).toBe("http://a.example");
+  expect(withHttps("")).toBe("");
+});
 
 describe("duplicateLinks", () => {
   test("finds the later copy as typed, skipping rows that aren't valid yet", () => {

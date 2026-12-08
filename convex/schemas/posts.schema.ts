@@ -7,11 +7,28 @@ export const postCaptionCheck = v.union(
   v.literal("manualReview"),
 );
 
+/** Whether the published video is the file that was approved. */
+export const postVideoCheck = v.union(
+  v.literal("checking"),
+  v.literal("match"),
+  v.literal("mismatch"),
+  v.literal("manualReview"),
+);
+
 export const postsTable = defineTable({
   submissionId: v.id("submissions"),
   // Denormalized from the assignment so companies can list a campaign's posts
   // by index. It can't change: an assignment never moves campaigns.
   campaignId: v.id("campaigns"),
+  // Denormalized the same way, so a creator's own posts can be read without
+  // walking every assignment they have. It can't change: a post belongs to the
+  // creator who submitted it.
+  // TODO(showcase): optional only until the posts written before this field
+  // existed are backfilled. Making it required now would have `convex deploy`
+  // reject the schema on any deployment still holding one, which stops the
+  // release before the frontend is published. Backfill from each post's
+  // submission → assignment, then drop the `v.optional`.
+  creatorId: v.optional(v.id("creators")),
   url: v.string(),
   // The numeric id from the link. Every post with a given id belongs to one
   // submission, so one X post can't count twice under different link formats.
@@ -30,8 +47,16 @@ export const postsTable = defineTable({
   earningsTimingUnknown: v.optional(v.boolean()),
   removedAt: v.optional(v.number()),
   removalSourceKey: v.optional(v.string()),
+  // Consecutive daily reads where X said this post does not exist, when the
+  // first of them happened, and when the last one counted. A successful read, or
+  // X saying the post exists but is not ours to read, clears all three.
+  missingSinceAt: v.optional(v.number()),
+  missingReadCount: v.optional(v.number()),
+  missingLastReadAt: v.optional(v.number()),
   isVerified: v.boolean(),
   captionCheck: v.optional(postCaptionCheck),
+  // Only set once the caption matched and the post carries a video to compare.
+  videoCheck: v.optional(postVideoCheck),
   // Reserves a short window for an in-flight X read and bounds retries.
   captionCheckStartedAt: v.optional(v.number()),
   // What payouts are based on, kept apart from engagement so analytics-only
@@ -48,6 +73,8 @@ export const postsTable = defineTable({
   .index("by_submissionId_and_isActive", ["submissionId", "isActive"])
   .index("by_campaignId_and_isActive", ["campaignId", "isActive"])
   .index("by_xPostId", ["xPostId"])
+  // A creator's own posts, newest first, for their profile stats and activity.
+  .index("by_creatorId_and_isActive_and_postedAt", ["creatorId", "isActive", "postedAt"])
   // The daily X sync reads verified, active posts by when they were first verified.
   .index("by_isVerified_and_isActive_and_firstVerifiedAt", [
     "isVerified",

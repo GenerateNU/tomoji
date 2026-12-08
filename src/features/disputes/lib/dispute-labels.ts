@@ -1,6 +1,12 @@
 import type { FunctionReturnType } from "convex/server";
 import type { Infer } from "convex/values";
-import { RiArrowGoBackLine, RiCheckLine, RiCloseLine, RiTimeLine } from "@remixicon/react";
+import {
+  RiArchiveLine,
+  RiCheckLine,
+  RiCloseLine,
+  RiErrorWarningLine,
+  RiTimeLine,
+} from "@remixicon/react";
 import type { api } from "@convex/_generated/api";
 import type { disputeReason } from "@convex/schemas/disputes.schema";
 import type { IconComponent } from "@/lib/icons";
@@ -28,18 +34,53 @@ export function disputeTitle(dispute: Pick<DisputeView, "reason" | "customReason
     : REASON_LABELS[dispute.reason];
 }
 
-type DisputeStatus = { label: string; icon: IconComponent };
+/** Who opened the dispute: the company's name, or the creator's. */
+export function openedByLabel(
+  dispute: Pick<DisputeView, "openedByRole" | "companyName" | "creatorName">,
+): string {
+  switch (dispute.openedByRole) {
+    case "company":
+      return dispute.companyName;
+    case "creator":
+      return dispute.creatorName ?? "The creator";
+    case "operator":
+      return "Ohani";
+  }
+}
 
-/** "Under Review" while open, else the outcome. */
-export function disputeStatus(dispute: DisputeView): DisputeStatus {
-  if (dispute.status === "open") return { label: "Under Review", icon: RiTimeLine };
+type DisputeStatus = {
+  label: string;
+  icon: IconComponent;
+  tone?: "neutral" | "primary" | "destructive";
+};
+
+/**
+ * "Action needed" while the caller has something to do (the server decides,
+ * see `actionNeeded`), "Under review" while open otherwise, else the outcome.
+ * Companies see an approval highlighted, as in the design.
+ */
+export function disputeStatus(
+  dispute: DisputeView,
+  viewer: "creator" | "company" = "creator",
+): DisputeStatus {
+  if (dispute.status === "open") {
+    return dispute.actionNeeded
+      ? {
+          label: "Action needed",
+          icon: RiErrorWarningLine,
+          tone: "destructive",
+        }
+      : { label: "Under review", icon: RiTimeLine };
+  }
   switch (dispute.outcome) {
     case "approved":
-      return { label: "Approved", icon: RiCheckLine };
+      return viewer === "company"
+        ? { label: "Approved", icon: RiCheckLine, tone: "primary" }
+        : { label: "Approved", icon: RiCheckLine };
     case "denied":
       return { label: "Denied", icon: RiCloseLine };
-    case "withdrawn":
-      return { label: "Withdrawn", icon: RiArrowGoBackLine };
+    case "closed":
+      return { label: "Closed", icon: RiArchiveLine };
   }
 }
 
@@ -52,4 +93,15 @@ const dateFormat = new Intl.DateTimeFormat("en-US", {
 /** "November 11, 2026". */
 export function formatDisputeDate(timestamp: number): string {
   return dateFormat.format(timestamp);
+}
+
+const shortDateFormat = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+});
+
+/** "Nov 29, 2026". */
+export function formatShortDisputeDate(timestamp: number): string {
+  return shortDateFormat.format(timestamp);
 }

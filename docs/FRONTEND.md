@@ -83,9 +83,10 @@ Our routes should describe the resource being accessed rather than the role of t
 
 Pages that show items in a modal open one from a query parameter, so notifications and shared
 links land on the item rather than the list: `/opportunities?opportunity=<id>` and
-`/applications?application=<id>` (the offer, switched to the tab that lists it). An item opens over
-the page that lists it: a creator's rejected, full or closed application has no modal of its own,
-so `/applications?opportunity=<id>` opens the opportunity over the Applications tab. The page reads the
+`/applications?application=<id>` (the creator's application in any status, switched to the tab
+that lists it; it reads the application, so it opens even after the opportunity closes). An item
+opens over the page that lists it: `/applications?opportunity=<id>` opens an opportunity over the
+Applications tab, though no notification links there any more. The page reads the
 parameter from `searchParams` and passes it down; `useLinkedItem` (`hooks/use-linked-item.ts`)
 opens it and drops that parameter, leaving the rest of the query string, when the modal closes. The modal loads the item by ID, so it works
 when the item isn't on the loaded page, and an ID that's gone, malformed or not the viewer's shows
@@ -112,17 +113,29 @@ The Performance total is the lifetime view count of the company's posts, labeled
 “All time.” Its sparkline shows observations recorded during the current week, not
 views gained that week.
 
+### Signing up
+
+`/signup` is one route with three screens: the role picker, a company's name (companies only),
+then `SignUpForm`, the same for creators and companies. That form has two steps kept in client
+state, so the email never goes in the URL. The first takes Google or an email, and
+`signUpEmailAction` says up front when WorkOS already has an account for it. The second
+collects names, a password of at least 8 characters, and its confirmation, then calls
+`signUpAction`. Back returns to the email with it filled in. If `signUpAction` still refuses
+the email (someone took it in between), the form goes back to the email step and shows why.
+
 ### Creator profile and settings
 
 The creator account menu opens Profile in a dialog over the current page; `/profile`
 also provides a direct page entry. Profile owns the creator's editable personal
 details, content preferences, and portfolio links. Save uses `creators.update` for
-supported fields; Cancel discards the draft. The joined date, follower/post/like
-statistics, and content type currently use hardcoded frontend demo data
-to match the design. Content-type edits stay in the open profile session and
-reset when it is reopened or refreshed; they are never sent to Convex. A save
-that only changes preview data does not call a backend mutation. Country, language,
-niche, and skill options reuse the shared predefined catalogs bundled with the app.
+supported fields; Cancel discards the draft. The joined date comes from the
+profile. `CreatorStatTiles` renders the three figures below it: the self-reported
+follower range, and the measured post count and average likes from
+`creators.myStats`. The same component serves a company reading someone else's
+profile, from `creators.stats`, so both sides read the same numbers. Measured
+figures show a skeleton while they load, and an em-dash where nothing has been
+recorded; only the post count is ever a real zero. Country, language, niche, and
+skill options reuse the shared predefined catalogs bundled with the app.
 The profile editor keeps space below its fixed header while fields scroll. Date of
 birth uses separate month, day, and year inputs with fixed slash separators and
 text-sized widths, including placeholders. A calendar control on the left offers
@@ -279,6 +292,72 @@ tooltips, and "Change ..." once an image exists) that upload as soon as a file i
 - **Deleting an account** signs the user out straight away. The account is already gone on
   the server, so the dialog stays pending rather than reading anything further.
 
+### Company Pay out
+
+`/payouts` (sidebar "Pay out") is where company users review creators' weekly
+earnings and pay them; everything lives in `features/payouts/`. Unpaid lists payouts
+waiting for approval (`payouts.listForCompany` with `tab: "pending"`), Past payments
+lists approved ones with when the money reached the creator, and Held payments lists
+those an open dispute holds: waiting on a disputed assignment, or approved but stopped
+before the charge. Each held row shows a Dispute open chip whose info icon (a hover
+tooltip) says the payment is withheld; they return when the dispute closes.
+
+Pay and Pay all confirm on Release payment? and approve (`payouts.approveMany`, up to
+50 at once). It shows a processing state; paying one creator ends on its receipt, and
+Pay all closes with a "N payments released, $X in total." toast. The row menu's View
+earnings opens Weekly Earnings, read-only. Rows don't open anything themselves.
+
+A declined card raises a banner (an expired card has its own), every stuck payment shows its reason in Past payments
+(`lib/payout-issues.ts`), and its receipt says what happens next; after a declined
+card an admin can Try again (`payments.retry`). The open tab is kept in `?tab=` (`past` or `held`; Unpaid has none), so a refresh
+or a shared link reopens it. Column headers sort the rows loaded so
+far (`lib/payout-sort.ts`), as Applications does. The totals count to new values with
+`AnimatedNumber` (`components/animated-number.tsx`, ported from the hi-fi library:
+450ms ease-in-out, none with reduced motion). Loading states show only past 400ms
+(`DelayedLoading`), so quick loads don't flash.
+
+Admins can dispute a week's earnings from the row menu: after a divider and in red, Open
+dispute opens Open a dispute?, which asks what's wrong (the backend requires a
+description) and for at least one evidence file (`EvidenceField` with
+`appearance="button"`, which previews each file as a removable tile; uploaded as
+`dispute-evidence` and attached). It shows the processing state, opens a dispute on the
+assignment (reason `other`), which holds its payments, confirms "Dispute opened for …"
+for a moment, switches to Held payments, and shows the Disputes page's "was
+successfully submitted" toast, whose View opens the dispute. On Held payments the row
+menu's View dispute opens that dispute's modal (`DisputeDetailModal` with
+`viewer="company"`, which shows the creator; creators see the company). Evidence opens
+in a full-screen viewer (`EvidenceGallery`): images fit the height, PDFs show in a frame,
+arrows and arrow keys step through every file with a counter, and the modal behind
+hides while it's open; uploaded previews in Open a dispute? open the same viewer.
+
+Companies don't connect a Stripe account. An admin saves a card on Stripe's Checkout
+page (`stripeCustomers.setupPaymentMethod`, returning to `/payouts`); a webhook stores
+it, so the page shows "Saving your card" until `stripeCustomers.me` reports it. Pay out
+is where a company adds its first card: publishing or resuming an opportunity needs it,
+and those flows show `PAYMENT_CARD_REQUIRED`, which points here. The page never shows
+card details: with a usable card there is no card banner; without one, or once it
+expires, the banner asks for one (Add card or Replace card) and Pay is disabled; the
+server refuses with `payment_method_required` either way. A declined card is replaced
+from its receipt (Use a different card). Members see payouts and the banner but no Pay
+or card controls.
+
+### Company payment settings
+
+Company account menus open Payment inside the settings dialog. The panel shares Pay out’s `usePaymentCard` hook, which reads
+`stripeCustomers.me` using the first of the current UTC month to check card expiry.
+Admins can add or replace the company card through `stripeCustomers.setupPaymentMethod`.
+Members see the status but cannot change it. The card matches the creator settings card’s
+layout and shows the brand, last four digits, expiry, and saved or expired badge. Full card
+details are collected by Stripe Checkout.
+
+Checkout returns to the original page with `modal=settings/payment`, preserving existing
+filters. The shell restores the Payment panel. `stripe=return` means the user returned,
+not that a card was saved: the subscription reflects confirmation from the Stripe webhook.
+A canceled session leaves the saved card unchanged. Companies add a card to Tomoji’s
+Stripe customer rather than connect a Stripe account. The controls say Add card or
+Replace card. Restoring a cached page with Back clears the Checkout pending state.
+Browser fixtures verify these states without performing a Stripe transaction.
+
 ### The operator dashboard
 
 Tomoji staff get their own nav (`operatorNavItems`) over four routes: `/` (platform
@@ -390,17 +469,17 @@ We should account for all the states a user might encounter when interacting wit
 
 The main goal is to make sure users understand what's happening, whether their action succeeded, and what they should do next.
 
-| Situation                    | Expected behavior                                                                                   |
-| ---------------------------- | --------------------------------------------------------------------------------------------------- |
-| Data is loading              | Show a skeleton that resembles the content being loaded to minimize layout shifts.                  |
-| Data fails to load           | Display a useful error message and provide a way to retry.                                          |
-| No data is available         | Explain the empty state and suggest an appropriate next step, such as "Create your first campaign." |
-| A form is submitting         | Disable the submit button and display a loading indicator to prevent duplicate submissions.         |
-| An action succeeds           | Confirm the result through a toast, inline message, or visible UI update.                           |
-| Input is invalid             | Validate input as users interact with the form and prevent invalid submissions.                     |
-| An action takes a while      | Show progress or indicate which step is currently running.                                          |
-| A user is typing into search | Debounce input to avoid triggering unnecessary queries.                                             |
-| An action is destructive     | Ask for confirmation and clearly explain what will happen.                                          |
+| Situation                    | Expected behavior                                                                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Data is loading              | Show a skeleton that resembles the content being loaded to minimize layout shifts.                                                    |
+| Data fails to load           | Display a useful error message and provide a way to retry.                                                                            |
+| No data is available         | Explain the empty state and suggest an appropriate next step, such as "Create your first campaign."                                   |
+| A form is submitting         | Disable the submit button and display a loading indicator to prevent duplicate submissions.                                           |
+| An action succeeds           | Confirm the result through a toast (centered at the bottom, no close button, dismisses itself), inline message, or visible UI update. |
+| Input is invalid             | Validate input as users interact with the form and prevent invalid submissions.                                                       |
+| An action takes a while      | Show progress or indicate which step is currently running.                                                                            |
+| A user is typing into search | Debounce input to avoid triggering unnecessary queries.                                                                               |
+| An action is destructive     | Ask for confirmation and clearly explain what will happen.                                                                            |
 
 ### Where should these states be handled?
 

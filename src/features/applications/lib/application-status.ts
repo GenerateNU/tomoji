@@ -32,3 +32,23 @@ const TAB_BY_STATUS = {
 export function applicationTab(status: ApplicationStatus) {
   return TAB_BY_STATUS[status];
 }
+
+/**
+ * The tag that says why an application went nowhere, for the application
+ * pop-up's header; null when there's nothing to add. A full opportunity reads
+ * as a rejection, as `ApplicationStatusBadge` shows it in the table. Pending
+ * applications already read as "Applied", and offers get the offer's own tag.
+ */
+export function applicationOutcomeTag(
+  status: ApplicationStatus,
+): { label: string; tone: "destructive" | "neutral" } | null {
+  switch (status) {
+    case "rejected":
+    case "opportunityFull":
+      return { label: APPLICATION_STATUS_LABELS.rejected, tone: "destructive" };
+    case "opportunityClosed":
+      return { label: APPLICATION_STATUS_LABELS.opportunityClosed, tone: "neutral" };
+    default:
+      return null;
+  }
+}

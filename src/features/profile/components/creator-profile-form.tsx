@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { errorMessage, errorReason } from "@/lib/errors";
+import { FOLLOWER_RANGE_OPTIONS, toFollowerRange, type FollowerRange } from "@/lib/follower-range";
 import { parseBirthdate, toDateInputValue } from "../lib/birthdate";
 import { parseGithubLink } from "../lib/github-link";
 import {
@@ -23,8 +24,8 @@ import {
   duplicateLinks,
   parseAdditionalLinks,
   parseLinkedinLink,
+  withHttps,
 } from "../lib/links";
-import { PREVIEW_CONTENT_TYPES } from "../lib/profile-preview";
 import { useProfilePhotoDraft } from "../hooks/use-profile-photo-draft";
 import { CreatorProfileHeader } from "./creator-profile-header";
 import { BirthdateField } from "./birthdate-field";
@@ -45,26 +46,26 @@ function birthdateProblem(value: string, saved: number | undefined): string | nu
 
 export function CreatorProfileForm({
   profile,
-  previewContentTypes,
   onCancel,
   onSaved,
   onPendingChange,
 }: {
   profile: FunctionReturnType<typeof api.creators.me>;
-  previewContentTypes: string[];
   onCancel: () => void;
-  onSaved: (contentTypes: string[], persisted: boolean) => void;
+  onSaved: (persisted: boolean) => void;
   onPendingChange?: (pending: boolean) => void;
 }) {
   const id = useId();
   // A subscription update must not replace an in-progress draft or its comparison baseline.
   const [initial] = useState(profile);
-  const [contentTypes, setContentTypes] = useState(previewContentTypes);
   const [birthdate, setBirthdate] = useState(() => toDateInputValue(profile.dateOfBirth));
   const [country, setCountry] = useState(profile.countryOfResidence ?? "");
   const [languages, setLanguages] = useState(profile.languages);
   const [niches, setNiches] = useState(profile.niches);
   const [skills, setSkills] = useState(profile.skills);
+  const [followerRange, setFollowerRange] = useState<FollowerRange | "">(
+    profile.followerRange ?? "",
+  );
   const [github, setGithub] = useState(profile.githubLink ?? "");
   const [linkedin, setLinkedin] = useState(profile.linkedinLink ?? "");
   const [links, setLinks] = useState(profile.additionalLinks);
@@ -90,11 +91,11 @@ export function CreatorProfileForm({
     sameValues(languages, initial.languages) &&
     sameValues(niches, initial.niches) &&
     sameValues(skills, initial.skills) &&
+    followerRange === (initial.followerRange ?? "") &&
     github === (initial.githubLink ?? "") &&
     linkedin === (initial.linkedinLink ?? "") &&
     sameValues(links, initial.additionalLinks);
-  const unchanged =
-    profileUnchanged && sameValues(contentTypes, previewContentTypes) && !photo.dirty;
+  const unchanged = profileUnchanged && !photo.dirty;
 
   // Duplicates are computed every render but only shown once a link field loses
   // focus or a save is attempted, so typing a URL that briefly matches another
@@ -135,7 +136,7 @@ export function CreatorProfileForm({
     if (submitting.current || photo.validating || unchanged) return;
     setShowDuplicates(true);
     if (profileUnchanged && !photo.dirty) {
-      onSaved(contentTypes, false);
+      onSaved(false);
       return;
     }
     const birthdateResult = parseBirthdate(birthdate);
@@ -165,6 +166,8 @@ export function CreatorProfileForm({
     if (!sameValues(languages, initial.languages)) changes.languages = languages;
     if (!sameValues(niches, initial.niches)) changes.niches = niches;
     if (!sameValues(skills, initial.skills)) changes.skills = skills;
+    if (followerRange !== (initial.followerRange ?? ""))
+      changes.followerRange = followerRange || null;
     if (github !== (initial.githubLink ?? "")) changes.githubLink = githubResult.value;
     if (linkedin !== (initial.linkedinLink ?? "")) changes.linkedinLink = linkedinResult.value;
     if (!sameValues(links, initial.additionalLinks)) changes.additionalLinks = linksResult.value;
@@ -182,7 +185,7 @@ export function CreatorProfileForm({
         photoSaved = true;
       }
       if (!profileUnchanged) await update(changes);
-      onSaved(contentTypes, true);
+      onSaved(true);
     } catch (error) {
       setSaveError(
         savingPhoto
@@ -319,13 +322,16 @@ export function CreatorProfileForm({
                 setSaveError("");
               }}
             />
-            <MultiSelectField
-              label="Content type"
-              value={contentTypes}
-              options={[...PREVIEW_CONTENT_TYPES]}
-              placeholder="Select content types"
+            <SelectField
+              label="Follower range"
+              value={followerRange}
+              options={[{ value: "", label: "Not selected" }, ...FOLLOWER_RANGE_OPTIONS]}
+              placeholder="Select follower range"
               disabled={pending}
-              onValueChange={setContentTypes}
+              onValueChange={(value) => {
+                setFollowerRange(toFollowerRange(value));
+                setSaveError("");
+              }}
             />
           </div>
         </section>
@@ -349,7 +355,10 @@ export function CreatorProfileForm({
                 placeholder="https://github.com/username"
                 aria-invalid={!!errors.github}
                 aria-describedby={errors.github ? `${id}-github-error` : undefined}
-                onBlur={() => setShowDuplicates(true)}
+                onBlur={() => {
+                  setGithub(withHttps);
+                  setShowDuplicates(true);
+                }}
                 onChange={(event) => {
                   setGithub(event.target.value);
                   setShowDuplicates(false);
@@ -374,7 +383,10 @@ export function CreatorProfileForm({
                 placeholder="https://linkedin.com/in/username"
                 aria-invalid={!!errors.linkedin}
                 aria-describedby={errors.linkedin ? `${id}-linkedin-error` : undefined}
-                onBlur={() => setShowDuplicates(true)}
+                onBlur={() => {
+                  setLinkedin(withHttps);
+                  setShowDuplicates(true);
+                }}
                 onChange={(event) => {
                   setLinkedin(event.target.value);
                   setShowDuplicates(false);
@@ -402,7 +414,12 @@ export function CreatorProfileForm({
                   placeholder="https://example.com"
                   aria-invalid={!!linkError(index)}
                   aria-describedby={linkError(index) ? `${id}-link-${index}-error` : undefined}
-                  onBlur={() => setShowDuplicates(true)}
+                  onBlur={() => {
+                    setLinks((current) =>
+                      current.map((link, item) => (item === index ? withHttps(link) : link)),
+                    );
+                    setShowDuplicates(true);
+                  }}
                   onChange={(event) => {
                     setLinks((current) =>
                       current.map((link, item) => (item === index ? event.target.value : link)),

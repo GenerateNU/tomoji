@@ -288,6 +288,14 @@ describe("posts.viewHistory", () => {
         metric: "likes",
       });
       expect(recent.total).toBe(10);
+
+      // Likes saved on the post before history was kept aren't growth in a later range.
+      await t.run((ctx) => ctx.db.patch("posts", postId, { likes: 80 }));
+      const later = await fixture.asCreator.query(api.posts.viewHistory, {
+        from: NOW + 3 * DAY,
+        metric: "likes",
+      });
+      expect(later.total).toBe(0);
     } finally {
       vi.useRealTimers();
     }

@@ -23,6 +23,9 @@ const result = await build({
         builder.onResolve({ filter: /^next\/image$/ }, () => ({
           path: resolve("e2e/fixtures/next-image.tsx"),
         }));
+        builder.onResolve({ filter: /^next\/navigation$/ }, () => ({
+          path: resolve("e2e/fixtures/next-navigation.ts"),
+        }));
       },
     },
   ],

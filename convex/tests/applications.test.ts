@@ -732,6 +732,38 @@ describe("applications.getMineDetail", () => {
     });
   });
 
+  test("returns a pending application with the note the creator applied with", async () => {
+    const t = convexTest(schema, modules);
+    const { asCreator, applicationId } = await seedApplication(t);
+
+    const detail = await asCreator.query(api.applications.getMineDetail, {
+      applicationId,
+    });
+
+    expect(detail).toMatchObject({
+      applicationId,
+      status: "pending",
+      note: "I film daily.",
+      canAccept: false,
+      canDecline: false,
+    });
+  });
+
+  test("leaves out the note when the creator applied without one", async () => {
+    const t = convexTest(schema, modules);
+    const { opportunityId } = await seedGatedOpportunity(t);
+    const asCreator = await seedUser(t, { subject: "creator_a" });
+    const applicationId = await asCreator.mutation(api.applications.create, {
+      opportunityId,
+    });
+
+    const detail = await asCreator.query(api.applications.getMineDetail, {
+      applicationId,
+    });
+
+    expect(detail).not.toHaveProperty("note");
+  });
+
   test("rejects a signed-out caller", async () => {
     const t = convexTest(schema, modules);
     const { applicationId } = await seedApplication(t);

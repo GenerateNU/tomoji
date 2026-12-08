@@ -405,6 +405,18 @@ export async function requireCreatorProfileById(
   ctx: QueryCtx | MutationCtx,
   creatorId: Id<"creators">,
 ): Promise<CreatorProfile> {
+  const { user, creator } = await requireVisibleCreator(ctx, creatorId);
+  return await getCreatorProfile(ctx, user, creator);
+}
+
+/**
+ * The rows behind a creator id, or `not_found` when nothing about them should
+ * be visible. Deliberately indistinguishable from a creator who never existed.
+ */
+async function requireVisibleCreator(
+  ctx: QueryCtx | MutationCtx,
+  creatorId: Id<"creators">,
+): Promise<{ user: Doc<"users">; creator: Doc<"creators"> }> {
   const creator = await ctx.db.get("creators", creatorId);
   if (creator === null) {
     throw apiError("not_found", { resource: "creator" });
@@ -414,5 +426,62 @@ export async function requireCreatorProfileById(
   if (user === null || !user.isActive || user.role !== "creator") {
     throw apiError("not_found", { resource: "creator" });
   }
-  return await getCreatorProfile(ctx, user, creator);
+  return { user, creator };
+}
+
+/**
+ * What a creator's published work adds up to. `averageLikes` is null when no
+ * counted post has a like count yet, which is different from an average of
+ * zero: the X sync may simply not have read them.
+ */
+export const creatorStats = v.object({
+  posts: v.number(),
+  averageLikes: v.union(v.number(), v.null()),
+});
+export type CreatorStats = Infer<typeof creatorStats>;
+
+// A creator's own posts, so this is small in practice. The cap only stops one
+// unexpected account from reading the table without bound.
+const MAX_COUNTED_POSTS = 1_000;
+
+/**
+ * Counts a creator's verified, still-active posts and averages the likes
+ * across those that have a like count.
+ *
+ * Posts with no recorded likes are left out of the average rather than counted
+ * as zero, so an unsynced post can't drag it down. They still count in `posts`,
+ * which answers "how much have they published", not "how much did we measure".
+ */
+export async function getCreatorStats(
+  ctx: QueryCtx,
+  creatorId: Id<"creators">,
+): Promise<CreatorStats> {
+  const posts = await ctx.db
+    .query("posts")
+    .withIndex("by_creatorId_and_isActive_and_postedAt", (q) =>
+      q.eq("creatorId", creatorId).eq("isActive", true),
+    )
+    .take(MAX_COUNTED_POSTS);
+  const verified = posts.filter((post) => post.isVerified);
+  const measured = verified.filter((post) => post.likes !== undefined);
+  const totalLikes = measured.reduce((sum, post) => sum + (post.likes ?? 0), 0);
+  return {
+    posts: verified.length,
+    averageLikes: measured.length === 0 ? null : Math.round(totalLikes / measured.length),
+  };
+}
+
+/**
+ * The same figures for someone else's profile, gated on the creator being
+ * visible. Routes go through this rather than `getCreatorStats` so a company
+ * can't probe for a deactivated creator by their post count.
+ *
+ * @throws `not_found` if the creator does not exist or is not active.
+ */
+export async function getVisibleCreatorStats(
+  ctx: QueryCtx,
+  creatorId: Id<"creators">,
+): Promise<CreatorStats> {
+  await requireVisibleCreator(ctx, creatorId);
+  return await getCreatorStats(ctx, creatorId);
 }

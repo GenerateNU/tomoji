@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "Sign up · Tomoji" };
 
 /**
  * Three screens on one route, so back and forward both work: which kind of
- * account, then a company's name, then the details for either.
+ * account, then a company's name, then the signup form for either.
  */
 export default async function SignUpPage(props: PageProps<"/signup">) {
   const { next, role, step, error } = await props.searchParams;
@@ -54,15 +54,7 @@ export default async function SignUpPage(props: PageProps<"/signup">) {
   }
 
   return (
-    <AuthLayout
-      brand={<Logo size={20} />}
-      title="Welcome to Ohani!"
-      description={
-        company
-          ? "Create your account to start working with creators."
-          : "Create your account to start connecting with tech companies today."
-      }
-    >
+    <AuthLayout brand={<Logo size={20} />}>
       <SignUpForm next={safe} accountType={role} />
     </AuthLayout>
   );

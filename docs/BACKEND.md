@@ -786,7 +786,7 @@ verification clock, fixed/variable earnings, cutoffs, and handoff to Stripe
 collection. Its [internal operations](EARNINGS.md#internal-operations) record
 measurement evidence and settle one due period.
 Its [scheduling state](EARNINGS.md#scheduling-state) tracks due work through
-verification and cutoffs. The minute cron discovers due work in pages of 25;
+verification and cutoffs. A cron every 15 minutes discovers due work in pages of 25;
 isolated workers settle missed periods, retry missing evidence, and park failures
 for attention. See [execution and recovery](EARNINGS.md#scheduled-execution-and-recovery).
 This section describes the payout operations those settlements use.
@@ -946,10 +946,10 @@ missing parent records do not independently block review of an existing obligati
 
 - Manual approval records `approvalStatus: "approved"`, server-time `approvedAt`,
   `approvalSource: "company"`, and the authenticated user's ID in `approvedBy`.
-- A minute-interval cron calls `internal.payouts.autoApprove({})`. It scans pending
+- A cron calls `internal.payouts.autoApprove({})` every 15 minutes. It scans pending
   payouts with `approvalDueAt <= server time`, approving eligible rows with
   `approvalSource: "automatic"` and no `approvedBy`. The original 72-hour deadline
-  is exact; the stored approval happens on a subsequent run, subject to job delay.
+  is exact; the stored approval happens on the next run, up to 15 minutes later.
 - Each transaction scans at most 50 payouts. Cursor continuations keep the initial
   cutoff and advance past held payouts, so a page of disputes cannot starve later
   eligible payouts. A new cron sweep revisits any remaining pending payouts.

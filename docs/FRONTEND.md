@@ -483,8 +483,9 @@ and those flows show `PAYMENT_CARD_REQUIRED`, which points here. The page never 
 card details: with a usable card there is no card banner; without one, or once it
 expires, the banner asks for one (Add card or Replace card) and Pay is disabled; the
 server refuses with `payment_method_required` either way. A declined card is replaced
-from its receipt (Use a different card). Members see payouts and the banner but no Pay
-or card controls.
+from its receipt (Use a different card); until then Pay and Pay all stay disabled, since
+the same card would only decline again, and they say why on hover. Members see payouts
+and the banner but no Pay or card controls.
 
 ### Company payment settings
 
@@ -628,17 +629,17 @@ We should account for all the states a user might encounter when interacting wit
 
 The main goal is to make sure users understand what's happening, whether their action succeeded, and what they should do next.
 
-| Situation                    | Expected behavior                                                                                                                     |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Data is loading              | Show a skeleton that resembles the content being loaded to minimize layout shifts.                                                    |
-| Data fails to load           | Display a useful error message and provide a way to retry.                                                                            |
-| No data is available         | Explain the empty state and suggest an appropriate next step, such as "Create your first campaign."                                   |
-| A form is submitting         | Disable the submit button and display a loading indicator to prevent duplicate submissions.                                           |
-| An action succeeds           | Confirm the result through a toast (centered at the bottom, no close button, dismisses itself), inline message, or visible UI update. |
-| Input is invalid             | Validate input as users interact with the form and prevent invalid submissions.                                                       |
-| An action takes a while      | Show progress or indicate which step is currently running.                                                                            |
-| A user is typing into search | Debounce input to avoid triggering unnecessary queries.                                                                               |
-| An action is destructive     | Ask for confirmation and clearly explain what will happen.                                                                            |
+| Situation                    | Expected behavior                                                                                                                  |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Data is loading              | Show a skeleton that resembles the content being loaded to minimize layout shifts.                                                 |
+| Data fails to load           | Display a useful error message and provide a way to retry.                                                                         |
+| No data is available         | Explain the empty state and suggest an appropriate next step, such as "Create your first campaign."                                |
+| A form is submitting         | Disable the submit button and display a loading indicator to prevent duplicate submissions.                                        |
+| An action succeeds           | Confirm the result through a toast (bottom right corner, no close button, dismisses itself), inline message, or visible UI update. |
+| Input is invalid             | Validate input as users interact with the form and prevent invalid submissions.                                                    |
+| An action takes a while      | Show progress or indicate which step is currently running.                                                                         |
+| A user is typing into search | Debounce input to avoid triggering unnecessary queries.                                                                            |
+| An action is destructive     | Ask for confirmation and clearly explain what will happen.                                                                         |
 
 ### Where should these states be handled?
 

@@ -68,20 +68,20 @@ export const isHeld = (payout: CompanyPayout) =>
 /**
  * Unpaid lists payouts ready to pay with a Pay action; Past payments lists
  * approved ones with when the money reached the creator. Clicking a row opens
- * it (`onOpen`). `canPay` is false without a usable card, so Pay is shown but
- * disabled.
+ * it (`onOpen`). `payBlocked` says why paying is off, such as no usable card
+ * or a declined one; Pay is then shown but disabled, with the reason on hover.
  */
 export function PayoutsTable({
   tab,
   rows: { results, status, loadMore },
-  canPay,
+  payBlocked = null,
   onOpen,
   onPay,
   onDispute,
 }: {
   tab: PayoutTab;
   rows: Rows;
-  canPay: boolean;
+  payBlocked?: string | null;
   onOpen: (payout: CompanyPayout) => void;
   onPay?: (payout: CompanyPayout) => void;
   onDispute?: (payout: CompanyPayout) => void;
@@ -152,8 +152,8 @@ export function PayoutsTable({
                 <Button
                   variant="primary-subtle"
                   size="sm"
-                  disabled={!canPay}
-                  title={canPay ? undefined : "Add a payment card first"}
+                  disabled={payBlocked !== null}
+                  title={payBlocked ?? undefined}
                   onClick={() => onPay(payout)}
                 >
                   Pay

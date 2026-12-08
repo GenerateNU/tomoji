@@ -237,17 +237,34 @@ test("Pay all confirms who gets paid and leaves disputed payouts out", async ({ 
   await expect(page.getByText("3 payments released,")).toContainText(
     "3 payments released, $1,050.00 in total.",
   );
-  // Centered at the bottom, with no close button; it goes away on its own.
+  // In the bottom right corner, with no close button; it goes away on its own.
   const toast = page.locator("[data-sonner-toast]");
   await expect(toast.getByRole("button", { name: "Close toast" })).toHaveCount(0);
   const box = (await toast.boundingBox())!;
-  const width = page.viewportSize()!.width;
-  expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThan(4);
+  const viewport = page.viewportSize()!;
+  // Sonner's default 24px corner offset, at the bottom right.
+  expect(Math.abs(viewport.width - (box.x + box.width) - 24)).toBeLessThan(4);
+  expect(Math.abs(viewport.height - (box.y + box.height) - 24)).toBeLessThan(4);
   await expect(toast).toBeHidden({ timeout: 10_000 });
   expect(await calls(page)).toEqual([
     { name: "payouts:approveMany", args: { payoutIds: ["payout-0", "payout-1", "payout-2"] } },
   ]);
   await expect(page.getByRole("button", { name: "Pay all" })).toBeDisabled();
+});
+
+test("while the card is declined, Pay and Pay all are disabled", async ({ page }) => {
+  await openPayouts(page, "failed");
+  await expect(page.getByRole("alert").filter({ hasText: "Your card was declined" })).toBeVisible();
+  const reason = "Your card was declined. Use a different card first.";
+  const payAll = page.getByRole("button", { name: "Pay all" });
+  await expect(payAll).toBeDisabled();
+  await expect(payAll).toHaveAttribute("title", reason);
+  const pays = await earningsTable(page).getByRole("button", { name: "Pay", exact: true }).all();
+  expect(pays.length).toBeGreaterThan(0);
+  for (const pay of pays) {
+    await expect(pay).toBeDisabled();
+    await expect(pay).toHaveAttribute("title", reason);
+  }
 });
 
 test("without a card, paying is disabled and the admin is sent to Stripe to add one", async ({

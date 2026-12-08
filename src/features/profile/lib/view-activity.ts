@@ -173,14 +173,5 @@ export function activityCsv(days: ActivityDay[]): string {
 export const activityTotal = (days: ActivityDay[]) =>
   days.reduce((sum, day) => sum + day.newViews, 0);
 
-/**
- * The mean of the daily per-post averages, over the days that had a reading.
- * Averaging the daily averages rather than dividing the two totals keeps every
- * measured day worth the same, instead of letting a day the sync happened to
- * read more posts on carry the figure.
- */
-export const activityAveragePerPost = (days: ActivityDay[]) =>
-  days.length === 0 ? 0 : days.reduce((sum, day) => sum + dayAverage(day), 0) / days.length;
-
 export const activityFileName = (window: ActivityWindow) =>
   `view-activity-${window.dates[0]}-to-${window.dates[ACTIVITY_DAYS - 1]}.csv`;

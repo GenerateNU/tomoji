@@ -13,7 +13,6 @@ import {
   activityFileName,
   activityGrid,
   activityTotal,
-  activityAveragePerPost,
   activityWindow,
 } from "../lib/view-activity";
 
@@ -64,7 +63,6 @@ export function CreatorViewActivity() {
 
   const grid = activityGrid(period, activity.days);
   const total = activityTotal(activity.days);
-  const average = activityAveragePerPost(activity.days);
   const measured = activity.days.length;
 
   return (
@@ -75,9 +73,8 @@ export function CreatorViewActivity() {
           <p className="text-body-sm text-gray-500">
             {measured === 0
               ? "No views have been recorded for your posts yet."
-              : `${count.format(total)} new views across ${count.format(measured)} measured ` +
-                `${measured === 1 ? "day" : "days"}, averaging ` +
-                `${count.format(Math.round(average))} per post per day.`}
+              : `${count.format(total)} new views on sponsored posts in the past ` +
+                `${count.format(measured)} ${measured === 1 ? "day" : "days"}.`}
           </p>
         </div>
         <Button

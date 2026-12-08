@@ -4,7 +4,6 @@ import {
   ACTIVITY_WEEKS,
   activityCsv,
   activityGrid,
-  activityAveragePerPost,
   activityTotal,
   activityWindow,
   WEEKDAYS,
@@ -159,22 +158,5 @@ describe("activityTotal", () => {
         { date: "2026-12-02", postsMeasured: 1, newViews: 5 },
       ]),
     ).toBe(15);
-  });
-});
-
-describe("activityAveragePerPost", () => {
-  test("weighs every measured day the same, however many posts it read", () => {
-    const days = [
-      { date: "2026-12-01", postsMeasured: 100, newViews: 1_000 },
-      { date: "2026-12-02", postsMeasured: 1, newViews: 30 },
-    ];
-
-    // Dividing the totals would give 1030/101, about 10, letting the busier day
-    // speak for both. Each day averages 10 and 30, so the answer is 20.
-    expect(activityAveragePerPost(days)).toBe(20);
-  });
-
-  test("is zero when nothing was measured", () => {
-    expect(activityAveragePerPost([])).toBe(0);
   });
 });

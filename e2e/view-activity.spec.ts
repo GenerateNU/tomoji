@@ -49,7 +49,7 @@ test("the grid summarizes the window and reads out one day at a time", async ({ 
   // The fixture's five days average 400, 150, 0, 60 and 15,000 views a post, so
   // the headline is the mean of those, not 16,710 split over all 10 readings.
   await expect(
-    page.getByText("16,710 new views across 5 measured days, averaging 3,122 per post per day."),
+    page.getByText("16,710 new views on sponsored posts in the past 5 days."),
   ).toBeVisible();
 
   // The sr-only table carries the same figures for a screen reader.

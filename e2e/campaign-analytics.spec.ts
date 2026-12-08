@@ -1044,6 +1044,8 @@ test("loads a reactive detail lazily and opens authorized company assignment and
   });
   await dispute.getByRole("button", { name: "Submit Dispute", exact: true }).click();
   await expect(dispute).toBeHidden();
+  // Closing alone would leave the company unsure the dispute went through.
+  await expect(page.getByText(/^Dispute for .+ was successfully submitted$/)).toBeVisible();
   expect(await page.evaluate(() => window.campaignAnalyticsFixture.operations)).toEqual(
     expect.arrayContaining([
       {

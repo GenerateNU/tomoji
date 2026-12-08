@@ -287,6 +287,8 @@ test("edits campaign details without sending retired scheduling fields", async (
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByLabel("Start Date", { exact: true })).toHaveCount(0);
   await expect(dialog.getByLabel("End Date", { exact: true })).toHaveCount(0);
+  // Same money field as creation: a leading $ before the amount.
+  await expect(dialog.getByText("$", { exact: true })).toBeVisible();
   await dialog.getByLabel("Budget", { exact: true }).fill("1500");
   await dialog.getByRole("button", { name: "Save changes", exact: true }).click();
   await expect(dialog).toBeHidden();

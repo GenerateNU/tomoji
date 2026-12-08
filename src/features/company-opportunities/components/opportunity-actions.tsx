@@ -40,6 +40,8 @@ const LIFECYCLE: Record<
     destructive?: boolean;
     title: string;
     description: string;
+    /** The confirm button, when the menu label would clash with "Cancel". */
+    confirmLabel?: string;
     confirmVariant: ComponentProps<typeof Button>["variant"];
     done: string;
   }
@@ -85,6 +87,7 @@ const LIFECYCLE: Record<
     destructive: true,
     title: "Are you sure you want to cancel this opportunity?",
     description: "The draft and its deliverables are deleted. This can’t be undone.",
+    confirmLabel: "Delete draft",
     confirmVariant: "destructive-subtle",
     done: "was deleted",
   },
@@ -243,6 +246,7 @@ export function OpportunityActions({
           }}
           title={current.title}
           description={current.description}
+          confirmLabel={current.confirmLabel ?? current.label}
           confirmVariant={current.confirmVariant}
           pending={pending}
           error={error}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { RiDownloadLine } from "@remixicon/react";
 import { api } from "@convex/_generated/api";
 import { Heatmap } from "@/components/charts/heatmap";

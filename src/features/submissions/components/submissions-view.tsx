@@ -2,6 +2,10 @@
 
 import { api } from "@convex/_generated/api";
 import { RiSearchLine } from "@remixicon/react";
+// Uncached on purpose: the cache would keep a failed read subscribed, so the
+// boundary's Try again would only show the same error. Nothing else reads this
+// query with these args through the cache, so remounting re-runs it.
+// eslint-disable-next-line no-restricted-imports
 import { useQuery } from "convex/react";
 import { useDeferredValue, useState } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";

@@ -27,7 +27,7 @@ export function CreatorProfileHeader({
   };
 }) {
   const name = profileDisplayName(profile);
-  const picture = useProfilePicture(profile.profilePictureMediaId);
+  const picture = useProfilePicture(profile.profilePictureMediaId, { shared: true });
   const fileInput = useRef<HTMLInputElement>(null);
   return (
     <header

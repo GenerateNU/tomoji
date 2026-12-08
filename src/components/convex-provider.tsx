@@ -40,8 +40,16 @@ function useAuthFromWorkOS() {
 export function ConvexClientProvider({ children }: { children: React.ReactNode }) {
   return (
     <ConvexProviderWithAuth client={convex} useAuth={useAuthFromWorkOS}>
-      {/* Keep recent assignment queries subscribed across short tab and dialog visits. */}
-      <ConvexQueryCacheProvider expiration={60_000} maxIdleEntries={32}>
+      {/*
+        Queries stay subscribed for a while after their page unmounts, so going back
+        to a page shows its data immediately and that data is never stale. The cost is
+        server re-runs whenever the data changes, plus memory. The registry drops a
+        newly released query at once when the idle cap is full (it isn't LRU), so the
+        cap must comfortably exceed a heavy page's query count across the few pages a
+        user moves between. Five minutes covers back-and-forth without keeping every
+        page subscribed for the whole session.
+      */}
+      <ConvexQueryCacheProvider expiration={300_000} maxIdleEntries={200}>
         {children}
       </ConvexQueryCacheProvider>
     </ConvexProviderWithAuth>

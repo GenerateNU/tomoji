@@ -3,7 +3,7 @@
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { RiArrowLeftSLine, RiArrowRightSLine } from "@remixicon/react";
-import { usePaginatedQuery } from "convex/react";
+import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Panel } from "@/components/panel";

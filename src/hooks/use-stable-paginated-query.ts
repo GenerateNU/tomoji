@@ -1,6 +1,7 @@
 "use client";
 
-import { usePaginatedQuery, type PaginatedQueryReference } from "convex/react";
+import { type PaginatedQueryReference } from "convex/react";
+import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
 import { useState } from "react";
 
 /**

@@ -2,7 +2,7 @@
 
 import { api } from "@convex/_generated/api";
 import { RiAddLine } from "@remixicon/react";
-import { usePaginatedQuery } from "convex/react";
+import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
 import { useState } from "react";
 import { CompanyAvatar, getInitials } from "@/components/ui/avatar";
 import { Tag } from "@/components/ui/badge";
@@ -46,7 +46,7 @@ export function OperatorCompanies() {
   const query = usePaginatedQuery(
     api.companies.list,
     { search: term || undefined },
-    { initialNumItems: PAGE_SIZE },
+    { initialNumItems: PAGE_SIZE, customPagination: true },
   );
   const page = useTablePage(query, PAGE_SIZE, term);
 

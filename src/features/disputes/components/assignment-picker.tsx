@@ -3,7 +3,7 @@
 import { Combobox } from "@base-ui/react/combobox";
 import { api } from "@convex/_generated/api";
 import { RiSearchLine } from "@remixicon/react";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { FunctionReturnType } from "convex/server";
 import { useId, useRef, useState } from "react";
 import {

@@ -3,7 +3,7 @@
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { RiAuctionLine, RiFileList3Line, RiInformationLine, RiMoreFill } from "@remixicon/react";
-import { usePaginatedQuery } from "convex/react";
+import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { Fragment, useState } from "react";
 import { Spinner } from "@/components/spinner";

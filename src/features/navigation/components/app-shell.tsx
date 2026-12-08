@@ -1,7 +1,8 @@
 "use client";
 
 import { Suspense, startTransition, useMemo, useRef, useState, type ReactNode } from "react";
-import { useConvexAuth, useQueries, type RequestForQueries } from "convex/react";
+import { useConvexAuth, type RequestForQueries } from "convex/react";
+import { useQueries } from "convex-helpers/react/cache/hooks";
 import { api } from "@convex/_generated/api";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import Link from "next/link";
@@ -138,7 +139,8 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
     searchParams.get("modal") === "settings/payment"
       ? { kind: "settings" as const, tab: "payment" as const }
       : selectedOverlay;
-  const picture = useProfilePicture(me.profilePictureMediaId ?? undefined);
+  // Shared: the shell's avatar and the one inside the profile panel are the same image.
+  const picture = useProfilePicture(me.profilePictureMediaId ?? undefined, { shared: true });
 
   function openOverlay(next: NonNullable<Overlay>, trigger: HTMLButtonElement | null) {
     // The mobile account trigger unmounts with its drawer; return to navigation instead.

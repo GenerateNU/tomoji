@@ -3,7 +3,7 @@
 import { api } from "@convex/_generated/api";
 import type { Doc } from "@convex/_generated/dataModel";
 import { RiAddLine, RiLayoutGridLine, RiListUnordered } from "@remixicon/react";
-import { usePaginatedQuery, useQuery } from "convex/react";
+import { usePaginatedQuery, useQuery } from "convex-helpers/react/cache/hooks";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";

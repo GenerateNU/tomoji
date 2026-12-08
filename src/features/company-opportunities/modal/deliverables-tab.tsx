@@ -16,7 +16,6 @@ import { toast } from "sonner";
 import { Banner } from "@/components/banner";
 import { Modal } from "@/components/modal";
 import { Spinner } from "@/components/spinner";
-import { CompanyAvatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -38,14 +37,8 @@ import { cn } from "@/lib/utils";
 import { deliverableErrorMessage, type DeliverableRules } from "./lib/deliverable-rules";
 import { formatModalDate } from "./lib/format";
 
-type SortKey = "title" | "created" | "criteria";
+type SortKey = "title" | "created" | "submissions";
 type Sort = { key: SortKey; direction: "ascending" | "descending" };
-
-const COMPARE: Record<SortKey, (a: Doc<"deliverables">, b: Doc<"deliverables">) => number> = {
-  title: (a, b) => a.title.localeCompare(b.title),
-  created: (a, b) => a._creationTime - b._creationTime,
-  criteria: (a, b) => (a.reviewCriteria?.length ?? 0) - (b.reviewCriteria?.length ?? 0),
-};
 
 /** A copy's title, kept inside the server's 200-character limit. */
 function copyTitle(title: string): string {
@@ -56,8 +49,8 @@ function copyTitle(title: string): string {
 type DeliverablesTabProps = {
   opportunityId: Id<"opportunities">;
   deliverables: Doc<"deliverables">[];
-  /** The campaign's title, shown under each assignment's title as in Figma. */
-  campaignTitle: string | undefined;
+  /** The opportunity's latest submissions, one per creator and assignment; unset while loading. */
+  submissions: { deliverableId: Id<"deliverables"> }[] | undefined;
   rules: DeliverableRules;
   onAdd: () => void;
   onOpen: (deliverableId: Id<"deliverables">) => void;
@@ -70,7 +63,7 @@ type DeliverablesTabProps = {
 export function DeliverablesTab({
   opportunityId,
   deliverables,
-  campaignTitle,
+  submissions,
   rules,
   onAdd,
   onOpen,
@@ -94,11 +87,24 @@ export function DeliverablesTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // How many creators have submitted to each assignment.
+  const submitted = useMemo(() => {
+    const counts = new Map<Id<"deliverables">, number>();
+    for (const { deliverableId } of submissions ?? []) {
+      counts.set(deliverableId, (counts.get(deliverableId) ?? 0) + 1);
+    }
+    return counts;
+  }, [submissions]);
+
   const sorted = useMemo(() => {
-    const compare = COMPARE[sort.key];
-    const rows = [...deliverables].sort(compare);
+    const compare: Record<SortKey, (a: Doc<"deliverables">, b: Doc<"deliverables">) => number> = {
+      title: (a, b) => a.title.localeCompare(b.title),
+      created: (a, b) => a._creationTime - b._creationTime,
+      submissions: (a, b) => (submitted.get(a._id) ?? 0) - (submitted.get(b._id) ?? 0),
+    };
+    const rows = [...deliverables].sort(compare[sort.key]);
     return sort.direction === "ascending" ? rows : rows.reverse();
-  }, [deliverables, sort]);
+  }, [deliverables, sort, submitted]);
 
   const sortBy = (key: SortKey) => () =>
     setSort((current) => ({
@@ -128,19 +134,6 @@ export function DeliverablesTab({
     }
   }
 
-  const addButton = (
-    <Button
-      size="sm"
-      icon={RiAddLine}
-      onClick={onAdd}
-      disabled={!rules.canAdd}
-      data-focus-target="add"
-      aria-describedby={rules.canAdd ? undefined : "add-assignment-reason"}
-    >
-      Add assignment
-    </Button>
-  );
-
   return (
     <div ref={listRef} className="flex flex-col items-center gap-6">
       {!rules.canChange && rules.changeReason && deliverables.length > 0 ? (
@@ -156,11 +149,12 @@ export function DeliverablesTab({
             Assignments are the pieces of content every creator on this opportunity makes. Add one
             to describe what you need.
           </p>
-          {addButton}
+          <AddAssignment rules={rules} onAdd={onAdd} />
         </div>
       ) : (
         <>
-          <TableCard title="Assignments" count={deliverables.length} bare className="self-stretch">
+          {/* The tab already names the table, as in the hi-fi. */}
+          <TableCard title="Assignments" hideTitle bare className="self-stretch">
             <TableHeader>
               <TableHead sort={sortOf("title")} onSort={sortBy("title")}>
                 Title
@@ -168,18 +162,18 @@ export function DeliverablesTab({
               <TableHead
                 sort={sortOf("created")}
                 onSort={sortBy("created")}
-                className="w-20 sm:w-36"
+                className="w-32 sm:w-36"
               >
                 <span className="max-sm:hidden">Date created</span>
                 <span className="sm:hidden">Created</span>
               </TableHead>
-              {/* Phones drop the criteria count; the details view lists them. */}
+              {/* Phones drop the count; the Submissions tab lists them. */}
               <TableHead
-                sort={sortOf("criteria")}
-                onSort={sortBy("criteria")}
+                sort={sortOf("submissions")}
+                onSort={sortBy("submissions")}
                 className="w-36 max-sm:hidden"
               >
-                Review criteria
+                Submissions
               </TableHead>
               <TableHead className="w-9 sm:w-13">
                 <span className="sr-only">Actions</span>
@@ -189,30 +183,28 @@ export function DeliverablesTab({
               {sorted.map((deliverable) => (
                 <TableRow key={deliverable._id}>
                   <TableCell type="custom">
-                    <span className="contents max-sm:hidden">
-                      <CompanyAvatar
-                        size={32}
-                        initials={deliverable.title.trim().charAt(0).toUpperCase()}
-                      />
-                    </span>
                     <button
                       type="button"
                       data-focus-target={deliverable._id}
                       onClick={() => onOpen(deliverable._id)}
                       className={cn(
-                        "flex min-w-0 cursor-pointer flex-col rounded-xs text-left hover:underline",
+                        "min-w-0 cursor-pointer truncate rounded-xs text-left hover:underline",
                         focusRing,
                       )}
                     >
-                      <span className="truncate font-medium">{deliverable.title}</span>
-                      {campaignTitle ? (
-                        <span className="truncate text-body-xs text-gray-500">{campaignTitle}</span>
-                      ) : null}
+                      {deliverable.title}
                     </button>
                   </TableCell>
                   <TableCell>{formatModalDate(deliverable._creationTime)}</TableCell>
                   <TableCell className="max-sm:hidden">
-                    {deliverable.reviewCriteria?.length ?? 0}
+                    {submissions === undefined ? (
+                      <span className="text-gray-400">
+                        <span aria-hidden>–</span>
+                        <span className="sr-only">Loading</span>
+                      </span>
+                    ) : (
+                      (submitted.get(deliverable._id) ?? 0)
+                    )}
                   </TableCell>
                   <TableCell type="custom" className="text-right">
                     {duplicatingId === deliverable._id ? (
@@ -222,8 +214,9 @@ export function DeliverablesTab({
                         <DropdownMenuTrigger
                           render={
                             <Button
-                              variant="secondary-subtle"
+                              variant="secondary-ghost"
                               size="icon-sm"
+                              className="text-gray-500 hover:text-gray-950"
                               aria-label={`Actions for ${deliverable.title}`}
                               data-menu-for={deliverable._id}
                             >
@@ -266,29 +259,51 @@ export function DeliverablesTab({
               ))}
             </TableBody>
           </TableCard>
-          {addButton}
           {rules.canChange && !rules.canRemove && rules.removeReason ? (
             <p className="-mt-3 text-body-sm text-gray-500">{rules.removeReason}</p>
           ) : null}
         </>
       )}
-      {!rules.canAdd && rules.addReason ? (
-        <p id="add-assignment-reason" className="-mt-3 text-body-sm text-gray-500">
-          {rules.addReason}
-        </p>
-      ) : null}
 
       <DeleteDeliverableDialog
         deliverable={deleting}
         onClose={() => setDeleting(null)}
-        // Back to the row's menu button, or to Add once the row is gone.
+        // Back to the row's menu button, or to Add once the row is gone. Add may
+        // be in the modal's footer, outside this list.
         finalFocus={() =>
           listRef.current?.querySelector<HTMLElement>(
-            `[data-menu-for="${lastDeletingId.current}"], [data-focus-target="add"]`,
-          ) ?? true
+            `[data-menu-for="${lastDeletingId.current}"]`,
+          ) ??
+          document.querySelector<HTMLElement>('[data-focus-target="add"]') ??
+          true
         }
       />
     </div>
+  );
+}
+
+/**
+ * Opens the new assignment form, with the reason beside it when adding isn't
+ * allowed. Under an empty list, else in the opportunity modal's footer.
+ */
+export function AddAssignment({ rules, onAdd }: { rules: DeliverableRules; onAdd: () => void }) {
+  return (
+    <>
+      {!rules.canAdd && rules.addReason ? (
+        <p id="add-assignment-reason" className="text-body-sm text-gray-500">
+          {rules.addReason}
+        </p>
+      ) : null}
+      <Button
+        icon={RiAddLine}
+        onClick={onAdd}
+        disabled={!rules.canAdd}
+        data-focus-target="add"
+        aria-describedby={rules.canAdd ? undefined : "add-assignment-reason"}
+      >
+        Add assignment
+      </Button>
+    </>
   );
 }
 

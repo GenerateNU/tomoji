@@ -135,6 +135,27 @@ const ASSIGNMENTS = ASSIGNMENT_STATUSES.map((status, index) => ({
   status,
 }));
 
+// Latest submissions per creator and assignment, once creators have joined:
+// two creators on the first assignment, none yet on the second.
+const QUEUE = {
+  isCapped: false,
+  rows: flags.has("locked")
+    ? [0, 1].map((index) => ({
+        submissionId: `submission${index}`,
+        assignmentId: `assignment${index}`,
+        deliverableId: "deliverable1",
+        title: "Web Dev Tutorial",
+        creatorName: PEOPLE[index].join(" "),
+        campaignId: "campaign1",
+        campaignTitle: "Opus 5.5",
+        round: 1,
+        roundIsCapped: false,
+        submittedAt: now - (index + 1) * DAY,
+        status: "pending",
+      }))
+    : [],
+};
+
 function creator(creatorId: string) {
   const index = Number(creatorId.replace("creator", ""));
   // One profile the company can't read, to show the row fallback.
@@ -179,6 +200,8 @@ function read(name: string, args: Record<string, unknown>): unknown {
       return CAMPAIGN;
     case "deliverables:list":
       return deliverables;
+    case "submissions:listOpportunityQueue":
+      return QUEUE;
     case "creators:get":
       return creator(args.creatorId as string);
     default:

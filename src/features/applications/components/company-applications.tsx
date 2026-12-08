@@ -3,8 +3,6 @@
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import { useMemo, useState } from "react";
-import { RiSearchLine } from "@remixicon/react";
-import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
 import { Avatar, getInitials } from "@/components/ui/avatar";
 import { Tag } from "@/components/ui/badge";
@@ -17,11 +15,11 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsCount, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useStablePaginatedQuery } from "@/hooks/use-stable-paginated-query";
 import { useStableQuery } from "@/hooks/use-stable-query";
 import {
   companyApplicationStatusTag,
+  formatAppliedDate,
   tabCountLabel,
   type CompanyApplicationTab,
 } from "../lib/company-application-status";
@@ -40,14 +38,6 @@ type Row = {
 
 type SortKey = "creatorName" | "status" | "appliedAt";
 type Sort = { key: SortKey; direction: "ascending" | "descending" };
-
-function formatDate(appliedAt: number): string {
-  return new Date(appliedAt).toLocaleDateString("en-US", {
-    month: "2-digit",
-    day: "2-digit",
-    year: "2-digit",
-  });
-}
 
 /**
  * Only the date sorts across the whole list, because that is the order the
@@ -70,11 +60,9 @@ export function CompanyApplications({
   initialTab?: CompanyApplicationTab;
 }) {
   const [tab, setTab] = useState<CompanyApplicationTab>(initialTab);
-  const [search, setSearch] = useState("");
   const [sort, setSort] = useState<Sort>({ key: "appliedAt", direction: "descending" });
   const [open, setOpen] = useState<Row | null>(null);
 
-  const debouncedSearch = useDebouncedValue(search, 300);
   const { data: counts } = useStableQuery(api.applications.tabCountsForCompany, {});
   const {
     results,
@@ -82,14 +70,15 @@ export function CompanyApplications({
     loadMore,
   } = useStablePaginatedQuery(
     api.applications.listForCompany,
-    {
-      tab,
-      ...(debouncedSearch.trim() === "" ? {} : { search: debouncedSearch }),
-    },
+    { tab },
     { initialNumItems: PAGE_SIZE },
   );
 
   const rows = useMemo(() => sortRows(results as Row[], sort), [results, sort]);
+  // With nothing in any tab there is nothing to switch between.
+  const none =
+    counts !== undefined &&
+    counts.applications.count + counts.offers.count + counts.archived.count === 0;
 
   function toggleSort(key: SortKey) {
     setSort((current) =>
@@ -106,105 +95,100 @@ export function CompanyApplications({
 
   return (
     <div className="flex flex-col gap-8">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-heading-lg font-medium text-gray-950">Applications</h1>
-        <p className="text-body text-gray-500">Manage and track your campaigns applications</p>
-      </header>
+      <h1 className="text-heading-lg font-medium text-gray-950">Applications</h1>
 
-      <TextField
-        label="Search"
-        placeholder="Search by applicant"
-        value={search}
-        icon={RiSearchLine}
-        className="w-full max-w-xs"
-        onChange={(event) => setSearch(event.target.value)}
-      />
+      {none ? (
+        <div className="flex flex-col items-center gap-2 py-24 text-center">
+          <p className="text-body-lg font-medium text-gray-950">No applications yet</p>
+          <p className="max-w-sm text-body text-gray-500">
+            When creators apply to one of your opportunities, their applications show up here.
+          </p>
+        </div>
+      ) : (
+        <Tabs
+          value={tab}
+          onValueChange={(next) => setTab(next as CompanyApplicationTab)}
+          className="gap-6"
+        >
+          <TabsList>
+            <TabsTrigger value="applications">
+              Applications
+              {counts && <TabsCount>{tabCountLabel(counts.applications)}</TabsCount>}
+            </TabsTrigger>
+            <TabsTrigger value="offers">
+              Offers
+              {counts && <TabsCount>{tabCountLabel(counts.offers)}</TabsCount>}
+            </TabsTrigger>
+            <TabsTrigger value="archived">
+              Archived
+              {counts && <TabsCount>{tabCountLabel(counts.archived)}</TabsCount>}
+            </TabsTrigger>
+          </TabsList>
 
-      <Tabs
-        value={tab}
-        onValueChange={(next) => setTab(next as CompanyApplicationTab)}
-        className="gap-6"
-      >
-        <TabsList>
-          <TabsTrigger value="applications">
-            Applications
-            {counts && <TabsCount>{tabCountLabel(counts.applications)}</TabsCount>}
-          </TabsTrigger>
-          <TabsTrigger value="offers">
-            Offers
-            {counts && <TabsCount>{tabCountLabel(counts.offers)}</TabsCount>}
-          </TabsTrigger>
-          <TabsTrigger value="archived">
-            Archived
-            {counts && <TabsCount>{tabCountLabel(counts.archived)}</TabsCount>}
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value={tab} className="flex flex-col gap-6">
-          {/* The tab above already names it, so the title is for screen readers. */}
-          <TableCard bare hideTitle title="Applications">
-            {/* TableHeader renders the row itself; a TableRow here would nest
+          <TabsContent value={tab} className="flex flex-col gap-6">
+            {/* The tab above already names it, so the title is for screen readers. */}
+            <TableCard bare hideTitle title="Applications">
+              {/* TableHeader renders the row itself; a TableRow here would nest
                 one <tr> in another and break the column widths. */}
-            <TableHeader>
-              <TableHead sort={sortState("creatorName")} onSort={() => toggleSort("creatorName")}>
-                Name
-              </TableHead>
-              <TableHead sort={sortState("status")} onSort={() => toggleSort("status")}>
-                Status
-              </TableHead>
-              <TableHead sort={sortState("appliedAt")} onSort={() => toggleSort("appliedAt")}>
-                Date
-              </TableHead>
-            </TableHeader>
-            <TableBody>
-              {rows.map((row) => {
-                const tag = companyApplicationStatusTag(row.status);
-                return (
-                  <TableRow
-                    key={row.applicationId}
-                    onClick={() => setOpen(row)}
-                    className="cursor-pointer"
-                  >
-                    <TableCell>
-                      <div className="flex min-w-0 items-center gap-3">
-                        <Avatar size={32} initials={getInitials(row.creatorName)} />
-                        <div className="flex min-w-0 flex-col">
-                          <span className="truncate font-medium text-gray-950">
-                            {row.creatorName}
-                          </span>
-                          <span className="truncate text-body-xs text-gray-500">
-                            {row.campaignTitle}
-                          </span>
+              <TableHeader>
+                <TableHead sort={sortState("creatorName")} onSort={() => toggleSort("creatorName")}>
+                  Creator
+                </TableHead>
+                <TableHead sort={sortState("status")} onSort={() => toggleSort("status")}>
+                  Status
+                </TableHead>
+                <TableHead sort={sortState("appliedAt")} onSort={() => toggleSort("appliedAt")}>
+                  Date
+                </TableHead>
+              </TableHeader>
+              <TableBody>
+                {rows.map((row) => {
+                  const tag = companyApplicationStatusTag(row.status);
+                  return (
+                    <TableRow
+                      key={row.applicationId}
+                      onClick={() => setOpen(row)}
+                      className="cursor-pointer"
+                    >
+                      <TableCell>
+                        <div className="flex min-w-0 items-center gap-3">
+                          <Avatar size={32} initials={getInitials(row.creatorName)} />
+                          <div className="flex min-w-0 flex-col">
+                            <span className="truncate font-medium text-gray-950">
+                              {row.creatorName}
+                            </span>
+                            <span className="truncate text-body-xs text-gray-500">
+                              {row.campaignTitle}
+                            </span>
+                          </div>
                         </div>
-                      </div>
-                    </TableCell>
-                    <TableCell>
-                      <Tag tone={tag.tone}>{tag.label}</Tag>
-                    </TableCell>
-                    <TableCell className="text-gray-500">{formatDate(row.appliedAt)}</TableCell>
-                  </TableRow>
-                );
-              })}
-            </TableBody>
-          </TableCard>
+                      </TableCell>
+                      <TableCell>
+                        <Tag tone={tag.tone}>{tag.label}</Tag>
+                      </TableCell>
+                      <TableCell className="text-gray-500">
+                        {formatAppliedDate(row.appliedAt)}
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </TableCard>
 
-          {rows.length === 0 && pageStatus !== "LoadingFirstPage" && (
-            <p className="py-8 text-center text-body text-gray-500">
-              {debouncedSearch.trim() === ""
-                ? "Nothing here yet."
-                : `No applicants matching “${debouncedSearch.trim()}”.`}
-            </p>
-          )}
+            {rows.length === 0 && pageStatus !== "LoadingFirstPage" && (
+              <p className="py-8 text-center text-body text-gray-500">Nothing here yet.</p>
+            )}
 
-          {pageStatus === "CanLoadMore" && (
-            <div className="flex justify-center">
-              <Button variant="secondary-subtle" onClick={() => loadMore(PAGE_SIZE)}>
-                Load more
-              </Button>
-            </div>
-          )}
-        </TabsContent>
-      </Tabs>
+            {pageStatus === "CanLoadMore" && (
+              <div className="flex justify-center">
+                <Button variant="secondary-subtle" onClick={() => loadMore(PAGE_SIZE)}>
+                  Load more
+                </Button>
+              </div>
+            )}
+          </TabsContent>
+        </Tabs>
+      )}
 
       <CompanyApplicationModal
         row={open}

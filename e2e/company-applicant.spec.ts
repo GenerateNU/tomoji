@@ -64,3 +64,79 @@ test("the measured figures show a placeholder until they arrive", async ({ page 
   await expect(stats.getByText("100K – 500K")).toBeVisible();
   await expect(stats.getByText("Loading statistic")).toHaveCount(2);
 });
+
+test("the applications list matches the hi-fi columns, dates and status tags", async ({ page }) => {
+  await serveApplicant(page, "?screen=list");
+  await expect(page.getByRole("heading", { name: "Applications", level: 1 })).toBeVisible();
+  await expect(page.getByText("Manage and track")).toHaveCount(0);
+  await expect(page.getByRole("columnheader", { name: "Creator" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Name" })).toHaveCount(0);
+  const abby = page.getByRole("row", { name: /Abby Stevenson/ });
+  await expect(abby).toContainText("Dec 2, 2026");
+  await expect(abby.getByText("Applied", { exact: true })).toHaveAttribute("data-tone", "primary");
+  await page.evaluate(() => document.fonts.ready);
+  for (const [name, width] of [
+    ["desktop", 1280],
+    ["mobile", 390],
+  ] as const) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.screenshot({ path: test.info().outputPath(`company-applications-${name}.png`) });
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  await page.getByRole("tab", { name: /Offers/ }).click();
+  await expect(page.getByText("Offer sent", { exact: true })).toHaveAttribute(
+    "data-tone",
+    "neutral",
+  );
+  await expect(page.getByText("Accepted", { exact: true })).toHaveAttribute("data-tone", "primary");
+
+  await page.getByRole("tab", { name: /Archived/ }).click();
+  await expect(page.getByText("Declined", { exact: true })).toHaveAttribute(
+    "data-tone",
+    "destructive",
+  );
+  await expect(page.getByText("Rejected", { exact: true })).toHaveAttribute(
+    "data-tone",
+    "destructive",
+  );
+});
+
+test("a company with no applications sees the hi-fi empty state without tabs", async ({ page }) => {
+  await serveApplicant(page, "?screen=list&empty");
+  await expect(page.getByText("No applications yet", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText(
+      "When creators apply to one of your opportunities, their applications show up here.",
+    ),
+  ).toBeVisible();
+  await expect(page.getByRole("tablist")).toHaveCount(0);
+});
+
+test("an application shows its date and, once decided, its status by the name", async ({
+  page,
+}) => {
+  await serveApplicant(page, "?status=declined");
+  const dialog = page.getByRole("dialog", { name: /Jake Shane/ });
+  await expect(dialog.getByText("Claude Opus 5.5 · Applied Dec 1, 2026")).toBeVisible();
+  await expect(dialog.getByText("Declined", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Accept Application" })).toHaveCount(0);
+});
+
+test("the applications list has no search, as in the hi-fi", async ({ page }) => {
+  await serveApplicant(page, "?screen=list");
+  await expect(page.getByRole("tablist")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Search" })).toHaveCount(0);
+});
+
+for (const [action, toast] of [
+  ["Accept Application", "Jake Shane accepted. Moved to Offers."],
+  ["Reject Application", "Jake Shane rejected. Moved to Archived."],
+] as const) {
+  test(`${action} confirms where the application went`, async ({ page }) => {
+    await serveApplicant(page);
+    const dialog = page.getByRole("dialog", { name: /Jake Shane/ });
+    await dialog.getByRole("button", { name: action }).click();
+    await expect(page.getByText(toast, { exact: true })).toBeVisible();
+  });
+}

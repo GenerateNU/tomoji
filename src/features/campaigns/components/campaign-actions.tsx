@@ -35,17 +35,17 @@ type Action = "edit" | "publish" | "end" | "cancel";
 const CONFIRMATIONS = {
   end: {
     question: "end",
-    detail: "This closes the campaign for good. Existing assignments keep their terms.",
+    detail: (title: string) => `${title} closes for good and can’t be reopened.`,
     destructive: true,
   },
   publish: {
     question: "launch",
-    detail: "Creators can see its open opportunities once it's live.",
+    detail: () => "Creators can see its open opportunities once it's live.",
     destructive: false,
   },
   cancel: {
     question: "delete",
-    detail: "This removes the draft. It can't be undone.",
+    detail: () => "This removes the draft. It can't be undone.",
     destructive: true,
   },
 } as const;
@@ -106,7 +106,7 @@ function EditCampaignModal({
             Cancel
           </Button>
           <Button onClick={save} disabled={saving}>
-            {saving ? "Saving…" : "Save changes"}
+            {saving ? "Saving…" : "Save Changes"}
           </Button>
         </>
       }
@@ -194,7 +194,7 @@ export function CampaignActions({
         <DropdownMenuContent align="end">
           {isAdmin && (
             <DropdownMenuItem icon={RiPencilLine} onClick={() => setAction("edit")}>
-              Edit Campaign
+              Edit campaign details
             </DropdownMenuItem>
           )}
           {campaign.status === "draft" && (
@@ -209,7 +209,7 @@ export function CampaignActions({
               icon={RiCloseCircleLine}
               onClick={() => setAction("end")}
             >
-              End Campaign
+              End campaign
             </DropdownMenuItem>
           ) : (
             isAdmin && (
@@ -243,15 +243,14 @@ export function CampaignActions({
           }}
           title={
             action === "end"
-              ? `Are you sure you want to end ${campaign.title}?`
+              ? "End campaign?"
               : `Are you sure you want to ${confirming.question} the campaign for ${campaign.title}?`
           }
-          showCloseButton={action !== "end"}
-          className="sm:max-w-md"
+          className={action === "end" ? "sm:max-w-104" : "sm:max-w-md"}
           footer={
             <>
               <Button
-                variant="secondary-ghost"
+                variant={action === "end" ? "secondary-subtle" : "secondary-ghost"}
                 onClick={() => {
                   setAction(null);
                   setError(null);
@@ -261,7 +260,13 @@ export function CampaignActions({
                 Cancel
               </Button>
               <Button
-                variant={confirming.destructive ? "destructive-subtle" : "secondary"}
+                variant={
+                  action === "end"
+                    ? "destructive"
+                    : confirming.destructive
+                      ? "destructive-subtle"
+                      : "secondary"
+                }
                 onClick={confirm}
                 disabled={pending}
               >
@@ -270,7 +275,7 @@ export function CampaignActions({
             </>
           }
         >
-          <p className="text-body-sm text-gray-500">{confirming.detail}</p>
+          <p className="text-body-sm text-gray-500">{confirming.detail(campaign.title)}</p>
           {error && (
             <p role="alert" className="mt-3 text-body-sm text-red-600">
               {error}

@@ -1,11 +1,7 @@
-// Figma shows short numeric dates in the modal's tables ("11/4/26").
-const shortDate = new Intl.DateTimeFormat("en-US", {
-  month: "numeric",
-  day: "numeric",
-  year: "2-digit",
-});
+// The hi-fi spells dates out in the modal's tables ("Nov 4, 2026").
+const mediumDate = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 
-/** "11/4/26": the date format used across the opportunity modal. */
+/** "Nov 4, 2026": the date format used across the opportunity modal. */
 export function formatModalDate(timestamp: number): string {
-  return shortDate.format(timestamp);
+  return mediumDate.format(timestamp);
 }

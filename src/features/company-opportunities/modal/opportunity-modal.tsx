@@ -4,7 +4,7 @@ import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import { usePaginatedQuery, useQuery } from "convex-helpers/react/cache/hooks";
 import { RiArrowLeftLine, RiPencilLine } from "@remixicon/react";
-import { useRef, useState, type ComponentProps } from "react";
+import { useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { Banner } from "@/components/banner";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Modal } from "@/components/modal";
@@ -24,7 +24,7 @@ import { ApplicationsTab } from "./applications-tab";
 import { CreatorsTab } from "./creators-tab";
 import { DeliverableDetails } from "./deliverable-details";
 import { DeliverableFormModal } from "./deliverable-form-modal";
-import { DeliverablesTab } from "./deliverables-tab";
+import { AddAssignment, DeliverablesTab } from "./deliverables-tab";
 import { deliverableRules, type DeliverableRules } from "./lib/deliverable-rules";
 import { countLabel } from "./lib/status-labels";
 import { PAGE_SIZE } from "./paginated-table";
@@ -55,14 +55,11 @@ type FormState = { open: boolean; deliverableId?: Id<"deliverables"> };
 
 const MODAL_CLASS = "h-[min(52rem,calc(100dvh-32px))] sm:max-w-[56rem]";
 
-const STATUS_TAG: Record<
-  Doc<"opportunities">["status"],
-  { label: string; tone: "primary" | "neutral" }
-> = {
-  draft: { label: "Draft", tone: "neutral" },
-  open: { label: "Live", tone: "primary" },
-  paused: { label: "Paused", tone: "neutral" },
-  closed: { label: "Closed", tone: "neutral" },
+// The hi-fi tags any state but live on the Created line.
+const STATUS_TAG: Record<Exclude<Doc<"opportunities">["status"], "open">, string> = {
+  draft: "Draft",
+  paused: "Paused",
+  closed: "Ended",
 };
 
 /**
@@ -271,7 +268,6 @@ function OpportunityModalContent({
     );
   }
 
-  const status = STATUS_TAG[opportunity.status];
   const creatorCount = countLabel(creators.results.length, creators.status);
   const applicationCount = opportunity.isGated
     ? countLabel(applications.results.length, applications.status)
@@ -280,9 +276,7 @@ function OpportunityModalContent({
     <Modal
       {...common}
       {...behindForm}
-      eyebrow={<span className="truncate text-body text-gray-500">{campaign.title}</span>}
       title={opportunity.title}
-      titleAddon={<Tag tone={status.tone}>{status.label}</Tag>}
       actions={
         <OpportunityActions
           opportunity={opportunity}
@@ -291,12 +285,27 @@ function OpportunityModalContent({
           onPreview={() => setPreviewing(true)}
         />
       }
+      // Add stays put at the bottom right while the list scrolls, as in the hi-fi;
+      // an empty list carries its own Add.
+      footer={
+        tab === "assignments" && deliverables.length > 0 ? (
+          <AddAssignment rules={rules} onAdd={() => setForm({ open: true })} />
+        ) : undefined
+      }
     >
-      <div className="flex h-full flex-col gap-4">
-        <p className="text-body-sm text-gray-500">
-          Created {created.format(opportunity._creationTime)}
-        </p>
-        <ExpandableText text={opportunity.description} />
+      {/* The hi-fi sets the dates 16px under the title, closer than the modal's 24px. */}
+      <div className="-mt-2 flex h-full flex-col gap-6">
+        <div className="flex shrink-0 flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-body-sm text-gray-500">
+              Created {created.format(opportunity._creationTime)}
+            </p>
+            {opportunity.status === "open" ? null : (
+              <Tag tone="neutral">{STATUS_TAG[opportunity.status]}</Tag>
+            )}
+          </div>
+          <ExpandableText text={opportunity.description} />
+        </div>
         <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
           <TabsList className="shrink-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
             <TabsTrigger value="assignments">
@@ -319,7 +328,7 @@ function OpportunityModalContent({
             <DeliverablesTab
               opportunityId={opportunityId}
               deliverables={deliverables}
-              campaignTitle={campaign.title}
+              submissions={queue?.rows}
               rules={rules}
               focusTarget={view.focus}
               onAdd={() => setForm({ open: true })}
@@ -399,35 +408,43 @@ function LockedNotice({ rules }: { rules: DeliverableRules }) {
   return <Banner tone="neutral">{rules.changeReason}</Banner>;
 }
 
-// Figma clips the description to two lines; long ones get a toggle so the
-// rest stays reachable.
-const CLAMP_AFTER = 180;
-
+// The hi-fi keeps the description to one line; when it runs longer a toggle
+// shows the rest.
 function ExpandableText({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
-  const long = text.length > CLAMP_AFTER;
+  const [overflows, setOverflows] = useState(false);
+  const ref = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || expanded) return;
+    const measure = () => setOverflows(element.scrollWidth > element.clientWidth);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [text, expanded]);
   return (
-    <div className="flex shrink-0 flex-col items-start gap-1">
+    <div className="flex flex-col items-start gap-1">
       <p
+        ref={ref}
         className={cn(
-          "text-body whitespace-pre-line text-gray-500",
-          long && !expanded && "line-clamp-2",
-          expanded && "max-h-40 overflow-y-auto",
+          "max-w-full text-body text-gray-700",
+          expanded ? "max-h-40 overflow-y-auto whitespace-pre-line" : "truncate",
         )}
       >
         {text}
       </p>
-      {long ? (
+      {overflows || expanded ? (
         <button
           type="button"
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
           className={cn(
-            "cursor-pointer rounded-xs text-body-sm font-medium text-primary hover:underline",
+            "cursor-pointer rounded-xs text-body font-medium text-primary hover:underline",
             focusRing,
           )}
         >
-          {expanded ? "Show less" : "Show more"}
+          {expanded ? "See less" : "See more"}
         </button>
       ) : null}
     </div>

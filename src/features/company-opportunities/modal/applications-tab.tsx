@@ -72,7 +72,7 @@ export function ApplicationsTab({ isGated, results, status, loadMore, now }: App
             }
             className="w-36 max-sm:hidden"
           >
-            Applied
+            Date applied
           </TableHead>
           <TableHead className="w-30 sm:w-40">Status</TableHead>
         </TableHeader>

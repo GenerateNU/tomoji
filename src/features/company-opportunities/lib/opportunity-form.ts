@@ -218,8 +218,9 @@ export function validateOpportunityStep(
 ): OpportunityFormErrors {
   const errors: OpportunityFormErrors = {};
   if (step === "basics") {
-    if (values.title.trim() === "") errors.title = "Give the opportunity a name.";
-    if (values.description.trim() === "") errors.description = "Describe the opportunity.";
+    if (values.title.trim() === "") errors.title = "Give your opportunity a name";
+    if (values.description.trim() === "")
+      errors.description = "Add a description for your opportunity";
   }
   if (step === "application") {
     for (const field of ["niches", "skills", "languages"] as const) {
@@ -228,14 +229,14 @@ export function validateOpportunityStep(
       }
     }
     // Creators are matched on these three, so a brief can't leave them open.
-    if (values.niches.length === 0) errors.niches = "Choose at least one niche.";
-    if (values.skills.length === 0) errors.skills = "Choose at least one skill.";
+    if (values.niches.length === 0) errors.niches = "Select at least one niche";
+    if (values.skills.length === 0) errors.skills = "Select at least one skill";
     if (values.minFollowerRange === "") {
-      errors.minFollowerRange = "Choose the minimum follower count.";
+      errors.minFollowerRange = "Select a follower range";
     }
-    if (!/^[1-9]\d*$/.test(values.maxSlots)) errors.maxSlots = "Choose how many creators can join.";
+    if (!/^[1-9]\d*$/.test(values.maxSlots)) errors.maxSlots = "Enter how many spots are available";
     if (values.deadlineDate === "") {
-      errors.deadlineDate = "Pick the last day creators can apply.";
+      errors.deadlineDate = "Choose a deadline";
     } else {
       const deadline = deadlineFromDate(values.deadlineDate);
       if (deadline <= now) errors.deadlineDate = "Pick a date from today on.";

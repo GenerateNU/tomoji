@@ -24,6 +24,7 @@ import { formatCount } from "@/features/campaigns/lib/mock-analytics";
 import { iconProps } from "@/lib/icons";
 import { useOpportunityStats } from "../hooks/use-opportunity-stats";
 import {
+  addOpportunityCounts,
   OPPORTUNITY_TABS,
   opportunityCountLabel,
   opportunityCreated,
@@ -36,6 +37,13 @@ import { EditOpportunityModal } from "./edit-opportunity-modal";
 import { OpportunityCard } from "./opportunity-card";
 
 const PAGE_SIZE = 12;
+
+/** Each tab's empty state, worded like the hi-fi's "No past opportunities". */
+const EMPTY: Record<OpportunityTab, string> = {
+  open: "No live opportunities",
+  draft: "No draft opportunities",
+  closed: "No past opportunities",
+};
 
 const CELL = "py-4 text-body";
 
@@ -107,16 +115,31 @@ export function CampaignOpportunities({
   const [view, setView] = useState<"grid" | "list">("grid");
   // Read once so every card's "began N days ago" agrees.
   const [now] = useState(() => Date.now());
-  const { results, status, loadMore } = usePaginatedQuery(
+  const listed = usePaginatedQuery(
     api.opportunities.list,
     { campaignId, status: tab },
     { initialNumItems: PAGE_SIZE },
   );
-  const counts = useQuery(api.opportunities.counts, { campaignId });
-  // Paused only shows when it has opportunities.
-  const tabs = OPPORTUNITY_TABS.filter(
-    ({ value }) => value !== "paused" || tab === "paused" || (counts?.paused.value ?? 0) > 0,
+  // Live lists paused opportunities too, after the live ones, as in the hi-fi.
+  // They page in once the live ones run out, so the list reads in one order.
+  const paused = usePaginatedQuery(
+    api.opportunities.list,
+    tab === "open" ? { campaignId, status: "paused" } : "skip",
+    { initialNumItems: PAGE_SIZE },
   );
+  const withPaused = tab === "open" && listed.status === "Exhausted";
+  const results = withPaused ? [...listed.results, ...paused.results] : listed.results;
+  const status = !withPaused
+    ? listed.status
+    : paused.status === "LoadingFirstPage"
+      ? listed.results.length === 0
+        ? "LoadingFirstPage"
+        : "LoadingMore"
+      : paused.status;
+  const loadMore = withPaused ? paused.loadMore : listed.loadMore;
+  const counts = useQuery(api.opportunities.counts, { campaignId });
+  const tabCount = (value: OpportunityTab) =>
+    counts && (value === "open" ? addOpportunityCounts(counts.open, counts.paused) : counts[value]);
   const [editing, setEditing] = useState<Id<"opportunities"> | null>(null);
   const edit = (opportunityId: Id<"opportunities">) => setEditing(opportunityId);
   const editingTitle = results.find((opportunity) => opportunity._id === editing)?.title ?? "";
@@ -143,12 +166,15 @@ export function CampaignOpportunities({
       <Tabs value={tab} onValueChange={(next) => setTab(next as OpportunityTab)} className="gap-6">
         <div className="flex items-end gap-4">
           <TabsList aria-label="Opportunity status" className="overflow-x-auto">
-            {tabs.map(({ value, label }) => (
-              <TabsTrigger key={value} value={value}>
-                {label}
-                {counts?.[value] && <TabsCount>{opportunityCountLabel(counts[value])}</TabsCount>}
-              </TabsTrigger>
-            ))}
+            {OPPORTUNITY_TABS.map(({ value, label }) => {
+              const count = tabCount(value);
+              return (
+                <TabsTrigger key={value} value={value}>
+                  {label}
+                  {count && <TabsCount>{opportunityCountLabel(count)}</TabsCount>}
+                </TabsTrigger>
+              );
+            })}
           </TabsList>
           <SegmentedControl
             aria-label="View"
@@ -173,7 +199,7 @@ export function CampaignOpportunities({
               ))}
             </div>
           ) : results.length === 0 ? (
-            <EmptyState className="py-24">No opportunities to show</EmptyState>
+            <EmptyState className="py-24">{EMPTY[tab]}</EmptyState>
           ) : view === "grid" ? (
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {results.map((opportunity) => (

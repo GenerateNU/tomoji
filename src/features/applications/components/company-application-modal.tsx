@@ -4,6 +4,7 @@ import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import { useMutation } from "convex/react";
 import { useState } from "react";
+import { toast } from "sonner";
 import { RiCakeLine, RiCheckLine, RiCloseLine, RiFlagLine, RiTranslate2 } from "@remixicon/react";
 import { Modal } from "@/components/modal";
 import { Avatar, getInitials } from "@/components/ui/avatar";
@@ -102,6 +103,13 @@ export function CompanyApplicationModal({
       if (action === "accept") await offer({ applicationId: shown.applicationId });
       else await reject({ applicationId: shown.applicationId });
       onOpenChange(false);
+      // Accepting sends an offer, so the row leaves this tab; say where it went.
+      toast.success(
+        <>
+          <span className="font-medium text-gray-950">{shown.creatorName}</span>{" "}
+          {action === "accept" ? "accepted. Moved to Offers." : "rejected. Moved to Archived."}
+        </>,
+      );
     } catch (caught) {
       setError(decisionError(caught));
     } finally {

@@ -252,6 +252,21 @@ test("Pay all confirms who gets paid and leaves disputed payouts out", async ({ 
   await expect(page.getByRole("button", { name: "Pay all" })).toBeDisabled();
 });
 
+test("while the card is declined, Pay and Pay all are disabled", async ({ page }) => {
+  await openPayouts(page, "failed");
+  await expect(page.getByRole("alert").filter({ hasText: "Your card was declined" })).toBeVisible();
+  const reason = "Your card was declined. Use a different card first.";
+  const payAll = page.getByRole("button", { name: "Pay all" });
+  await expect(payAll).toBeDisabled();
+  await expect(payAll).toHaveAttribute("title", reason);
+  const pays = await earningsTable(page).getByRole("button", { name: "Pay", exact: true }).all();
+  expect(pays.length).toBeGreaterThan(0);
+  for (const pay of pays) {
+    await expect(pay).toBeDisabled();
+    await expect(pay).toHaveAttribute("title", reason);
+  }
+});
+
 test("without a card, paying is disabled and the admin is sent to Stripe to add one", async ({
   page,
 }) => {

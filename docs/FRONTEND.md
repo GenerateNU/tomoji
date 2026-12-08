@@ -447,8 +447,9 @@ and those flows show `PAYMENT_CARD_REQUIRED`, which points here. The page never 
 card details: with a usable card there is no card banner; without one, or once it
 expires, the banner asks for one (Add card or Replace card) and Pay is disabled; the
 server refuses with `payment_method_required` either way. A declined card is replaced
-from its receipt (Use a different card). Members see payouts and the banner but no Pay
-or card controls.
+from its receipt (Use a different card); until then Pay and Pay all stay disabled, since
+the same card would only decline again, and they say why on hover. Members see payouts
+and the banner but no Pay or card controls.
 
 ### Company payment settings
 

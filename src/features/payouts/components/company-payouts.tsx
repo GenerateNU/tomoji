@@ -45,7 +45,22 @@ export function CompanyPayouts({ isAdmin }: { isAdmin: boolean }) {
   const [disputing, setDisputing] = useState<CompanyPayout | null>(null);
   const [viewingDispute, setViewingDispute] = useState<Id<"disputes"> | null>(null);
 
-  const canPay = payment.status === "ready";
+  // Approved but the card was declined. An expired card has its own banner, and a
+  // dispute hold isn't a failure; it's on Held payments.
+  const declined = approved.results.filter(
+    (payout) =>
+      payout.paymentStatus === "needsAttention" &&
+      !isHeld(payout) &&
+      describePaymentIssue(payout.paymentIssue)?.canRetry === true,
+  );
+  // A declined card would only decline again, so paying waits for a new card
+  // (or a retry that goes through). The server refuses without a usable card.
+  const payBlocked =
+    payment.status !== "ready"
+      ? "Add a payment card first"
+      : declined.length > 0
+        ? "Your card was declined. Use a different card first."
+        : null;
   const payable = pending.results.filter((payout) => payout.review.canApprove);
   const morePending = pending.status === "CanLoadMore" || pending.status === "LoadingMore";
   // The receipt follows the live row, so a charge that fails or lands after it
@@ -65,29 +80,15 @@ export function CompanyPayouts({ isAdmin }: { isAdmin: boolean }) {
     setCollecting(false);
     setReleasing(payable);
   }
-  // Approved but the card was declined. An expired card has its own banner, and a
-  // dispute hold isn't a failure; it's on Held payments.
-  const declined = approved.results.filter(
-    (payout) =>
-      payout.paymentStatus === "needsAttention" &&
-      !isHeld(payout) &&
-      describePaymentIssue(payout.paymentIssue)?.canRetry === true,
-  );
 
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <h1 className="text-heading-lg font-medium text-gray-950">Pay out</h1>
         <Button
-          disabled={!isAdmin || !canPay || payable.length === 0 || collecting}
+          disabled={!isAdmin || payBlocked !== null || payable.length === 0 || collecting}
           aria-busy={collecting || undefined}
-          title={
-            !isAdmin
-              ? "Only a company admin can pay creators"
-              : canPay
-                ? undefined
-                : "Add a payment card first"
-          }
+          title={!isAdmin ? "Only a company admin can pay creators" : (payBlocked ?? undefined)}
           onClick={() => setCollecting(true)}
         >
           Pay all
@@ -150,7 +151,7 @@ export function CompanyPayouts({ isAdmin }: { isAdmin: boolean }) {
           <PayoutsTable
             tab="pending"
             rows={pending}
-            canPay={canPay}
+            payBlocked={payBlocked}
             onOpen={setReviewing}
             onPay={(payout) => setReleasing([payout])}
             onDispute={setDisputing}
@@ -166,7 +167,7 @@ export function CompanyPayouts({ isAdmin }: { isAdmin: boolean }) {
           />
         </TabsContent>
         <TabsContent value="approved">
-          <PayoutsTable tab="approved" rows={approved} canPay={canPay} onOpen={setReceipt} />
+          <PayoutsTable tab="approved" rows={approved} onOpen={setReceipt} />
         </TabsContent>
       </Tabs>
 

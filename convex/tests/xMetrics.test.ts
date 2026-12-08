@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import schema from "../schema";
-import { seedAssignmentFixture, seedPost, type TestConvex } from "./helpers";
+import { seedAssignmentFixture, seedPost, seedScheduledEarnings, type TestConvex } from "./helpers";
 
 const modules = import.meta.glob("../**/*.ts");
 
@@ -86,6 +86,27 @@ function stubXByPage(failing: string[] = []) {
 async function runFullSync(t: TestConvex, pageSize: number) {
   await t.action(internal.xMetrics.sync, { pageSize });
   await t.finishAllScheduledFunctions(vi.runAllTimers);
+}
+
+/** Answers a lookup with a problem for every post named, and counts for the rest. */
+function stubXWithProblems(problems: Record<string, string>) {
+  const fetch = vi.fn().mockImplementation(async (url: string) => {
+    const ids = new URL(url).searchParams.get("ids")!.split(",");
+    return Response.json({
+      data: ids.filter((id) => !(id in problems)).map((id) => xPost(id, 100)),
+      errors: ids
+        .filter((id) => id in problems)
+        .map((id) => ({
+          resource_id: id,
+          resource_type: "tweet",
+          title: "Problem",
+          detail: `Problem with post ${id}`,
+          type: `https://api.x.com/2/problems/${problems[id]}`,
+        })),
+    });
+  });
+  vi.stubGlobal("fetch", fetch);
+  return fetch;
 }
 
 async function scheduledSyncs(t: TestConvex) {
@@ -570,5 +591,181 @@ describe("xMetrics.saveCounts", () => {
     expect(await storedPost(t, post!.postId)).not.toHaveProperty("views");
     const snapshots = await t.run(async (ctx) => await ctx.db.query("postViewSnapshots").take(5));
     expect(snapshots).toEqual([]);
+  });
+});
+
+describe("removal detection", () => {
+  const DAY = 86_400_000;
+
+  /** Runs the daily sync `times` times, a day apart, with the given problems. */
+  async function runDays(t: TestConvex, times: number, problems: Record<string, string>) {
+    for (let day = 0; day < times; day++) {
+      if (day > 0) vi.setSystemTime(Date.now() + DAY);
+      stubXWithProblems(problems);
+      await runFullSync(t, 100);
+    }
+  }
+
+  test("a post gone for three days is recorded as removed, dated to the first absence", async () => {
+    const t = convexTest(schema, modules);
+    enableSync();
+    const [post] = await seedSyncedPosts(t, 1);
+    const firstAbsence = Date.now();
+
+    await runDays(t, 3, { [post.xPostId]: "resource-not-found" });
+
+    expect(await storedPost(t, post.postId)).toMatchObject({
+      removedAt: firstAbsence,
+      removalSourceKey: "x-metrics-sync:not_found",
+      missingReadCount: 3,
+    });
+  });
+
+  test("two absences alone do not stop a creator's earnings", async () => {
+    const t = convexTest(schema, modules);
+    enableSync();
+    const [post] = await seedSyncedPosts(t, 1);
+
+    await runDays(t, 2, { [post.xPostId]: "resource-not-found" });
+
+    const stored = await storedPost(t, post.postId);
+    expect(stored).toMatchObject({ missingReadCount: 2 });
+    expect(stored).not.toHaveProperty("removedAt");
+  });
+
+  test("a post that comes back starts the count over", async () => {
+    const t = convexTest(schema, modules);
+    enableSync();
+    const [post] = await seedSyncedPosts(t, 1);
+
+    await runDays(t, 2, { [post.xPostId]: "resource-not-found" });
+    await runDays(t, 1, {});
+    const recovered = await storedPost(t, post.postId);
+    expect(recovered).not.toHaveProperty("missingSinceAt");
+    expect(recovered).not.toHaveProperty("missingReadCount");
+
+    await runDays(t, 2, { [post.xPostId]: "resource-not-found" });
+    expect(await storedPost(t, post.postId)).not.toHaveProperty("removedAt");
+  });
+
+  test("a post X will not show us is not a post X says is gone", async () => {
+    const t = convexTest(schema, modules);
+    enableSync();
+    const [post] = await seedSyncedPosts(t, 1);
+
+    // A creator's account going private hides the post without removing it.
+    await runDays(t, 5, { [post.xPostId]: "not-authorized-for-resource" });
+
+    const stored = await storedPost(t, post.postId);
+    expect(stored).not.toHaveProperty("removedAt");
+    expect(stored).not.toHaveProperty("missingReadCount");
+  });
+
+  test("an unexplained omission neither counts against the post nor clears it", async () => {
+    const t = convexTest(schema, modules);
+    enableSync();
+    const [post] = await seedSyncedPosts(t, 1);
+
+    await runDays(t, 2, { [post.xPostId]: "resource-not-found" });
+    // X leaves the post out with no reason given: no information either way.
+    stubX({ data: [] });
+    await runFullSync(t, 100);
+    expect(await storedPost(t, post.postId)).toMatchObject({ missingReadCount: 2 });
+
+    vi.setSystemTime(Date.now() + DAY);
+    await runDays(t, 1, { [post.xPostId]: "resource-not-found" });
+    expect(await storedPost(t, post.postId)).toMatchObject({ removedAt: expect.any(Number) });
+  });
+
+  test("reads minutes apart count as one absence, not several", async () => {
+    const t = convexTest(schema, modules);
+    enableSync();
+    const [post] = await seedSyncedPosts(t, 1);
+    const problems = { [post.xPostId]: "resource-not-found" };
+
+    // The two pre-cutoff reads land 2 minutes apart on the same day as the sync.
+    await runDays(t, 1, problems);
+    for (const minutes of [2, 4]) {
+      vi.setSystemTime(Date.now() + minutes * 60_000);
+      stubXWithProblems(problems);
+      await runFullSync(t, 100);
+    }
+
+    const stored = await storedPost(t, post.postId);
+    expect(stored).toMatchObject({ missingReadCount: 1 });
+    expect(stored).not.toHaveProperty("removedAt");
+  });
+
+  test("a post found again between the count and the removal is not removed", async () => {
+    const t = convexTest(schema, modules);
+    enableSync();
+    const [post] = await seedSyncedPosts(t, 1);
+    await runDays(t, 2, { [post.xPostId]: "resource-not-found" });
+
+    // The third absence is counted, then another read finds the post before the
+    // removal is written: the evidence the decision rested on is gone.
+    const counted = await t.mutation(internal.earningSources.recordReadOutcomes, {
+      observedAt: Date.now() + DAY,
+      found: [],
+      missing: [{ postId: post.postId, reason: "not_found" as const }],
+    });
+    expect(counted).toHaveLength(1);
+    await t.mutation(internal.earningSources.recordReadOutcomes, {
+      observedAt: Date.now() + DAY,
+      found: [post.postId],
+      missing: [],
+    });
+    await t.mutation(internal.earningSources.recordRemoval, {
+      postId: post.postId,
+      removedAt: counted[0].removedAt,
+      sourceKey: "x-metrics-sync:not_found",
+      requireAbsenceSinceAt: counted[0].removedAt,
+    });
+
+    expect(await storedPost(t, post.postId)).not.toHaveProperty("removedAt");
+  });
+
+  test("a removed post stops being looked up, so it stops costing credits", async () => {
+    const t = convexTest(schema, modules);
+    enableSync();
+    const [post] = await seedSyncedPosts(t, 1);
+    await runDays(t, 3, { [post.xPostId]: "resource-not-found" });
+
+    vi.setSystemTime(Date.now() + DAY);
+    const fetch = stubXWithProblems({ [post.xPostId]: "resource-not-found" });
+    await runFullSync(t, 100);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test("one post's absence does not disturb the others on its page", async () => {
+    const t = convexTest(schema, modules);
+    enableSync();
+    const posts = await seedSyncedPosts(t, 3);
+    const [gone, ...present] = posts;
+
+    await runDays(t, 3, { [gone.xPostId]: "resource-not-found" });
+
+    expect(await storedPost(t, gone.postId)).toMatchObject({ removedAt: expect.any(Number) });
+    for (const post of present) {
+      const stored = await storedPost(t, post.postId);
+      expect(stored).toMatchObject({ views: 100 });
+      expect(stored).not.toHaveProperty("removedAt");
+    }
+  });
+
+  test("ending accrual cuts the deliverable's earnings off at the removal", async () => {
+    const t = convexTest(schema, modules);
+    enableSync();
+    const { postId, earningsId } = await seedScheduledEarnings(t);
+    const xPostId = (await storedPost(t, postId))!.xPostId;
+    const firstAbsence = Date.now();
+
+    await runDays(t, 3, { [xPostId]: "resource-not-found" });
+
+    expect(await storedPost(t, postId)).toMatchObject({ removedAt: firstAbsence });
+    expect(await t.run((ctx) => ctx.db.get("deliverableEarnings", earningsId))).toMatchObject({
+      cutoffAt: firstAbsence,
+      cutoffReason: "removed",
+    });
   });
 });

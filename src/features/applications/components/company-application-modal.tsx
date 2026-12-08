@@ -2,19 +2,12 @@
 
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
-import { useMutation, useQuery } from "convex/react";
+import { useMutation } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { useState } from "react";
-import {
-  RiCakeLine,
-  RiCheckLine,
-  RiCloseLine,
-  RiFlagLine,
-  RiTranslate2,
-  RiUserLine,
-} from "@remixicon/react";
+import { RiCakeLine, RiCheckLine, RiCloseLine, RiFlagLine, RiTranslate2 } from "@remixicon/react";
 import { Modal } from "@/components/modal";
 import { Spinner } from "@/components/spinner";
-import { StatTile } from "@/components/stat-tile";
 import { Avatar, getInitials } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,9 +16,8 @@ import {
   ProfileSocialLinks,
 } from "@/features/profile/components/creator-profile-parts";
 import { useCatalogLabels } from "../hooks/use-catalog-labels";
-import { FOLLOWER_RANGES } from "@/features/company-opportunities/lib/opportunity-form";
+import { CreatorStatTiles } from "@/features/profile/components/creator-stat-tiles";
 import { errorMessage, errorReason } from "@/lib/errors";
-import { iconProps } from "@/lib/icons";
 
 type Row = {
   applicationId: Id<"applications">;
@@ -67,6 +59,7 @@ export function CompanyApplicationModal({
   onOpenChange: (open: boolean) => void;
 }) {
   const creator = useQuery(api.creators.get, row ? { creatorId: row.creatorId } : "skip");
+  const stats = useQuery(api.creators.stats, row ? { creatorId: row.creatorId } : "skip");
   const application = useQuery(
     api.applications.get,
     row ? { applicationId: row.applicationId } : "skip",
@@ -94,7 +87,6 @@ export function CompanyApplicationModal({
   }
 
   const country = countries?.find((entry) => entry.code === creator?.countryOfResidence);
-  const followers = FOLLOWER_RANGES.find((range) => range.value === creator?.followerRange);
   const joined =
     creator &&
     new Date(creator.joinedAt).toLocaleDateString("en-US", {
@@ -163,13 +155,7 @@ export function CompanyApplicationModal({
             </div>
           </div>
 
-          {followers && (
-            <StatTile
-              icon={<RiUserLine {...iconProps} />}
-              label="Followers"
-              value={followers.label}
-            />
-          )}
+          <CreatorStatTiles followerRange={creator.followerRange} stats={stats} />
 
           <div className="grid gap-6 sm:grid-cols-2">
             <ProfileChips label="Niches" values={creator.niches.map(labels.niche)} />

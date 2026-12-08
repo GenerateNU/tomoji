@@ -169,6 +169,7 @@ for (const role of ["company", "operator"]) {
     await expect(page.getByRole("tab", { name: "Payment" })).toHaveCount(0);
     expect(await page.evaluate(() => window.settingsFixture.queries)).toEqual([
       { name: "users:me", args: {} },
+      ...(role === "company" ? [{ name: "companies:me", args: {} }] : []),
     ]);
     expect(await page.evaluate(() => window.settingsAuthFixture.calls)).toEqual([]);
   });

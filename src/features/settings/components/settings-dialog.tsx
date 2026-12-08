@@ -22,6 +22,7 @@ import { AccountPanel } from "./account-panel";
 import { CompanyProfilePanel } from "./company-profile-panel";
 import { SettingsNav } from "./settings-nav";
 import { SettingsSkeleton } from "./settings-skeleton";
+import { PaymentPanel } from "./payment-panel";
 import { TeamPanel } from "./team-panel";
 
 type CompanyMe = Extract<Me, { synced: true; role: "company" }>;
@@ -205,11 +206,19 @@ function SettingsSessionBody({
   return (
     <SettingsSessionContext.Provider value={session}>
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <SettingsNav tab={tab} onTabChange={onTabChange} companyName={company.name} />
+        <SettingsNav
+          tab={tab}
+          onTabChange={onTabChange}
+          disabled={busy.size > 0}
+          companyName={company.name}
+        />
         <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6 md:p-8">
           {tab === "account" ? <AccountPanel me={me} companyName={company.name} /> : null}
           {tab === "company" ? <CompanyProfilePanel me={me} /> : null}
           {tab === "team" ? <TeamPanel me={me} companyName={company.name} /> : null}
+          {tab === "payment" ? (
+            <PaymentPanel me={me} hasUnsavedChanges={dirtyTabs.size > 0} />
+          ) : null}
         </div>
       </div>
       <button

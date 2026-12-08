@@ -93,6 +93,11 @@ For application, assignment, submission, and payout reads, `requireCallerViewer`
 own missing-row errors and resource-specific rules. Do not apply that ownership policy
 to opportunity discovery or private media reads, which have different visibility rules.
 
+Two variants narrow who the scope is resolved for. `requireCallerAdminViewer` makes a
+company caller an admin of their company. `requireCallerReviewerViewer` refuses
+creators outright, for routes where someone signs off on another party's work, such
+as `posts.verify`.
+
 ## Accounts, invites, and the operator org
 
 Nobody signs themselves up. An operator sends a WorkOS invitation, and the account
@@ -301,6 +306,49 @@ ineligible creator (`invalid_state` `not_eligible`), since a claim skips company
 `search` matches title words through the `search_title` index, best match first. Search
 results can't be streamed, so it reads the top 200 matches, filters them, and pages by
 position; its cursor is a count, not a stream cursor.
+
+## Creator statistics
+
+`getCreatorStats` sums up what a creator has published: verified, still-active
+posts, read through `posts.by_creatorId_and_isActive_and_postedAt`, plus the
+average likes across them.
+
+A post the X sync hasn't measured yet has no `likes`. It counts in `posts` but
+stays out of the average, so an unmeasured post can't drag the average down. With
+nothing measured, `averageLikes` is `null`, not `0`: the two mean different
+things and the UI shows them differently.
+
+`creators.myStats` serves the signed-in creator their own figures.
+`creators.stats` serves a company someone else's, through
+`getVisibleCreatorStats`, which applies the same visibility rule as
+`creators.get` first — otherwise a post count would reveal a deactivated creator
+that `get` hides. Stats are their own route rather than part of `creators.get`,
+so listing profiles doesn't read every creator's posts.
+
+### View activity
+
+`getCreatorViewActivity` returns the creator's daily view accrual: for each
+calendar day, how many new views their posts gained and how many of those posts
+were read. Both come back raw: the profile grid shades the average of the two,
+but the query keeps them separate so a caller can total, average or weigh them
+as it needs. Accrual is the rise between consecutive `postViewSnapshots` readings
+of the same post, so a day's figure follows when the sync actually ran rather
+than a fixed hour. A reading that goes backwards contributes nothing instead of
+a negative, matching the `metric_count_regressed` hold in earnings.
+
+Only days with a reading come back. A day missing from the result had no reading
+at all, which is not the same as a day that brought no new views, and the grid
+draws the two differently.
+
+The caller supplies `from`, `to` and an IANA `timeZone`, because a reading lands
+at whatever instant the sync happened and only the reader's browser knows which
+calendar day that is for them. The window may be up to a day longer than the 168
+the grid draws, since aligning it to local midnights crosses daylight-saving
+shifts. Reads are capped by the same post and snapshot budgets the company
+dashboard uses; `isPartial` says the totals are a lower bound.
+
+`creators.myViewActivity` is creator-only. A company browsing a creator sees the
+summary figures above, not the day-by-day history.
 
 ## Opportunity recommendations
 

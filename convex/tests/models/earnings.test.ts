@@ -366,6 +366,7 @@ test("deliverables have independent fixed fees and caps", async () => {
     return await ctx.db.insert("posts", {
       submissionId: secondSubmissionId,
       campaignId: original.campaignId,
+      creatorId: original.creatorId,
       isActive: true,
       isVerified: true,
       xPostId: "second-deliverable",

@@ -23,6 +23,11 @@ export default function Page() {
         ],
         dont: [
           "Don't use it for exact comparisons between cells — the key has five steps; use a Bar List.",
+          <>
+            Don&rsquo;t pass <code className="font-mono text-code">0</code> for a cell nothing was
+            recorded for. Pass <code className="font-mono text-code">null</code>, so a quiet
+            measurement and a missing one don&rsquo;t read alike.
+          </>,
         ],
       }}
       props={[
@@ -35,7 +40,11 @@ export default function Page() {
               type: "string[]",
               description: 'Column labels; "" leaves one blank.',
             },
-            { name: "values", type: "number[][]", description: "values[row][column]." },
+            {
+              name: "values",
+              type: "(number | null)[][]",
+              description: "values[row][column]. null is a cell with nothing recorded, not a zero.",
+            },
             {
               name: "columnNames",
               type: "string[]",
@@ -56,6 +65,24 @@ export default function Page() {
               name: "max",
               type: "number",
               description: "Domain top. Defaults to the largest value.",
+            },
+            {
+              name: "thresholds",
+              type: "[number, number, number]",
+              description:
+                "Cut points for the four shaded steps, from quartileThresholds. Without them the scale is quarters of the maximum, which one exceptional cell flattens.",
+            },
+            {
+              name: "emptyLabel",
+              type: "string",
+              default: '"No data"',
+              description: "What a null cell reads as in the tooltip and the table.",
+            },
+            {
+              name: "cellName",
+              type: "(row: number, column: number) => string",
+              description:
+                "Names one cell for its tooltip. Defaults to its row and column labels; a calendar grid whose columns are weeks needs the day itself.",
             },
           ],
         },

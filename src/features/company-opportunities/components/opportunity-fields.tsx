@@ -105,12 +105,12 @@ export function DetailsFields({ values, errors, onChange, only }: FieldsProps) {
         <div className="flex flex-col-reverse gap-6 sm:flex-row sm:items-start sm:justify-between">
           {show("title") && (
             <TextField
-              label="Opportunity Name"
-              placeholder="Opportunity Name"
+              label="Opportunity title"
+              required
               value={values.title}
               onChange={(event) => onChange({ title: event.target.value })}
               error={errors.title}
-              className="w-full max-w-sm"
+              className="w-full"
             />
           )}
           {show("isOpenToAll") && (
@@ -123,8 +123,9 @@ export function DetailsFields({ values, errors, onChange, only }: FieldsProps) {
       )}
       {show("description") && (
         <TextAreaField
-          label="Opportunity Description"
-          placeholder="Provide a description for your campaign’s opportunity..."
+          label="Opportunity description"
+          required
+          placeholder="What will creators make, and why should they apply?"
           maxLength={TEXT_LIMITS.description}
           value={values.description}
           onChange={(event) => onChange({ description: event.target.value })}
@@ -165,30 +166,29 @@ function DeliverableCard({
   return (
     <li className="flex flex-col gap-4 rounded border border-gray-100 p-4">
       <div className="flex items-center justify-between gap-4">
-        <h3 className="text-body-sm font-medium text-gray-500">Deliverable {index + 1}</h3>
+        <h3 className="text-body-sm font-medium text-gray-500">Assignment {index + 1}</h3>
         {onRemove && (
           <ModalIconButton
             icon={RiDeleteBinLine}
-            label={`Remove deliverable ${index + 1}`}
+            label={`Remove assignment ${index + 1}`}
             onClick={onRemove}
             className="[&_svg]:size-4"
           />
         )}
       </div>
       <TextField
-        label="Title"
-        placeholder="e.g. X thread about your build"
+        label="Assignment title"
+        required
         maxLength={TEXT_LIMITS.deliverableTitle}
         value={deliverable.title}
         onChange={(event) => onChange({ title: event.target.value })}
         error={key("title")}
-        className="max-w-md"
       />
       <TextAreaField
-        label="What to make"
-        placeholder="Describe the post, its format, and anything it must show..."
+        label="Description"
+        required
+        placeholder="Describe the post, article or video creators should make"
         rows={3}
-        showCount={false}
         maxLength={TEXT_LIMITS.deliverableDescription}
         value={deliverable.description}
         onChange={(event) => onChange({ description: event.target.value })}
@@ -250,7 +250,7 @@ export function DeliverablesFields({ values, errors, onChange }: FieldsProps) {
           }
         >
           <RiAddLine aria-hidden />
-          Add deliverable
+          Add assignment
         </Button>
       )}
     </div>
@@ -339,12 +339,10 @@ export function EligibilityFields({
       <SelectField
         label="Followers"
         placeholder="Select range of followers"
-        options={[{ value: "none", label: "No minimum" }, ...FOLLOWER_RANGES]}
+        options={FOLLOWER_RANGES}
         value={values.minFollowerRange === "" ? null : values.minFollowerRange}
         onValueChange={(next) =>
-          onChange({
-            minFollowerRange: next === null || next === "none" ? "" : (next as FollowerRange),
-          })
+          onChange({ minFollowerRange: next === null ? "" : (next as FollowerRange) })
         }
         error={errors.minFollowerRange}
         helper="The smallest audience you want. Smaller creators are ranked lower, not hidden."
@@ -413,7 +411,7 @@ export function PolicyFields({ values, errors, onChange, only }: FieldsProps) {
     <div className="flex flex-col gap-6">
       {show("reviewPolicy") && (
         <RichTextEditor
-          label="Content Review Policy"
+          label="Content review policy"
           value={values.reviewPolicy}
           onChange={(reviewPolicy) => onChange({ reviewPolicy })}
           error={errors.reviewPolicy}

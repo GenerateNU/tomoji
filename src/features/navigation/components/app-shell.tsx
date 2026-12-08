@@ -1,11 +1,12 @@
 "use client";
 
-import { startTransition, useMemo, useRef, useState, type ReactNode } from "react";
-import { useConvexAuth, useQueries, type RequestForQueries } from "convex/react";
+import { Suspense, startTransition, useMemo, useRef, useState, type ReactNode } from "react";
+import { useConvexAuth, type RequestForQueries } from "convex/react";
+import { useQueries } from "convex-helpers/react/cache/hooks";
 import { api } from "@convex/_generated/api";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
   RiCloseLine,
   RiGroupLine,
@@ -129,8 +130,18 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
   const drawerOpen = drawerPath === pathname && !isDesktop;
   const navigationTrigger = useRef<HTMLButtonElement>(null);
   const overlayTrigger = useRef<HTMLElement | null>(null);
-  const [overlay, setOverlay] = useState<Overlay>(null);
-  const picture = useProfilePicture(me.profilePictureMediaId ?? undefined);
+  const searchParams = useSearchParams();
+  const [selectedOverlay, setOverlay] = useState<Overlay | undefined>();
+  // Stripe returns to the original page with the Payment panel restored.
+  // An explicit close (null) overrides the return URL until this shell unmounts.
+  const overlay =
+    selectedOverlay === undefined &&
+    me.role === "company" &&
+    searchParams.get("modal") === "settings/payment"
+      ? { kind: "settings" as const, tab: "payment" as const }
+      : selectedOverlay;
+  // Shared: the shell's avatar and the one inside the profile panel are the same image.
+  const picture = useProfilePicture(me.profilePictureMediaId ?? undefined, { shared: true });
 
   function openOverlay(next: NonNullable<Overlay>, trigger: HTMLButtonElement | null) {
     // The mobile account trigger unmounts with its drawer; return to navigation instead.
@@ -276,7 +287,15 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
           tab={overlay?.kind === "settings" ? overlay.tab : "account"}
           onTabChange={(tab) => setOverlay({ kind: "settings", tab })}
           onOpenChange={(open) => {
-            if (!open) setOverlay(null);
+            if (!open) {
+              setOverlay(null);
+              const url = new URL(window.location.href);
+              if (url.searchParams.get("modal") === "settings/payment") {
+                url.searchParams.delete("modal");
+                url.searchParams.delete("stripe");
+                window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+              }
+            }
           }}
           finalFocus={overlayTrigger}
         />
@@ -376,7 +395,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           </PlainChrome>
         )}
       >
-        <ShellChrome />
+        <Suspense fallback={<PlainChrome />}>
+          <ShellChrome />
+        </Suspense>
       </ErrorBoundary>
       <SidebarPage className="flex min-w-0 flex-1 flex-col md:has-[[data-slot=campaign-workspace]]:shadow-none">
         <PageBell />

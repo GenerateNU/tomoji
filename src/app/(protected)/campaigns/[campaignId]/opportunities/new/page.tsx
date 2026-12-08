@@ -1,14 +1,11 @@
-import type { Metadata } from "next";
-import { CreateOpportunityFlow } from "@/features/company-opportunities/components/create-opportunity-flow";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Create opportunity · Tomoji" };
-
-/** Adds an opportunity to one of the company's campaigns. */
+/** Old link: creating an opportunity is now a modal on the campaign page. */
 export default async function NewOpportunityPage({
   params,
 }: {
   params: Promise<{ campaignId: string }>;
 }) {
   const { campaignId } = await params;
-  return <CreateOpportunityFlow campaignId={campaignId} />;
+  redirect(`/campaigns/${campaignId}?create=opportunity`);
 }

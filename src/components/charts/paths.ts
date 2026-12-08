@@ -11,6 +11,38 @@ export function heatStep(value: number, max: number): 0 | 1 | 2 | 3 | 4 {
   return Math.min(4, Math.max(1, Math.ceil((value / max) * 4))) as 1 | 2 | 3 | 4;
 }
 
+/** Three ascending cut points splitting the four shaded steps. */
+export type HeatThresholds = [number, number, number];
+
+/**
+ * Cut points placed so each shaded step holds about a quarter of the days that
+ * saw anything, the way GitHub shades contributions.
+ *
+ * Quarters of the maximum, which `heatStep` uses, wash out a run of ordinary
+ * days next to one exceptional one: a single viral post would leave every other
+ * day on the lightest step. Returns undefined when there is too little to split,
+ * leaving the caller on the maximum-based scale.
+ */
+export function quartileThresholds(values: number[]): HeatThresholds | undefined {
+  const positive = values.filter((value) => value > 0).sort((a, b) => a - b);
+  if (positive.length < 4) return undefined;
+  const at = (fraction: number) =>
+    positive[Math.min(positive.length - 1, Math.floor(positive.length * fraction))];
+  return [at(0.25), at(0.5), at(0.75)];
+}
+
+/** Heatmap step from 0 (none) to 4 (most), against caller-supplied cut points. */
+export function thresholdStep(
+  value: number,
+  [first, second, third]: HeatThresholds,
+): 0 | 1 | 2 | 3 | 4 {
+  if (value <= 0) return 0;
+  if (value < first) return 1;
+  if (value < second) return 2;
+  if (value < third) return 3;
+  return 4;
+}
+
 /** A point in the 0–100 plot space of a stretched SVG: x then y, y growing downward. */
 export type PlotPoint = [number, number];
 

@@ -9,7 +9,7 @@ import {
   RiSearchLine,
   RiUser3Line,
 } from "@remixicon/react";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { useState, type ReactNode } from "react";
 import { BarList } from "@/components/charts/bar-list";
 import { Chart } from "@/components/charts/line-chart";

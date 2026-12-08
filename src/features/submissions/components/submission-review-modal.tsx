@@ -2,6 +2,10 @@
 
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
+// Uncached on purpose: the cache would keep a failed read subscribed, so the
+// boundary's Try again would only show the same error. Nothing else reads this
+// query with these args through the cache, so remounting re-runs it.
+// eslint-disable-next-line no-restricted-imports
 import { useMutation, usePaginatedQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useEffect, useRef, useState } from "react";

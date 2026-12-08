@@ -128,12 +128,31 @@ the email (someone took it in between), the form goes back to the email step and
 The creator account menu opens Profile in a dialog over the current page; `/profile`
 also provides a direct page entry. Profile owns the creator's editable personal
 details, content preferences, and portfolio links. Save uses `creators.update` for
-supported fields; Cancel discards the draft. The joined date, follower/post/like
-statistics, and content type currently use hardcoded frontend demo data
-to match the design. Content-type edits stay in the open profile session and
-reset when it is reopened or refreshed; they are never sent to Convex. A save
-that only changes preview data does not call a backend mutation. Country, language,
-niche, and skill options reuse the shared predefined catalogs bundled with the app.
+supported fields; Cancel discards the draft. The joined date comes from the
+profile. `CreatorStatTiles` renders the three figures below it: the self-reported
+follower range, and the measured post count and average likes from
+`creators.myStats`. The same component serves a company reading someone else's
+profile, from `creators.stats`, so both sides read the same numbers. Measured
+figures show a skeleton while they load, and an em-dash where nothing has been
+recorded; only the post count is ever a real zero.
+
+Below the tiles, `CreatorViewActivity` draws 24 Monday-aligned weeks of daily
+view accrual from `creators.myViewActivity`, GitHub-style. A cell is the average
+new views **per post** that day, not the day's total: dividing by the posts
+actually read keeps the grid about how the work performed rather than how much
+of it there is, so a creator with thirty posts doesn't outshade one with three
+regardless of how either is doing. The query returns the total and the post
+count; the average is derived for display, and the CSV carries all three. The browser computes
+the window and passes its own time zone, so days are cut on the reader's
+midnights; the window ends at the start of tomorrow rather than this instant, so
+the query argument holds still for the whole day. Cell shading uses
+`quartileThresholds`, which splits the days that saw something into four even
+steps — quarters of the maximum would flatten every ordinary day next to one
+viral post. A day with no reading stays blank and reads as "No reading", which
+is not the same as a day that brought no views. The grid is drawn even when
+nothing has been measured, scrolls sideways below 32rem, and exports the
+measured days as CSV. Country, language, niche, and
+skill options reuse the shared predefined catalogs bundled with the app.
 The profile editor keeps space below its fixed header while fields scroll. Date of
 birth uses separate month, day, and year inputs with fixed slash separators and
 text-sized widths, including placeholders. A calendar control on the left offers
@@ -396,6 +415,23 @@ server refuses with `payment_method_required` either way. A declined card is rep
 from its receipt (Use a different card). Members see payouts and the banner but no Pay
 or card controls.
 
+### Company payment settings
+
+Company account menus open Payment inside the settings dialog. The panel shares Pay out’s `usePaymentCard` hook, which reads
+`stripeCustomers.me` using the first of the current UTC month to check card expiry.
+Admins can add or replace the company card through `stripeCustomers.setupPaymentMethod`.
+Members see the status but cannot change it. The card matches the creator settings card’s
+layout and shows the brand, last four digits, expiry, and saved or expired badge. Full card
+details are collected by Stripe Checkout.
+
+Checkout returns to the original page with `modal=settings/payment`, preserving existing
+filters. The shell restores the Payment panel. `stripe=return` means the user returned,
+not that a card was saved: the subscription reflects confirmation from the Stripe webhook.
+A canceled session leaves the saved card unchanged. Companies add a card to Tomoji’s
+Stripe customer rather than connect a Stripe account. The controls say Add card or
+Replace card. Restoring a cached page with Back clears the Checkout pending state.
+Browser fixtures verify these states without performing a Stripe transaction.
+
 ### The operator dashboard
 
 Tomoji staff get their own nav (`operatorNavItems`) over four routes: `/` (platform
@@ -434,11 +470,16 @@ For example:
 
 ```tsx
 import { api } from "@convex/_generated/api";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 
 const opportunity = useQuery(api.opportunities.get, { opportunityId });
 ```
 
 When we call `useQuery`, Convex establishes a real-time subscription over a WebSocket. Any changes to the underlying data automatically update subscribed components. This means we don't need to manually refetch data, invalidate caches, or implement polling to keep the UI up to date.
+
+All reads (`useQuery`, `useQueries`, `usePaginatedQuery`) come from `convex-helpers/react/cache/hooks`, never `convex/react`; ESLint enforces this. `ConvexClientProvider` wraps the app in a `ConvexQueryCacheProvider`, which keeps a query subscribed for 5 minutes (`expiration`) after its last component unmounts, so navigating back shows data immediately and that data is live, not stale. The cost is server re-runs when the data changes, plus memory. At most 200 idle queries are kept (`maxIdleEntries`); when full, a newly released query is dropped immediately rather than evicting the oldest, so keep the cap well above what a heavy page subscribes to.
+
+One exception: a read inside an `ErrorBoundary` whose retry button remounts it. The cache keeps a failed query subscribed, so the remount gets the same error back and the query never runs again. Read those with `convex/react` and an `eslint-disable-next-line no-restricted-imports` comment that says why. This only works if nothing else reads the same query and args through the cache, because the Convex client shares one subscription per query and args.
 
 ### Working with queries
 
@@ -450,19 +491,24 @@ When we call `useQuery`, Convex establishes a real-time subscription over a WebS
 | How do we handle pagination?                                               | Use `usePaginatedQuery`. Our backend list queries use cursor-based pagination, and cursors are tied to the filters that generated them. Whenever filters change, we need to reset pagination. |
 
 Queries that page through convex-helpers streams (`stream(...).paginate()`, such as
-`opportunities.discover`) need `usePaginatedQuery` from `convex-helpers/react`. It
-reruns each loaded page pinned to its end cursor. The `convex/react` hook doesn't, so
-when rows move between pages, as a rescore after a profile edit does, pages overlap
-or skip rows.
+`opportunities.discover`) need `customPagination: true`. It reruns each loaded page
+pinned to its end cursor. Without it, when rows move between pages, as a rescore after
+a profile edit does, pages overlap or skip rows. Plain `paginate()` queries don't need it.
+On remount, only the first page is restored from the cache; pages loaded with `loadMore`
+are fetched again as the user scrolls.
 
 For example, we could create a custom hook to standardize pagination behavior across opportunity feeds:
 
 ```ts
 // features/opportunities/hooks/use-opportunity-feed.ts
-import { usePaginatedQuery } from "convex-helpers/react";
+import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
 
 export function useOpportunityFeed() {
-  return usePaginatedQuery(api.opportunities.discover, {}, { initialNumItems: 20 });
+  return usePaginatedQuery(
+    api.opportunities.discover,
+    {},
+    { initialNumItems: 20, customPagination: true },
+  );
 }
 ```
 

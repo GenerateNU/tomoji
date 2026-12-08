@@ -26,7 +26,6 @@ import {
   parseLinkedinLink,
   withHttps,
 } from "../lib/links";
-import { PREVIEW_CONTENT_TYPES } from "../lib/profile-preview";
 import { useProfilePhotoDraft } from "../hooks/use-profile-photo-draft";
 import { CreatorProfileHeader } from "./creator-profile-header";
 import { BirthdateField } from "./birthdate-field";
@@ -47,21 +46,18 @@ function birthdateProblem(value: string, saved: number | undefined): string | nu
 
 export function CreatorProfileForm({
   profile,
-  previewContentTypes,
   onCancel,
   onSaved,
   onPendingChange,
 }: {
   profile: FunctionReturnType<typeof api.creators.me>;
-  previewContentTypes: string[];
   onCancel: () => void;
-  onSaved: (contentTypes: string[], persisted: boolean) => void;
+  onSaved: (persisted: boolean) => void;
   onPendingChange?: (pending: boolean) => void;
 }) {
   const id = useId();
   // A subscription update must not replace an in-progress draft or its comparison baseline.
   const [initial] = useState(profile);
-  const [contentTypes, setContentTypes] = useState(previewContentTypes);
   const [birthdate, setBirthdate] = useState(() => toDateInputValue(profile.dateOfBirth));
   const [country, setCountry] = useState(profile.countryOfResidence ?? "");
   const [languages, setLanguages] = useState(profile.languages);
@@ -99,8 +95,7 @@ export function CreatorProfileForm({
     github === (initial.githubLink ?? "") &&
     linkedin === (initial.linkedinLink ?? "") &&
     sameValues(links, initial.additionalLinks);
-  const unchanged =
-    profileUnchanged && sameValues(contentTypes, previewContentTypes) && !photo.dirty;
+  const unchanged = profileUnchanged && !photo.dirty;
 
   // Duplicates are computed every render but only shown once a link field loses
   // focus or a save is attempted, so typing a URL that briefly matches another
@@ -141,7 +136,7 @@ export function CreatorProfileForm({
     if (submitting.current || photo.validating || unchanged) return;
     setShowDuplicates(true);
     if (profileUnchanged && !photo.dirty) {
-      onSaved(contentTypes, false);
+      onSaved(false);
       return;
     }
     const birthdateResult = parseBirthdate(birthdate);
@@ -190,7 +185,7 @@ export function CreatorProfileForm({
         photoSaved = true;
       }
       if (!profileUnchanged) await update(changes);
-      onSaved(contentTypes, true);
+      onSaved(true);
     } catch (error) {
       setSaveError(
         savingPhoto
@@ -337,14 +332,6 @@ export function CreatorProfileForm({
                 setFollowerRange(toFollowerRange(value));
                 setSaveError("");
               }}
-            />
-            <MultiSelectField
-              label="Content type"
-              value={contentTypes}
-              options={[...PREVIEW_CONTENT_TYPES]}
-              placeholder="Select content types"
-              disabled={pending}
-              onValueChange={setContentTypes}
             />
           </div>
         </section>

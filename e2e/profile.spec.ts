@@ -129,7 +129,10 @@ test("creators see saved profile details and statistics without private email", 
   await expect(page.getByRole("textbox")).toHaveCount(0);
   await expect(page.getByText("zahra@example.test", { exact: true })).toHaveCount(0);
   await expect(page.getByText("Followers", { exact: true })).toBeVisible();
-  await expect(page.getByText("231,221", { exact: true })).toBeVisible();
+  // The self-reported range, their verified post count, and the average likes over those.
+  await expect(page.getByText("100K – 500K", { exact: true })).toBeVisible();
+  await expect(page.getByText("128", { exact: true })).toBeVisible();
+  await expect(page.getByText("1,422", { exact: true })).toBeVisible();
   await expect(page.getByText("Joined November 2026", { exact: true })).toBeVisible();
   expect(await page.evaluate(() => window.profileFixture.calls)).toEqual([]);
 });
@@ -138,8 +141,9 @@ test("the follower range can be set and cleared from the profile", async ({ page
   await openProfile(page);
   await page.getByRole("button", { name: "Edit", exact: true }).click();
 
+  // The fixture profile already has a range, which the stat tiles show.
   const field = page.getByRole("combobox", { name: "Follower range", exact: true });
-  await expect(field).toContainText("Select follower range");
+  await expect(field).toContainText("100K–500K");
   await field.click();
   await page.getByRole("option", { name: "50K–100K", exact: true }).click();
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -160,37 +164,19 @@ test("the follower range can be set and cleared from the profile", async ({ page
   ]);
 });
 
-test("content type preview can be saved locally and cancelling discards its draft", async ({
+test("a creator with nothing measured yet sees a dash rather than a zero average", async ({
   page,
 }) => {
-  await openProfile(page);
-  await expect(page.getByText("Tutorials & how-to", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
-  await page.getByRole("combobox", { name: "Content type", exact: true }).click();
-  await page.getByRole("checkbox", { name: "Tutorials & how-to", exact: true }).uncheck();
-  await page.getByRole("button", { name: "Done", exact: true }).click();
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
-  await expect(page.getByText("Tutorials & how-to", { exact: true })).toHaveCount(0);
-  expect(await page.evaluate(() => window.profileFixture.calls)).toEqual([]);
-
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
-  await page.getByRole("combobox", { name: "Content type", exact: true }).click();
-  await page.getByRole("checkbox", { name: "Tutorials & how-to", exact: true }).check();
-  await page.getByRole("button", { name: "Done", exact: true }).click();
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(page.getByText("Tutorials & how-to", { exact: true })).toHaveCount(0);
-  expect(await page.evaluate(() => window.profileFixture.calls)).toEqual([]);
+  await openProfile(page, "?stats=none");
+  await expect(page.getByText("Avg. likes per post", { exact: true })).toBeVisible();
+  // Zero posts is a real count; an unmeasured average is not zero likes.
+  await expect(page.getByText("0", { exact: true })).toBeVisible();
+  await expect(page.getByText("—", { exact: true })).toBeVisible();
 });
 
-test("mixed profile edits save only real fields and preserve demo edits across a failed save", async ({
-  page,
-}) => {
+test("a failed save keeps the form open with the creator's edits intact", async ({ page }) => {
   await openProfile(page);
   await page.getByRole("button", { name: "Edit", exact: true }).click();
-  await page.getByRole("combobox", { name: "Content type", exact: true }).click();
-  await page.getByRole("checkbox", { name: "Tutorials & how-to", exact: true }).uncheck();
-  await page.getByRole("button", { name: "Done", exact: true }).click();
   await page.getByLabel("GitHub profile", { exact: true }).fill("https://github.com/mixed");
   await page.evaluate(() => window.profileFixture.failNext("creators:update"));
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -198,18 +184,14 @@ test("mixed profile edits save only real fields and preserve demo edits across a
   await expect(page.getByLabel("GitHub profile", { exact: true })).toHaveValue(
     "https://github.com/mixed",
   );
-  await page.getByRole("combobox", { name: "Content type", exact: true }).click();
-  await expect(
-    page.getByRole("checkbox", { name: "Tutorials & how-to", exact: true }),
-  ).not.toBeChecked();
-  await page.getByRole("button", { name: "Done", exact: true }).click();
+
+  // Saving again from the preserved draft succeeds and sends the same change.
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: /GitHub profile/ })).toHaveAttribute(
     "href",
     "https://github.com/mixed",
   );
-  await expect(page.getByText("Tutorials & how-to", { exact: true })).toHaveCount(0);
   expect(await page.evaluate(() => window.profileFixture.calls)).toEqual([
     { name: "creators:update", args: { githubLink: "https://github.com/mixed" } },
     { name: "creators:update", args: { githubLink: "https://github.com/mixed" } },
@@ -268,12 +250,22 @@ test("authentication, user, and profile loading each resolve before displaying c
 
   await page.evaluate(() => window.profileFixture.setSession({ userLoading: false }));
   await expect(page.getByText("Loading profile…", { exact: true })).toBeVisible();
+  // Both creator reads wait for the synced account; neither runs before it.
   expect(await page.evaluate(() => window.profileFixture.queries)).toEqual([
     { name: "users:me", args: {} },
     { name: "creators:me", args: {} },
+    { name: "creators:myStats", args: {} },
   ]);
   await page.evaluate(() => window.profileFixture.setSession({ profileLoading: false }));
   await expect(page.getByRole("heading", { name: "Zahra Wibisana" })).toBeVisible();
+
+  // The activity grid is inside the loaded profile, so its read starts last
+  // rather than racing the two above it.
+  expect(
+    await page.evaluate(() =>
+      window.profileFixture.queries.map((query: { name: string }) => query.name),
+    ),
+  ).toEqual(["users:me", "creators:me", "creators:myStats", "creators:myViewActivity"]);
 });
 
 test("unsynced accounts wait for account setup before requesting creator data", async ({

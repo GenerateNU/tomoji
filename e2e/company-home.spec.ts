@@ -157,7 +157,9 @@ test("says how many posts the view line does not cover yet", async ({ page }) =>
   await expect(
     performance.getByRole("img", { name: "Observed post views this week" }),
   ).toBeVisible();
-  await expect(performance).toContainText("2 posts joined this week and are not in the line yet.");
+  await expect(performance).toContainText(
+    "2 posts have no earlier reading and are not in the line.",
+  );
 });
 
 test("keeps missing view metrics unknown instead of showing zero", async ({ page }) => {

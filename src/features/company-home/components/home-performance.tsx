@@ -63,8 +63,8 @@ export function HomePerformance({ performance }: { performance: Overview["perfor
       {historyExcludedPosts > 0 && (
         <p className="text-body-sm text-gray-500">
           {historyExcludedPosts === 1
-            ? "1 post joined this week and is not in the line yet."
-            : `${historyExcludedPosts} posts joined this week and are not in the line yet.`}
+            ? "1 post has no earlier reading and is not in the line."
+            : `${historyExcludedPosts} posts have no earlier reading and are not in the line.`}
         </p>
       )}
     </div>

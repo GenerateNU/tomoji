@@ -64,6 +64,31 @@ test("a session WorkOS won't refresh sends the user to log in, set to come back"
   expect(loads.logins).toHaveLength(1);
 });
 
+test("a rate-limited refresh waits instead of sending the user to log in", async ({ page }) => {
+  const loads = await openSignedInPage(page);
+  // AuthKit reports a 429 with the same message as a session WorkOS refused.
+  await page.evaluate(() => window.sessionFixture.authkit.setRefresh("ended"));
+  await page.evaluate(() => window.sessionFixture.server.setRetry("rate-limited"));
+  await page.evaluate(() => window.sessionFixture.expire());
+
+  await expect(page.getByText("Session: reconnecting")).toBeVisible();
+  expect(page.url()).toBe(PAGE);
+  expect(loads).toEqual({ logins: [], pageLoads: 1 });
+});
+
+test("a refresh the server can complete keeps the session going", async ({ page }) => {
+  const loads = await openSignedInPage(page);
+  await page.evaluate(() => window.sessionFixture.authkit.setRefresh("ended"));
+  // The trouble passed between AuthKit's attempt and the server's retry.
+  await page.evaluate(() => window.sessionFixture.server.setRetry("ok"));
+  await page.evaluate(() => window.sessionFixture.authkit.setRefresh("ok"));
+  await page.evaluate(() => window.sessionFixture.expire());
+
+  await expect(page.getByText("Session: active")).toBeVisible();
+  await expect(page.getByText("Convex: signed in")).toBeVisible();
+  expect(loads).toEqual({ logins: [], pageLoads: 1 });
+});
+
 test("going offline waits and reconnects without signing out", async ({ page, context }) => {
   const loads = await openSignedInPage(page);
   await context.setOffline(true);

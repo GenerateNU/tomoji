@@ -16,6 +16,10 @@ const result = await build({
         builder.onResolve({ filter: /^@workos-inc\/authkit-nextjs\/components$/ }, () => ({
           path: resolve("e2e/fixtures/session-expiry-authkit.ts"),
         }));
+        // The real module is a server action; the browser bundle gets a script.
+        builder.onResolve({ filter: /^@\/app\/auth\/session$/ }, () => ({
+          path: resolve("e2e/fixtures/session-expiry-server.ts"),
+        }));
       },
     },
   ],

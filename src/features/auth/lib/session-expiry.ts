@@ -7,12 +7,22 @@ import { safeNext, withNext } from "./access";
 export type RefreshFailure = "ended" | "unreachable";
 
 /**
- * The message AuthKit's token store throws when its server action reports that
- * WorkOS refused the refresh (`refreshAccessTokenAction` in
- * @workos-inc/authkit-nextjs). AuthKit gives no error code, so this string is the
- * only signal that the session itself ended. If an upgrade changes it, failures
- * fall back to "unreachable": the page keeps retrying and offers a sign-in link
- * instead of redirecting, so nobody is logged out by mistake.
+ * What a refresh failure looks like before the server has had its say.
+ * "ask-server" means the error came back from AuthKit's own action, which says
+ * nothing about why, so only a server-side retry can tell the two apart.
+ */
+export type RefreshVerdict = RefreshFailure | "ask-server";
+
+/** What a server-side retry found: a working session, or why it failed. */
+export type RefreshOutcome = { ok: true } | { ok: false; failure: RefreshFailure };
+
+/**
+ * The message AuthKit's token store throws for *every* failure its server
+ * action saw (`refreshAccessTokenAction` in @workos-inc/authkit-nextjs flattens
+ * them all to this string before rethrowing). A rate limit and a dead session
+ * arrive identically, so this message alone can never end a session. Anything
+ * else — a browser fetch failure, a stale server action after a deploy — never
+ * reached WorkOS at all, so it is not evidence either.
  */
 const AUTHKIT_REFRESH_REJECTED = "Failed to refresh access token";
 
@@ -20,13 +30,13 @@ const AUTHKIT_REFRESH_REJECTED = "Failed to refresh access token";
 export const RECONNECT_DELAY_MS = 30_000;
 
 /**
- * Only a refresh WorkOS actually refused counts as an ended session. Network
- * failures and server errors could clear up on their own, so they don't sign
- * anyone out.
+ * What the error alone can tell us. Nothing here ends a session on its own:
+ * the one message that reaches WorkOS is ambiguous, and everything else is a
+ * failure that could clear up by itself.
  */
-export function classifyRefreshFailure(error: unknown): RefreshFailure {
+export function classifyRefreshFailure(error: unknown): RefreshVerdict {
   return error instanceof Error && error.message === AUTHKIT_REFRESH_REJECTED
-    ? "ended"
+    ? "ask-server"
     : "unreachable";
 }
 
@@ -42,16 +52,17 @@ export const MAX_ONLINE_FAILURES = 3;
 export type RecoveryStep = "sign-in" | "wait" | "reload";
 
 /**
+ * `failure` is the verdict after the server has been asked, where it had to be.
  * `failuresOnline` counts the unreachable failures in a row while online,
  * this one included. Offline failures wait for the connection, however many
  * there are. A reload picks up the current deployment and lets the proxy keep
  * the user signed in or send them to /login.
  */
 export function recoveryStep(
-  error: unknown,
+  failure: RefreshFailure,
   { online, failuresOnline }: { online: boolean; failuresOnline: number },
 ): RecoveryStep {
-  if (classifyRefreshFailure(error) === "ended") return "sign-in";
+  if (failure === "ended") return "sign-in";
   if (online && failuresOnline >= MAX_ONLINE_FAILURES) return "reload";
   return "wait";
 }

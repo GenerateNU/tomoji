@@ -3,6 +3,7 @@ import { useConvexAuth, type ConvexReactClient } from "convex/react";
 import { ConvexAuthProvider } from "@/features/auth/components/convex-auth-provider";
 import { useSessionStatus } from "@/features/auth/hooks/use-session-status";
 import { authkitFixture } from "./session-expiry-authkit";
+import { serverFixture } from "./session-expiry-server";
 
 type FetchToken = (args: { forceRefreshToken: boolean }) => Promise<string | null | undefined>;
 
@@ -22,6 +23,7 @@ const client = {
 
 const fixture = {
   authkit: authkitFixture,
+  server: serverFixture,
   /** What Convex does when the token expires: force a refresh and report the result. */
   async expire() {
     const auth = current;

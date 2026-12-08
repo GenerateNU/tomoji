@@ -36,6 +36,7 @@ export function CampaignFields({
         label="Budget"
         inputMode="decimal"
         placeholder="5000.00"
+        leading={<span className="text-body text-gray-500">$</span>}
         trailing={<span className="text-body text-gray-500">USD</span>}
         value={values.budget}
         onChange={(event) => onChange({ budget: event.target.value })}

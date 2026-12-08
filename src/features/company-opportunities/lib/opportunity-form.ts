@@ -161,6 +161,8 @@ export function paymentExample(
   if (values.cpmRate.trim() === "") return null;
   const views = Math.round((cpm * EXAMPLE_VIEWS) / 1000);
   const cap = parseCents(values.paymentCap);
+  // The form is flagging this cap as an error, so a worked total would contradict it.
+  if (cap !== null && cap > 0 && cap < base) return null;
   const ceiling = cap !== null && cap > 0 ? `, capped at ${formatMoney(cap)}` : "";
   return `Example: ${EXAMPLE_VIEWS / 1000}K views pays ${formatMoney(base)} + ${formatMoney(views)} CPM = ${formatMoney(base + views)}${ceiling}.`;
 }

@@ -92,7 +92,7 @@ export function CompanyWelcome({ canCreate }: { canCreate: boolean }) {
           <WelcomeTask
             title="Create your first campaign"
             icon={<Image src="/images/company-home/megaphone.svg" alt="" width={16} height={16} />}
-            description="Campaigns are how creators find you. Set one up with a goal and a budget, and offers, submissions and earnings will start showing up here."
+            description="Campaigns are how creators find you. Set one up with a goal and a budget, and offers, drafts and earnings will start showing up here."
           >
             {canCreate ? (
               <Button

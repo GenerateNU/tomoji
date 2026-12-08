@@ -175,7 +175,7 @@ for (const section of ["analytics", "creators"]) {
     const sidebar = page.locator("aside[data-sidebar]");
     await expect(sidebar).toHaveAttribute("data-collapsed", "true");
     await expect(sidebar.getByRole("link", { name: "Company home", exact: true })).toBeVisible();
-    await expect(sidebar.getByText("Fixture company", { exact: true })).toHaveCount(0);
+    await expect(sidebar.getByText("Fixture company", { exact: true })).toHaveCSS("opacity", "0");
     expect(await page.evaluate(() => localStorage.getItem("sidebar-collapsed"))).toBe("false");
     await page.screenshot({
       path: testInfo.outputPath(`company-${section}-rail-desktop.png`),

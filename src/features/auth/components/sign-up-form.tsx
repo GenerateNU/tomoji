@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { useAuthForm } from "../hooks/use-auth-form";
 import { emptyFormState } from "../lib/form";
 import { PREPARING_COMPANY, withNext } from "../lib/access";
+import { GOOGLE_SIGN_IN_ENABLED } from "../lib/google-sign-in";
 import { signUpEmailRules, signUpRules, type AccountType, type SignUpField } from "../lib/rules";
 import { AuthHeading } from "./auth-layout";
 import { OrDivider } from "./or-divider";
@@ -98,8 +99,12 @@ function EmailStep({
   return (
     <>
       <AuthHeading title="Welcome to Ohani" description={DESCRIPTIONS[accountType]} />
-      <GoogleButton next={accountType === "company" ? PREPARING_COMPANY : next} />
-      <OrDivider />
+      {GOOGLE_SIGN_IN_ENABLED && (
+        <>
+          <GoogleButton next={accountType === "company" ? PREPARING_COMPANY : next} />
+          <OrDivider />
+        </>
+      )}
       <form {...formProps} className="grid gap-4">
         <FormAlert message={state.formError} />
         <FormField

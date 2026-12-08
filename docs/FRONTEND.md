@@ -123,6 +123,12 @@ collects names, a password of at least 8 characters, and its confirmation, then 
 `signUpAction`. Back returns to the email with it filled in. If `signUpAction` still refuses
 the email (someone took it in between), the form goes back to the email step and shows why.
 
+Google sign-in is offered unless `NEXT_PUBLIC_GOOGLE_SIGN_IN_ENABLED` is `false`, which
+production sets while Ohani's consent screen is still in Testing. The flag
+(`features/auth/lib/google-sign-in.ts`) hides the button and its divider on both the
+log-in and sign-up forms, and makes `/auth/google` a 404 so a bookmark can't reach the
+dead flow. It is read at build time, so changing it needs a rebuild.
+
 ### Creator profile and settings
 
 The creator account menu opens Profile in a dialog over the current page; `/profile`

@@ -127,16 +127,26 @@ You only need to do this once. Nothing here is automated.
    `bun.lock`.
 2. Under **Settings → Environment Variables**, add:
 
-   | Variable                          | Production                      | Preview                            |
-   | --------------------------------- | ------------------------------- | ---------------------------------- |
-   | `CONVEX_DEPLOY_KEY`               | _leave unset_ (GitHub holds it) | Convex **preview** deploy key      |
-   | `WORKOS_API_KEY`                  | Production WorkOS key           | Staging WorkOS key                 |
-   | `WORKOS_CLIENT_ID`                | Production client ID            | Staging client ID                  |
-   | `WORKOS_COOKIE_PASSWORD`          | `openssl rand -hex 32`          | A different `openssl rand -hex 32` |
-   | `NEXT_PUBLIC_WORKOS_REDIRECT_URI` | `https://<site>/auth/callback`  | See "Known preview limitations"    |
+   | Variable                             | Production                      | Preview                            |
+   | ------------------------------------ | ------------------------------- | ---------------------------------- |
+   | `CONVEX_DEPLOY_KEY`                  | _leave unset_ (GitHub holds it) | Convex **preview** deploy key      |
+   | `WORKOS_API_KEY`                     | Production WorkOS key           | Staging WorkOS key                 |
+   | `WORKOS_CLIENT_ID`                   | Production client ID            | Staging client ID                  |
+   | `WORKOS_COOKIE_PASSWORD`             | `openssl rand -hex 32`          | A different `openssl rand -hex 32` |
+   | `NEXT_PUBLIC_WORKOS_REDIRECT_URI`    | `https://<site>/auth/callback`  | See "Known preview limitations"    |
+   | `NEXT_PUBLIC_GOOGLE_SIGN_IN_ENABLED` | `false`                         | _leave unset_                      |
 
    Also add `https://<site>/auth/callback` as a redirect URI in WorkOS
    production.
+
+   `NEXT_PUBLIC_GOOGLE_SIGN_IN_ENABLED=false` hides Google sign-in in
+   production. Ohani's Google consent screen is still in Testing, so outside
+   the test-user list the button reaches Google's error page rather than a
+   sign-in. Publishing it needs a domain we own, a homepage and a privacy
+   policy served from it, and Search Console verification; the site is on
+   `*.vercel.app`, which Google may not accept as an authorized domain.
+   Delete the variable and the flag once that is sorted. It is read at build
+   time, so changing it needs a redeploy.
 
 3. Create an access token under **Account Settings → Tokens**. Run
    `bunx vercel link` locally once; `.vercel/project.json` then shows the

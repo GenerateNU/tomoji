@@ -264,7 +264,6 @@ function CreateDisputeForm({
               error={errors.description}
             />
             <EvidenceField
-              required={false}
               files={evidence}
               onFilesChange={(files) => {
                 setEvidence(files);

@@ -42,7 +42,7 @@ export function EvidenceField({
   error,
   disabled,
   appearance = "field",
-  required = true,
+  required = false,
   onViewerChange,
 }: {
   files: File[];
@@ -52,11 +52,11 @@ export function EvidenceField({
   disabled?: boolean;
   /**
    * How the empty state asks for files: a field box ("Upload evidence"), or a
-   * gray "Upload files" button with a paperclip and a red required mark, as in
+   * gray "Upload files" button with a paperclip, as in
    * the Pay out page's Open a dispute? design.
    */
   appearance?: "field" | "button";
-  /** Shows the required mark. Evidence is optional in the backend; forms choose. */
+  /** Shows the red required mark. Evidence is optional in the backend; forms choose. */
   required?: boolean;
   /** Told when the full-screen viewer opens or closes, so the modal can step aside. */
   onViewerChange?: (open: boolean) => void;
@@ -89,7 +89,7 @@ export function EvidenceField({
       <span id={labelId} className="flex gap-0.5 text-body-sm font-medium text-gray-500">
         Evidence
         {required && (
-          <span aria-hidden className={appearance === "button" ? "text-red-600" : "text-gray-500"}>
+          <span aria-hidden className="text-red-600">
             *
           </span>
         )}

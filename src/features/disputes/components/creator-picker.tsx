@@ -63,7 +63,12 @@ export function CreatorPicker({
 
   return (
     <div className="group flex flex-col gap-2">
-      <Label htmlFor={inputId}>Creator</Label>
+      <Label htmlFor={inputId} className="gap-0.5">
+        Creator
+        <span aria-hidden className="text-red-600">
+          *
+        </span>
+      </Label>
       <Combobox.Root
         items={creators}
         // Filtered on the server.
@@ -84,6 +89,7 @@ export function CreatorPicker({
           <Combobox.Input
             id={inputId}
             placeholder="Search creator name"
+            aria-required
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? messageId : undefined}
             className="w-full min-w-0 bg-transparent text-body font-normal text-gray-950 outline-none placeholder:text-gray-400"

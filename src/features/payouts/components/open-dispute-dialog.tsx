@@ -200,6 +200,7 @@ function DisputeForm({
           </p>
           <TextAreaField
             label="What's wrong with these earnings?"
+            required
             value={description}
             maxLength={DESCRIPTION_MAX}
             onChange={(event) => {
@@ -210,7 +211,6 @@ function DisputeForm({
           />
           <EvidenceField
             appearance="button"
-            required={false}
             onViewerChange={setViewerOpen}
             files={evidence}
             onFilesChange={(files) => {

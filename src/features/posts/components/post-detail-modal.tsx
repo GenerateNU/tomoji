@@ -28,7 +28,7 @@ import {
   formatCount,
   type EngagementMetric,
 } from "../lib/post-list";
-import { RunningTotalChart } from "./running-total-chart";
+import { RunningTotalChart, RunningTotalChartSkeleton } from "./running-total-chart";
 
 type PostDetail = FunctionReturnType<typeof api.posts.getMine>;
 
@@ -242,7 +242,7 @@ function Performance({ post, now }: { post: PostDetail; now: Date }) {
 
 function PostViews({ postId, now }: { postId: Id<"posts">; now: Date }) {
   const history = useQuery(api.posts.viewHistory, { from: null, postId });
-  if (history === undefined) return <Skeleton className="h-52 w-full" />;
+  if (history === undefined) return <RunningTotalChartSkeleton />;
   if (history.views.length === 0) return null;
   return (
     <RunningTotalChart
@@ -277,7 +277,7 @@ function DetailSkeleton() {
           <Skeleton key={i} className="h-24" />
         ))}
       </div>
-      <Skeleton className="h-52 w-full" />
+      <RunningTotalChartSkeleton />
     </div>
   );
 }

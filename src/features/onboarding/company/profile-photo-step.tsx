@@ -3,7 +3,6 @@
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { useAction, useMutation } from "convex/react";
-import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { OnboardingShell, StepHeading } from "../components/onboarding-shell";
 import { StepActions } from "../components/step-actions";
@@ -23,9 +22,18 @@ type Company = {
 /**
  * The last step. Both images are optional, so the button reads "Later" until
  * one is uploaded, and never waits on one.
+ *
+ * Finishing is reported to the flow, which shows the "all set" screen: the
+ * finished company would otherwise send it straight home first.
  */
-export function ProfilePhotoStep({ company }: { company: Company }) {
-  const router = useRouter();
+export function ProfilePhotoStep({
+  company,
+  onFinishing,
+}: {
+  company: Company;
+  /** Called before finishing, then with whether it worked. */
+  onFinishing: (phase: "started" | "failed" | "done") => void;
+}) {
   const requestUpload = useAction(api.media.requestUpload);
   const completeUpload = useAction(api.media.completeUpload);
   const completeOnboarding = useMutation(api.companies.completeOnboarding);
@@ -68,10 +76,12 @@ export function ProfilePhotoStep({ company }: { company: Company }) {
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setPending(true);
+    onFinishing("started");
     try {
       await completeOnboarding({});
-      router.replace("/");
+      onFinishing("done");
     } catch {
+      onFinishing("failed");
       setError("We couldn't finish setting up your profile. Try again.");
       setPending(false);
     }
@@ -95,10 +105,13 @@ export function ProfilePhotoStep({ company }: { company: Company }) {
       steps={COMPANY_LABELS}
       current={companyStepIndex("profile-photo")}
       align="top"
+      progress="counter"
+      asideClassName="bg-blue-subtle"
       aside={<CompanyPreview {...preview} />}
     >
       <form noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-8">
         <StepHeading
+          size="md"
           title="Customize your profile"
           description="Click your profile picture or banner in the preview to upload images and personalize your company profile."
         />
@@ -106,8 +119,8 @@ export function ProfilePhotoStep({ company }: { company: Company }) {
         {/* The right-hand pane holds the preview from `lg` up and is hidden
             below it, so on narrow screens the preview, and with it the only
             way to upload, sits in the form instead. */}
-        <div className="lg:hidden">
-          <CompanyPreview {...preview} inline />
+        <div className="flex justify-center lg:hidden">
+          <CompanyPreview {...preview} />
         </div>
 
         {status !== null && (
@@ -124,6 +137,8 @@ export function ProfilePhotoStep({ company }: { company: Company }) {
         <StepActions
           back={companyStepPath("description")}
           pending={pending || uploading}
+          split
+          quiet={!hasImage}
           label={hasImage ? "Continue" : "Later"}
           pendingLabel={uploading ? "Uploading…" : "Finishing…"}
         />

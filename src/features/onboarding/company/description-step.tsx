@@ -66,6 +66,8 @@ export function DescriptionStep({ company }: { company: Company }) {
       steps={COMPANY_LABELS}
       current={companyStepIndex("description")}
       align="top"
+      progress="counter"
+      asideClassName="bg-blue-subtle"
       aside={
         <CompanyPreview
           name={company.name}
@@ -77,15 +79,12 @@ export function DescriptionStep({ company }: { company: Company }) {
       }
     >
       <form noValidate onSubmit={(event) => void submit(event)} className="flex flex-col gap-8">
-        <StepHeading
-          title="Give us more details"
-          description="We will use this information to connect you with the right creators"
-        />
+        <StepHeading title="Give us more details" size="md" />
 
         <div className="flex flex-col gap-6">
           <TextField
             label="Link your website"
-            placeholder="www.companyname.com"
+            placeholder="www.yourdomain.com"
             inputMode="url"
             autoComplete="url"
             value={website}
@@ -102,9 +101,9 @@ export function DescriptionStep({ company }: { company: Company }) {
             }}
           />
           <TextAreaField
-            label="Company description"
+            label="Describe your company"
             required
-            placeholder="Write a message..."
+            placeholder="Who are you? What are you building?"
             rows={5}
             maxLength={MAX_DESCRIPTION}
             value={description}
@@ -116,8 +115,8 @@ export function DescriptionStep({ company }: { company: Company }) {
           />
         </div>
 
-        {/* No Back: the step before this one is signup, which cannot be redone. */}
-        <StepActions back={null} pending={pending} />
+        {/* Back stays disabled: the step before this one is signup, which cannot be redone. */}
+        <StepActions back={null} split pending={pending} />
       </form>
     </OnboardingShell>
   );

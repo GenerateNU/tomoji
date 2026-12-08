@@ -1,8 +1,8 @@
 import { createRoot } from "react-dom/client";
 import { OnboardingFlow } from "@/features/onboarding/components/onboarding-flow";
 import { ReadyStep } from "@/features/onboarding/components/ready-step";
+import { CompanyOnboardingFlow } from "@/features/onboarding/company/company-onboarding-flow";
 import { GettingReady } from "@/features/onboarding/company/getting-ready";
-import { ProfilePhotoStep } from "@/features/onboarding/company/profile-photo-step";
 import type { OnboardingSlug } from "@/features/onboarding/lib/steps";
 import { fixture } from "./onboarding-convex";
 import { navigation } from "./onboarding-navigation";
@@ -20,17 +20,19 @@ const slug = (new URLSearchParams(location.search).get("slug") ?? "connect-x") a
   | OnboardingSlug
   | "ready"
   | "getting-ready"
-  | "profile-photo";
+  | "company-description"
+  | "company-profile-photo";
 
+// Company steps need `&role=company`, which signs the fixture in as a company admin.
 createRoot(document.getElementById("root")!).render(
   slug === "ready" ? (
     <ReadyStep />
   ) : slug === "getting-ready" ? (
     <GettingReady />
-  ) : slug === "profile-photo" ? (
-    <ProfilePhotoStep
-      company={{ name: "Acme Robotics", website: "acme.example", description: "We build robots." }}
-    />
+  ) : slug === "company-description" ? (
+    <CompanyOnboardingFlow slug="description" />
+  ) : slug === "company-profile-photo" ? (
+    <CompanyOnboardingFlow slug="profile-photo" />
   ) : (
     <OnboardingFlow slug={slug} />
   ),

@@ -300,10 +300,11 @@ for (const size of [
 ]) {
   test(`a company can upload its banner and logo on a ${size.name}`, async ({ page }, testInfo) => {
     await page.setViewportSize(size);
-    await openStep(page, "profile-photo");
+    await openStep(page, "company-profile-photo", "&role=company");
 
-    const banner = page.getByRole("button", { name: "Change banner", exact: true });
-    const logo = page.getByRole("button", { name: "Change profile picture", exact: true });
+    await expect(page.getByText("2/2", { exact: true })).toBeVisible();
+    const banner = page.getByRole("button", { name: "Upload banner", exact: true });
+    const logo = page.getByRole("button", { name: "Upload company logo", exact: true });
     // One copy of the preview at a time, whichever fits the width.
     await expect(banner).toHaveCount(1);
     await expect(banner).toBeVisible();
@@ -319,15 +320,73 @@ for (const size of [
     await banner.click();
     await (await chooser).setFiles(PIXEL);
 
+    await expect(page.getByRole("button", { name: "Replace banner", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Continue" })).toBeVisible();
-    await expect(
-      page.getByRole("article", { name: "Profile preview" }).locator("img").first(),
-    ).toBeVisible();
     expect(
       (await page.evaluate(() => window.onboardingFixture.calls)).map((call) => call.name),
     ).toEqual(["media:requestUpload", "media:completeUpload"]);
   });
 }
+
+test("the company description step matches the design and saves", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1470, height: 900 });
+  await openStep(page, "company-description", "&role=company");
+
+  await expect(page.getByText("1/2", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Give us more details" })).toBeVisible();
+  await expect(page.getByText(/connect you with the right creators/)).toHaveCount(0);
+  await expect(page.getByLabel("Link your website")).toHaveAttribute(
+    "placeholder",
+    "www.yourdomain.com",
+  );
+  const description = page.getByLabel(/Describe your company/);
+  await expect(description).toHaveAttribute("placeholder", "Who are you? What are you building?");
+  // The first step: Back is shown but has nowhere to go.
+  await expect(page.getByRole("button", { name: "Back" })).toBeDisabled();
+  // The empty preview shows what each box will hold.
+  await expect(page.getByText("www.yourdomain.com", { exact: true })).toBeVisible();
+  await expect(page.getByText("Who you are and what you’re building.")).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("onboarding-company-description-desktop.png"),
+    fullPage: true,
+  });
+
+  await description.fill("We build robots.");
+  await expect(page.getByRole("article", { name: "Profile preview" })).toContainText(
+    "We build robots.",
+  );
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  await expect
+    .poll(() => page.evaluate(() => window.onboardingFixture.pushes))
+    .toEqual(["/onboarding/company/profile-photo"]);
+});
+
+test("finishing company onboarding says you're all set, then goes home", async ({ page }) => {
+  await page.clock.install();
+  await openStep(page, "company-profile-photo", "&role=company");
+
+  await page.getByRole("button", { name: "Later" }).click();
+
+  await expect(page.getByRole("heading", { name: /Welcome Zahra, you.re all set!/ })).toBeVisible();
+  expect(
+    (await page.evaluate(() => window.onboardingFixture.calls)).map((call) => call.name),
+  ).toEqual(["companies:completeOnboarding"]);
+  expect(await page.evaluate(() => window.onboardingFixture.pushes)).toEqual([]);
+
+  // It moves on by itself after five seconds.
+  await page.clock.runFor(5_000);
+  await expect.poll(() => page.evaluate(() => window.onboardingFixture.pushes)).toEqual(["/"]);
+});
+
+test("Let's go leaves the all set screen at once", async ({ page }) => {
+  await openStep(page, "company-profile-photo", "&role=company");
+  await page.getByRole("button", { name: "Later" }).click();
+
+  await page.getByRole("button", { name: /Let.s go/ }).click();
+
+  await expect.poll(() => page.evaluate(() => window.onboardingFixture.pushes)).toEqual(["/"]);
+});
 
 test("captures the responsive onboarding steps", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });

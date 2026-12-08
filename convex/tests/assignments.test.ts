@@ -586,7 +586,7 @@ describe("assignments.searchMine", () => {
     await seedAssignment(t, { opportunityId: vercel.opportunityId, creatorId });
 
     const result = await asCreator.query(api.assignments.searchMine, {
-      companyName: " CL ",
+      search: " CL ",
     });
 
     expect(result).toStrictEqual([
@@ -595,6 +595,7 @@ describe("assignments.searchMine", () => {
         companyId: cloudflare.membership.companyId,
         companyName: "Cloudflare",
         opportunityTitle: "Edge deploy demo",
+        deliverableTitle: "Launch video",
         status: "active",
       },
       {
@@ -602,9 +603,65 @@ describe("assignments.searchMine", () => {
         companyId: clerk.membership.companyId,
         companyName: "Clerk",
         opportunityTitle: "Auth walkthrough",
+        deliverableTitle: "Launch video",
         status: "completed",
       },
     ]);
+  });
+
+  test("also finds assignments by opportunity title", async () => {
+    const t = convexTest(schema, modules);
+    const asCreator = await seedUser(t, { subject: "creator" });
+    const creatorId = await seedCreatorId(t, "creator");
+    const clerk = await seedNamedOpportunity(t, "Clerk", "Auth walkthrough");
+    const vercel = await seedNamedOpportunity(t, "Vercel", "Edge deploy demo");
+    await seedAssignment(t, { opportunityId: clerk.opportunityId, creatorId });
+    const vercelId = await seedAssignment(t, { opportunityId: vercel.opportunityId, creatorId });
+
+    const result = await asCreator.query(api.assignments.searchMine, { search: "deploy" });
+
+    expect(result.map((option) => option.assignmentId)).toEqual([vercelId]);
+  });
+
+  test("includes the company's logo when it has one", async () => {
+    const t = convexTest(schema, modules);
+    const { owner, asCreator } = await seedDeal(t);
+    const companyId = owner.membership.companyId;
+    const logoId = await t.run(async (ctx) => {
+      const mediaId = await ctx.db.insert("mediaUploads", {
+        ownerUserId: owner.membership.userId,
+        companyId,
+        kind: "company-profile-picture",
+        status: "complete",
+        contentType: "image/png",
+        stagingKey: "staging/company-profile-picture/test",
+        permanentKey: "media/company-profile-picture/test",
+        sizeBytes: 1024,
+        grantExpiresAt: Date.now() + 60_000,
+      });
+      await ctx.db.patch("companies", companyId, { profilePictureMediaId: mediaId });
+      return mediaId;
+    });
+
+    const [option] = await asCreator.query(api.assignments.searchMine, {});
+
+    expect(option?.companyLogoMediaId).toBe(logoId);
+  });
+
+  test("narrows to one company", async () => {
+    const t = convexTest(schema, modules);
+    const asCreator = await seedUser(t, { subject: "creator" });
+    const creatorId = await seedCreatorId(t, "creator");
+    const clerk = await seedNamedOpportunity(t, "Clerk", "Auth walkthrough");
+    const vercel = await seedNamedOpportunity(t, "Vercel", "Clerk integration demo");
+    const clerkId = await seedAssignment(t, { opportunityId: clerk.opportunityId, creatorId });
+    await seedAssignment(t, { opportunityId: vercel.opportunityId, creatorId });
+
+    const result = await asCreator.query(api.assignments.searchMine, {
+      companyId: clerk.membership.companyId,
+    });
+
+    expect(result.map((option) => option.assignmentId)).toEqual([clerkId]);
   });
 
   test("lists every assignment when the search is omitted or blank", async () => {
@@ -617,7 +674,7 @@ describe("assignments.searchMine", () => {
       status: "cancelled",
     });
 
-    for (const args of [{}, { companyName: "   " }]) {
+    for (const args of [{}, { search: "   " }]) {
       const result = await asCreator.query(api.assignments.searchMine, args);
       expect(result.map((option) => option.assignmentId)).toEqual([cancelledId, assignmentId]);
     }

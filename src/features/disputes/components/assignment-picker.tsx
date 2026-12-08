@@ -34,7 +34,7 @@ export function AssignmentPicker({
   const anchorRef = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState("");
   const companyName = useDebouncedValue(search.trim());
-  const options = useQuery(api.assignments.searchMine, { companyName });
+  const options = useQuery(api.assignments.searchMine, { search: companyName });
 
   return (
     <div className="group flex flex-col gap-2">

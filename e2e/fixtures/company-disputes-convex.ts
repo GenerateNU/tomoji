@@ -158,6 +158,8 @@ export function useQuery(reference: FunctionReference<"query">, args: unknown) {
     };
   }
   if (name === "disputes:get") {
+    // "slow-get": the single read never arrives, so only the clicked row can fill the modal.
+    if (scenario === "slow-get") return undefined;
     const { disputeId } = args as { disputeId: string };
     return [...open, ...past].find((d) => d._id === disputeId);
   }

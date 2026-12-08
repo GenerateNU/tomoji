@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { iconProps } from "@/lib/icons";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
-import { CreatorCell } from "@/features/company-opportunities/modal/creator-cell";
+import { Avatar, getInitials } from "@/components/ui/avatar";
 import { disputeTitle, openedByLabel, type DisputeView } from "../lib/dispute-labels";
 import { DisputeEvidence } from "./dispute-evidence";
 import { DisputeStatusTag } from "./dispute-status-tag";
@@ -36,17 +36,27 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 /**
  * A dispute's details. Closed when `disputeId` is null. `viewer` picks the
  * other party to show: creators see the company, companies see the creator.
+ * `preview` is the row that was clicked: it shows at once while `disputes.get`
+ * loads, then the live result takes over.
  */
 export function DisputeDetailModal({
   disputeId,
+  preview,
   onClose,
   viewer = "creator",
 }: {
   disputeId: Id<"disputes"> | null;
+  preview?: DisputeView;
   onClose: () => void;
   viewer?: "creator" | "company";
 }) {
-  const dispute = useQuery(api.disputes.get, disputeId === null ? "skip" : { disputeId });
+  const live = useQuery(api.disputes.get, disputeId === null ? "skip" : { disputeId });
+  const shown = live ?? (preview?._id === disputeId ? preview : undefined);
+  // Keeps the last dispute on screen while the modal animates closed.
+  const [last, setLast] = useState<DisputeView | undefined>(undefined);
+  // Compared by ID: query results aren't guaranteed to keep their identity.
+  if (shown !== undefined && shown._id !== last?._id) setLast(shown);
+  const dispute = shown ?? (disputeId === null ? last : undefined);
   // While a file is open full screen, the modal steps aside so only the file shows.
   const [viewerOpen, setViewerOpen] = useState(false);
 
@@ -88,7 +98,7 @@ export function DisputeDetailModal({
           >
             {viewer === "company" ? (
               <Fact label="Creator">
-                <CreatorCell creatorId={dispute.creatorId} />
+                <CreatorName name={dispute.creatorName} />
               </Fact>
             ) : (
               <Fact label="Company">
@@ -104,7 +114,7 @@ export function DisputeDetailModal({
               </span>
             </Fact>
             <Fact label="Status">
-              <DisputeStatusTag dispute={dispute} viewer={viewer} />
+              <DisputeStatusTag dispute={dispute} />
             </Fact>
           </dl>
           {dispute.actionNeeded && <NextStep dispute={dispute} viewer={viewer} />}
@@ -141,6 +151,17 @@ export function DisputeDetailModal({
         </div>
       )}
     </Modal>
+  );
+}
+
+/** The creator's name from the dispute itself, so opening it needs no extra lookup. */
+function CreatorName({ name }: { name?: string }) {
+  const label = name ?? "Unavailable creator";
+  return (
+    <span className="flex items-center gap-3 text-body font-medium text-gray-950">
+      <Avatar size={32} initials={getInitials(label)} />
+      {label}
+    </span>
   );
 }
 

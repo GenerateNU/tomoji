@@ -10,7 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsCount, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { iconProps } from "@/lib/icons";
 import { CompanyCreateDisputeModal } from "./company-create-dispute-modal";
-import { CompanyDisputesTable } from "./company-disputes-table";
+import { DisputesTable } from "./disputes-table";
+import type { DisputeView } from "../lib/dispute-labels";
 import { DisputeDetailModal } from "./dispute-detail-modal";
 
 /**
@@ -20,7 +21,12 @@ import { DisputeDetailModal } from "./dispute-detail-modal";
 export function CompanyDisputes({ isAdmin }: { isAdmin: boolean }) {
   const counts = useQuery(api.disputes.counts, {});
   const [creating, setCreating] = useState(false);
-  const [viewing, setViewing] = useState<Id<"disputes"> | null>(null);
+  // The clicked row rides along so the modal can show it before `get` returns.
+  const [viewing, setViewing] = useState<{
+    disputeId: Id<"disputes">;
+    preview?: DisputeView;
+  } | null>(null);
+  const open = (preview: DisputeView) => setViewing({ disputeId: preview._id, preview });
 
   return (
     <div className="flex flex-col gap-8">
@@ -49,10 +55,10 @@ export function CompanyDisputes({ isAdmin }: { isAdmin: boolean }) {
           </TabsTrigger>
         </TabsList>
         <TabsContent value="open">
-          <CompanyDisputesTable status="open" onOpen={setViewing} />
+          <DisputesTable status="open" viewer="company" onOpen={open} />
         </TabsContent>
         <TabsContent value="resolved">
-          <CompanyDisputesTable status="resolved" onOpen={setViewing} />
+          <DisputesTable status="resolved" viewer="company" onOpen={open} />
         </TabsContent>
       </Tabs>
 
@@ -66,11 +72,16 @@ export function CompanyDisputes({ isAdmin }: { isAdmin: boolean }) {
               Dispute for <span className="font-medium">{creatorName}</span> was successfully
               submitted
             </>,
-            { action: { label: "View", onClick: () => setViewing(disputeId) } },
+            { action: { label: "View", onClick: () => setViewing({ disputeId }) } },
           );
         }}
       />
-      <DisputeDetailModal disputeId={viewing} viewer="company" onClose={() => setViewing(null)} />
+      <DisputeDetailModal
+        disputeId={viewing?.disputeId ?? null}
+        preview={viewing?.preview}
+        viewer="company"
+        onClose={() => setViewing(null)}
+      />
     </div>
   );
 }

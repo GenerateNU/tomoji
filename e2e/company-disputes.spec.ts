@@ -79,6 +79,18 @@ test("a claimed dispute tells the company to email the creator and the reviewer"
   await expect(nextStep.getByRole("button", { name: "Copy creator email" })).toBeVisible();
 });
 
+test("opening a row shows its details at once, without waiting on another load", async ({
+  page,
+}) => {
+  await openDisputes(page, "slow-get");
+  const table = page.getByRole("table", { name: "Active disputes" });
+  await table.getByRole("row").nth(1).getByRole("button").first().click();
+  const modal = page.getByRole("dialog", { name: "Post was removed or edited" });
+  await expect(modal.getByText("Opened by Linda Alvarez")).toBeVisible();
+  await expect(modal.getByText("jordan.ellis@ohani.com").first()).toBeVisible();
+  await expect(modal.getByText("Loading dispute…")).toHaveCount(0);
+});
+
 test("sorts by any column", async ({ page }) => {
   await openDisputes(page);
   const table = page.getByRole("table", { name: "Active disputes" });

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { iconProps } from "@/lib/icons";
 import { CreateDisputeModal, type CreatedDispute } from "./create-dispute-modal";
+import type { DisputeView } from "../lib/dispute-labels";
 import { DisputeDetailModal } from "./dispute-detail-modal";
 import { DisputeSubmittedModal } from "./dispute-submitted-modal";
 import { DisputesTable } from "./disputes-table";
@@ -16,7 +17,12 @@ import { DisputesTable } from "./disputes-table";
 export function CreatorDisputes() {
   const [creating, setCreating] = useState(false);
   const [submitted, setSubmitted] = useState<CreatedDispute | null>(null);
-  const [viewing, setViewing] = useState<Id<"disputes"> | null>(null);
+  // The clicked row rides along so the modal can show it before `get` returns.
+  const [viewing, setViewing] = useState<{
+    disputeId: Id<"disputes">;
+    preview?: DisputeView;
+  } | null>(null);
+  const open = (preview: DisputeView) => setViewing({ disputeId: preview._id, preview });
 
   function dismissThanks() {
     if (submitted === null) return;
@@ -26,7 +32,7 @@ export function CreatorDisputes() {
       <>
         Dispute for <span className="font-medium">{companyName}</span> was successfully submitted
       </>,
-      { action: { label: "View", onClick: () => setViewing(disputeId) } },
+      { action: { label: "View", onClick: () => setViewing({ disputeId }) } },
     );
   }
 
@@ -46,10 +52,10 @@ export function CreatorDisputes() {
           <TabsTrigger value="resolved">Past Disputes</TabsTrigger>
         </TabsList>
         <TabsContent value="open">
-          <DisputesTable status="open" onOpen={setViewing} />
+          <DisputesTable status="open" viewer="creator" onOpen={open} />
         </TabsContent>
         <TabsContent value="resolved">
-          <DisputesTable status="resolved" onOpen={setViewing} />
+          <DisputesTable status="resolved" viewer="creator" onOpen={open} />
         </TabsContent>
       </Tabs>
 
@@ -62,7 +68,11 @@ export function CreatorDisputes() {
         }}
       />
       <DisputeSubmittedModal open={submitted !== null} onDismiss={dismissThanks} />
-      <DisputeDetailModal disputeId={viewing} onClose={() => setViewing(null)} />
+      <DisputeDetailModal
+        disputeId={viewing?.disputeId ?? null}
+        preview={viewing?.preview}
+        onClose={() => setViewing(null)}
+      />
     </div>
   );
 }

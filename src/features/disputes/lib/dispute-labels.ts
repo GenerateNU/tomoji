@@ -57,12 +57,9 @@ type DisputeStatus = {
 /**
  * "Action needed" while the caller has something to do (the server decides,
  * see `actionNeeded`), "Under review" while open otherwise, else the outcome.
- * Companies see an approval highlighted, as in the design.
+ * An approval is the hi-fi's blue check on both sides.
  */
-export function disputeStatus(
-  dispute: DisputeView,
-  viewer: "creator" | "company" = "creator",
-): DisputeStatus {
+export function disputeStatus(dispute: DisputeView): DisputeStatus {
   if (dispute.status === "open") {
     return dispute.actionNeeded
       ? {
@@ -74,9 +71,7 @@ export function disputeStatus(
   }
   switch (dispute.outcome) {
     case "approved":
-      return viewer === "company"
-        ? { label: "Approved", icon: RiCheckLine, tone: "primary" }
-        : { label: "Approved", icon: RiCheckLine };
+      return { label: "Approved", icon: RiCheckLine, tone: "primary" };
     case "denied":
       return { label: "Denied", icon: RiCloseLine };
     case "closed":

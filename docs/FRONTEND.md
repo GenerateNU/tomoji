@@ -208,6 +208,25 @@ or warning. A recent or unknown verification time does not disable confirmation;
 the dialog still handles an in-flight close and server errors. Closing preserves
 accepted assignments and their ability to finish work and verify posts.
 
+### Opportunity assignments
+
+The company opportunity modal (`features/company-opportunities/modal/`) opens on its
+Assignments tab. Copy says "assignment" and code says deliverable, because a backend
+assignment is a creator's claim on the opportunity. The tab follows the
+[designer sandbox](https://tomoji-sandbox.abrams-ni.workers.dev/ohani/company/campaigns/opus-5-5/opportunities?modal=opp/opus-launch-thread/assignments&data=busy).
+Add assignment and the row menu's Edit assignment open `DeliverableFormModal`, a
+second modal. The opportunity is hidden while it's open, not closed, so it comes back on
+the same tab when the form closes. The form's heading is 24px. Errors appear once a field
+has been typed in and left, or on submit. Its
+description is capped at 1,000 characters to match the design; the server allows 5,000,
+so an older, longer description must be shortened before it can be saved again. Closing
+the form with unsaved changes asks "Discard changes?". After a save, focus goes to the
+new row, or back to the control that opened the form. Review criteria stay on the form
+because AI review still needs them. The sandbox's drafts, "Send to N creators", example
+X posts, Submissions column and deleting after submissions all need backend support first.
+Its browser test (`e2e/opportunity-assignments.spec.ts`) uses the stubbed fixture in
+`e2e/fixtures/opportunity-modal-*`.
+
 ### The creator home
 
 `/` gives creators `CreatorHome` (`features/users/components/creator-home.tsx`). Until

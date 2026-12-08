@@ -48,8 +48,8 @@ export function CreatorDisputes() {
 
       <Tabs defaultValue="open" className="gap-8">
         <TabsList>
-          <TabsTrigger value="open">Active Disputes</TabsTrigger>
-          <TabsTrigger value="resolved">Past Disputes</TabsTrigger>
+          <TabsTrigger value="open">Active</TabsTrigger>
+          <TabsTrigger value="resolved">Past</TabsTrigger>
         </TabsList>
         <TabsContent value="open">
           <DisputesTable status="open" viewer="creator" onOpen={open} />

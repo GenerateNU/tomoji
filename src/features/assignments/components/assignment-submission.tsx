@@ -88,7 +88,13 @@ export function AssignmentSubmission({
         </span>
       </DialogTrigger>
       <DialogContent
-        className="min-h-[min(79.4dvh,780px)] max-w-[1186px] [align-content:safe_center] overflow-y-auto px-5 py-14 shadow-page"
+        className={cn(
+          "[align-content:safe_center] overflow-y-auto shadow-page",
+          // Feedback sits beside the draft and needs the room; the plain details fit a compact dialog.
+          changesNeeded
+            ? "min-h-[min(79.4dvh,780px)] max-w-[1186px] px-5 py-14"
+            : "max-w-[526px] px-5 py-10 sm:px-10",
+        )}
         overlayClassName="bg-gray-950/20 backdrop-blur-[2px]"
       >
         <DialogTitle className="sr-only">

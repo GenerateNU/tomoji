@@ -158,8 +158,9 @@ export const getMineDetails = creatorQuery({
 });
 
 /**
- * Searches the caller's assignments, in any status, by company name (substring,
- * ignoring case; blank lists all). Returns up to 20, newest first, from their
+ * Searches the caller's assignments, in any status, by company name or
+ * opportunity title (substring, ignoring case; blank lists all), optionally
+ * within one company. Returns up to 20, newest first, from their
  * newest 200.
  */
 export const searchMine = creatorQuery({
@@ -167,7 +168,7 @@ export const searchMine = creatorQuery({
   returns: v.array(creatorAssignmentOption),
   handler: async (ctx, args) => {
     const creatorId = await requireCallerCreatorId(ctx, ctx.user);
-    return await searchCreatorAssignments(ctx, creatorId, args.companyName);
+    return await searchCreatorAssignments(ctx, creatorId, args);
   },
 });
 

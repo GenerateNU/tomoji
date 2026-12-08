@@ -1,19 +1,29 @@
 import type { Doc } from "@convex/_generated/dataModel";
 import { formatRelativeTime } from "@/lib/relative-time";
 
-export type OpportunityTab = Doc<"opportunities">["status"];
+type OpportunityStatus = Doc<"opportunities">["status"];
+
+/** A campaign page tab. Live lists paused opportunities too, tagged, as in the hi-fi. */
+export type OpportunityTab = Exclude<OpportunityStatus, "paused">;
 
 /** The campaign page's tabs, in order. */
 export const OPPORTUNITY_TABS: { value: OpportunityTab; label: string }[] = [
   { value: "open", label: "Live" },
   { value: "draft", label: "Drafts" },
-  { value: "paused", label: "Paused" },
   { value: "closed", label: "Past" },
 ];
 
 /** A row's status tag; live opportunities have none. */
-export function opportunityStatusLabel(status: OpportunityTab): string | null {
+export function opportunityStatusLabel(status: OpportunityStatus): string | null {
   return { draft: "Draft", open: null, paused: "Paused", closed: "Ended" }[status];
+}
+
+/** Two capped counts as one, e.g. live and paused for the Live tab. */
+export function addOpportunityCounts(
+  a: { value: number; capped: boolean },
+  b: { value: number; capped: boolean },
+): { value: number; capped: boolean } {
+  return { value: a.value + b.value, capped: a.capped || b.capped };
 }
 
 /** "12", or "100+" when capped. */

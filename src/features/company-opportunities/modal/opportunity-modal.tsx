@@ -2,6 +2,7 @@
 
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
+import { Tag } from "@/components/ui/badge";
 import { usePaginatedQuery, useQuery } from "convex-helpers/react/cache/hooks";
 import { RiAddLine, RiArrowLeftLine, RiPencilLine } from "@remixicon/react";
 import { useMemo, useRef, useState, type ComponentProps } from "react";
@@ -48,6 +49,13 @@ type View =
 
 /** The assignment form stacked over either view; `deliverableId` is unset for a new one. */
 type FormState = { open: boolean; deliverableId?: Id<"deliverables"> };
+
+// The hi-fi tags any state but live on the Created line.
+const STATUS_TAG: Record<Exclude<Doc<"opportunities">["status"], "open">, string> = {
+  draft: "Draft",
+  paused: "Paused",
+  closed: "Ended",
+};
 
 const MODAL_CLASS =
   "h-[min(52rem,calc(100dvh-48px))] sm:max-h-[calc(100dvh-48px)] sm:max-w-[65rem]";
@@ -307,9 +315,14 @@ function OpportunityModalContent({
     >
       <div className="flex h-full flex-col gap-3">
         <div className="flex flex-col gap-1">
-          <p className="text-body-sm text-gray-500">
-            Created {formatModalDate(opportunity._creationTime)}
-          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-body-sm text-gray-500">
+              Created {formatModalDate(opportunity._creationTime)}
+            </p>
+            {opportunity.status === "open" ? null : (
+              <Tag tone="neutral">{STATUS_TAG[opportunity.status]}</Tag>
+            )}
+          </div>
           <ExpandableText text={opportunity.description} />
         </div>
         <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">

@@ -20,6 +20,7 @@ import { errorCode, errorMessage } from "@/lib/errors";
 import { createMediaUpload } from "@/lib/media-upload";
 import { CreatorPicker, type CreatorOption } from "./creator-picker";
 import { EvidenceField } from "./evidence-field";
+import { Reveal } from "./reveal";
 
 // The title is saved as `customReason` (backend max 200). The description cap
 // follows the design; the backend allows 5000.
@@ -85,6 +86,12 @@ function CreateDisputeForm({
   const assignments = results?.filter((option) => option.creatorId === creator?.creatorId);
   // One assignment needs no question.
   const assignmentId = assignments?.length === 1 ? assignments[0]!.assignmentId : pickedAssignment;
+  // The last list that needed a choice stays rendered while the field slides shut.
+  const [choices, setChoices] = useState<NonNullable<typeof assignments>>([]);
+  const choiceKey = (list: { assignmentId: string }[]) =>
+    list.map((option) => option.assignmentId).join();
+  const needsChoice = assignments !== undefined && assignments.length > 1;
+  if (needsChoice && choiceKey(assignments) !== choiceKey(choices)) setChoices(assignments);
 
   // The latest callback, so live updates re-rendering the page don't restart the timer.
   const onCreatedRef = useRef(onCreated);
@@ -187,7 +194,8 @@ function CreateDisputeForm({
         )
       }
       titleSize={opened || busy ? "sm" : "lg"}
-      className={opened || busy ? "sm:max-w-[34rem]" : "sm:max-w-[44rem]"}
+      // One width throughout, so submitting doesn't resize the modal.
+      className="sm:max-w-[44rem]"
     >
       {opened ? (
         <ModalMessage
@@ -210,24 +218,27 @@ function CreateDisputeForm({
               }}
               error={errors.creator}
             />
-            {assignments !== undefined && assignments.length > 1 && (
-              <SelectField
-                label="Assignment"
-                required
-                placeholder="Choose an assignment"
-                options={assignments.map((option) => ({
-                  value: option.assignmentId,
-                  label: option.opportunityTitle,
-                }))}
-                value={pickedAssignment}
-                onValueChange={(value) => {
-                  setPickedAssignment(value as Id<"assignments"> | null);
-                  clearError("assignment");
-                }}
-                helper={`${creator?.creatorName} has ${assignments.length} assignments with you.`}
-                error={errors.assignment}
-              />
-            )}
+            {/* Slides open instead of popping in, so the modal grows smoothly. */}
+            <Reveal show={needsChoice}>
+              {choices.length > 1 && (
+                <SelectField
+                  label="Assignment"
+                  required
+                  placeholder="Choose an assignment"
+                  options={choices.map((option) => ({
+                    value: option.assignmentId,
+                    label: option.opportunityTitle,
+                  }))}
+                  value={pickedAssignment}
+                  onValueChange={(value) => {
+                    setPickedAssignment(value as Id<"assignments"> | null);
+                    clearError("assignment");
+                  }}
+                  helper={`${choices[0]?.creatorName} has ${choices.length} assignments with you.`}
+                  error={errors.assignment}
+                />
+              )}
+            </Reveal>
             <TextField
               label="Title"
               required

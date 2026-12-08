@@ -320,7 +320,10 @@ test("Open dispute asks why, then holds the payment", async ({ page }) => {
   ).toBeVisible();
   await confirm.getByRole("button", { name: "Open dispute" }).click();
   await expect(confirm.getByText("Say what's wrong with these earnings.")).toBeVisible();
-  await expect(confirm.getByText("Upload at least one file as evidence.")).toBeVisible();
+  // Evidence is optional: no required mark, and no error without files.
+  await expect(confirm.getByText("Upload at least one file as evidence.")).toHaveCount(0);
+  await expect(confirm.getByText("Evidence", { exact: true })).toBeVisible();
+  await expect(confirm.getByText("Evidence*")).toHaveCount(0);
   expect(await calls(page)).toEqual([]);
 
   await page.evaluate(() => (window.payoutsFixture.holding = true));
@@ -341,6 +344,9 @@ test("Open dispute asks why, then holds the payment", async ({ page }) => {
   // Clicking the preview opens it in the same full-screen viewer.
   await confirm.getByRole("button", { name: "Expand post-removed.png" }).click();
   await expect(page.getByRole("dialog", { name: "post-removed.png" })).toBeVisible();
+  // One file still shows its counter, so the viewer always looks the same.
+  await expect(page.getByText("1 / 1")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next file" })).toHaveCount(0);
   await expect(confirm).toBeHidden();
   await page.getByRole("button", { name: "Close" }).click();
   await expect(page.getByRole("dialog", { name: "post-removed.png" })).toHaveCount(0);
@@ -348,6 +354,10 @@ test("Open dispute asks why, then holds the payment", async ({ page }) => {
   await confirm.getByRole("button", { name: "Open dispute" }).click();
   // The same processing state as paying, then a confirmation, then the Held payments tab.
   await expect(page.getByText("Hang on a moment while we process your request.")).toBeVisible();
+  // Release only once the dispute call is waiting (evidence uploads first).
+  await expect
+    .poll(async () => (await calls(page)).some((call) => call.name === "disputes:create"))
+    .toBe(true);
   await page.evaluate(() => window.payoutsFixture.release());
   await expect(page.getByText("Dispute opened for Abby S.")).toBeVisible();
   await expect(page.getByText("Their payments are on hold until it's resolved.")).toBeVisible();

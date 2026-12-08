@@ -408,7 +408,7 @@ far (`lib/payout-sort.ts`), as Applications does. The totals count to new values
 
 Admins can dispute a week's earnings from the row menu: after a divider and in red, Open
 dispute opens Open a dispute?, which asks what's wrong (the backend requires a
-description) and for at least one evidence file (`EvidenceField` with
+description) and for optional evidence files (`EvidenceField` with
 `appearance="button"`, which previews each file as a removable tile; uploaded as
 `dispute-evidence` and attached). It shows the processing state, opens a dispute on the
 assignment (reason `other`), which holds its payments, confirms "Dispute opened for …"
@@ -419,6 +419,25 @@ menu's View dispute opens that dispute's modal (`DisputeDetailModal` with
 in a full-screen viewer (`EvidenceGallery`): images fit the height, PDFs show in a frame,
 arrows and arrow keys step through every file with a counter, and the modal behind
 hides while it's open; uploaded previews in Open a dispute? open the same viewer.
+
+The company Disputes page (`/disputes`, `CompanyDisputes`) has Active and Past tabs
+with counts (`disputes.counts`) and a table of Creator, Title, Date created, and
+Status; every header sorts the rows loaded so far, and a row opens
+`DisputeDetailModal` with `viewer="company"`. Statuses come from the dispute's
+`actionNeeded`: an open dispute reads "Under review" until an Ohani admin claims it,
+then "Action needed" for the company whoever opened it, and the modal's Action needed
+box lists the creator's and reviewer's emails (mailto links with copy buttons) to email
+together. Creators see the same modal with `viewer="creator"`; theirs reads "Action
+needed" only when the company opened the dispute, with a line saying the company will
+email them and the reviewer. Resolved disputes read Approved (highlighted for
+companies), Denied, or Closed. A line under the title says who opened it: the company, or the creator by name. Reviewer shows the claiming admin's email with a copy
+button, or a dash until one claims it. Companies and creators can't resolve a dispute.
+With no files the modal says "No evidence attached." Admins create a dispute from Create dispute
+(`CompanyCreateDisputeModal`): search a creator (`assignments.searchForCompany`),
+pick the assignment only when they have more than one, then a title, a description,
+and optional evidence (`EvidenceField` with `required={false}`, so no required mark).
+It shows the processing state, confirms "Dispute opened for …", then the "was
+successfully submitted" toast whose View opens it. Members see the button disabled.
 
 Companies don't connect a Stripe account. An admin saves a card on Stripe's Checkout
 page (`stripeCustomers.setupPaymentMethod`, returning to `/payouts`); a webhook stores

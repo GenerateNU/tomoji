@@ -194,6 +194,7 @@ function CreateDisputeForm({
           className={grayRequiredMark}
         />
         <EvidenceField
+          required
           files={evidence}
           onFilesChange={(files) => {
             setEvidence(files);

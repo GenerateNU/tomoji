@@ -87,14 +87,15 @@ export function EvidenceGallery({
                   <GalleryButton label="Next file" className="right-4" onClick={() => step(1)}>
                     <RiArrowRightSLine size={20} aria-hidden />
                   </GalleryButton>
-                  <span
-                    aria-hidden
-                    className="absolute bottom-6 left-1/2 -translate-x-1/2 rounded-full bg-gray-950/85 px-3 py-1 text-body-sm font-medium text-gray-0 tabular-nums"
-                  >
-                    {index! + 1} / {images.length}
-                  </span>
                 </>
               )}
+              {/* Shown for a single file too, so the viewer always looks the same. */}
+              <span
+                aria-hidden
+                className="absolute bottom-6 left-1/2 -translate-x-1/2 rounded-full bg-gray-950/85 px-3 py-1 text-body-sm font-medium text-gray-0 tabular-nums"
+              >
+                {index! + 1} / {images.length}
+              </span>
             </>
           )}
         </Dialog.Popup>

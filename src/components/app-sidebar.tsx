@@ -140,7 +140,13 @@ export const companyNavItems = [
     activeIcon: RiWallet3Fill,
     href: "/payouts",
   },
-  { id: "disputes", label: "Disputes", icon: RiAuctionLine, activeIcon: RiAuctionFill },
+  {
+    id: "disputes",
+    label: "Disputes",
+    icon: RiAuctionLine,
+    activeIcon: RiAuctionFill,
+    href: "/disputes",
+  },
 ] as const satisfies readonly NavEntry<string>[];
 
 export const operatorNavItems = [

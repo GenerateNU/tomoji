@@ -1,19 +1,11 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import type { Id } from "@convex/_generated/dataModel";
 import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
 import { useState } from "react";
-import { CompanyAvatar } from "@/components/ui/avatar";
-import {
-  Pagination,
-  PaginationContent,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-} from "@/components/ui/pagination";
-import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/spinner";
+import { Avatar, CompanyAvatar, getInitials } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -22,85 +14,140 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { DelayedLoading } from "@/features/payouts/components/delayed-loading";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
-import { disputeTitle, formatDisputeDate } from "../lib/dispute-labels";
+import {
+  disputeStatus,
+  disputeTitle,
+  formatShortDisputeDate,
+  type DisputeView,
+} from "../lib/dispute-labels";
 import { DisputeStatusTag } from "./dispute-status-tag";
 import { NoDisputes } from "./no-disputes";
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = 25;
+
+type Viewer = "creator" | "company";
+type SortKey = "party" | "title" | "created" | "status";
+type Sort = { key: SortKey; direction: "ascending" | "descending" } | null;
+
+/** The other side of the dispute: companies see the creator, creators the company. */
+function partyOf(dispute: DisputeView, viewer: Viewer): string {
+  return viewer === "company" ? (dispute.creatorName ?? "") : dispute.companyName;
+}
+
+function comparer(viewer: Viewer): Record<SortKey, (a: DisputeView, b: DisputeView) => number> {
+  return {
+    party: (a, b) => partyOf(a, viewer).localeCompare(partyOf(b, viewer)),
+    title: (a, b) => disputeTitle(a).localeCompare(disputeTitle(b)),
+    created: (a, b) => a._creationTime - b._creationTime,
+    status: (a, b) => disputeStatus(a).label.localeCompare(disputeStatus(b).label),
+  };
+}
 
 /**
- * One tab of disputes, 10 per page. Pages are sliced from `usePaginatedQuery`
- * because a live fixed-cursor page grows as disputes are added.
+ * One tab of disputes, for either side. Every column sorts the rows loaded so
+ * far, as Pay out does; with nothing chosen they keep the server's order
+ * (open newest first, past most recently closed first). Clicking a row opens
+ * the dispute.
  */
 export function DisputesTable({
   status,
+  viewer,
   onOpen,
 }: {
   status: "open" | "resolved";
-  onOpen: (disputeId: Id<"disputes">) => void;
+  viewer: Viewer;
+  onOpen: (dispute: DisputeView) => void;
 }) {
   const {
     results,
     status: loadStatus,
     loadMore,
   } = usePaginatedQuery(api.disputes.list, { status }, { initialNumItems: PAGE_SIZE });
-  const [pageIndex, setPageIndex] = useState(0);
+  const [sort, setSort] = useState<Sort>(null);
 
-  const loading = loadStatus === "LoadingFirstPage";
-  const start = pageIndex * PAGE_SIZE;
-  const rows = results.slice(start, start + PAGE_SIZE);
-  const lastPageIndex = Math.max(0, Math.ceil(results.length / PAGE_SIZE) - 1);
-  // Step back if this page is now past the end, e.g. after a dispute resolves.
-  const fetching = loadStatus === "LoadingFirstPage" || loadStatus === "LoadingMore";
-  if (!fetching && pageIndex > lastPageIndex) setPageIndex(lastPageIndex);
-
-  if (!loading && results.length === 0) return <NoDisputes status={status} />;
-
-  const label = status === "open" ? "Active disputes" : "Past disputes";
-  const pageLoading = loading || (loadStatus === "LoadingMore" && rows.length < PAGE_SIZE);
-  const hasNext = results.length > start + PAGE_SIZE || loadStatus === "CanLoadMore";
-
-  function goNext() {
-    if (!hasNext) return;
-    // Load the next chunk only if it isn't loaded yet.
-    if (results.length < start + 2 * PAGE_SIZE && loadStatus === "CanLoadMore") loadMore(PAGE_SIZE);
-    setPageIndex(pageIndex + 1);
+  if (loadStatus === "LoadingFirstPage") {
+    return (
+      <DelayedLoading>
+        <div className="flex justify-center py-16">
+          <Spinner size={32} label="Loading disputes" />
+        </div>
+      </DelayedLoading>
+    );
   }
+  if (results.length === 0) return <NoDisputes status={status} viewer={viewer} />;
+
+  const compare = comparer(viewer);
+  const rows =
+    sort === null
+      ? results
+      : [...results].sort((a, b) =>
+          sort.direction === "ascending" ? compare[sort.key](a, b) : compare[sort.key](b, a),
+        );
+  const head = (key: SortKey) => ({
+    sort: sort?.key === key ? sort.direction : ("unsorted" as const),
+    onSort: () =>
+      setSort((current) =>
+        current?.key !== key
+          ? { key, direction: "ascending" }
+          : {
+              key,
+              direction: current.direction === "ascending" ? "descending" : "ascending",
+            },
+      ),
+  });
 
   return (
     <div className="flex flex-col gap-4">
-      <Table bare aria-label={label} className="min-w-[44rem]">
-        <TableHeader>
-          <TableHead className="w-[45%]">Title</TableHead>
-          <TableHead>Company</TableHead>
-          <TableHead>Date Created</TableHead>
-          <TableHead>Status</TableHead>
-        </TableHeader>
-        <TableBody aria-busy={pageLoading} className="transition-opacity">
-          {loading || rows.length === 0
-            ? Array.from({ length: 3 }, (_, i) => (
-                <TableRow key={i}>
-                  {Array.from({ length: 4 }, (_, j) => (
-                    <TableCell key={j}>
-                      <Skeleton className="h-5 w-3/4" />
-                    </TableCell>
-                  ))}
-                </TableRow>
-              ))
-            : rows.map((dispute) => (
+      {/* Rows hover past the text, so the table reaches 12px into the page margin
+          and the outer cells pad it back in line with the heading and tabs. */}
+      <div className="-mx-3">
+        <Table
+          bare
+          aria-label={status === "open" ? "Active disputes" : "Past disputes"}
+          className="min-w-[44rem]"
+        >
+          <TableHeader>
+            <TableHead className="w-[26%] pl-3" {...head("party")}>
+              {viewer === "company" ? "Creator" : "Company"}
+            </TableHead>
+            <TableHead className="w-[38%]" {...head("title")}>
+              Title
+            </TableHead>
+            <TableHead {...head("created")}>Date created</TableHead>
+            <TableHead className="last:pr-3" {...head("status")}>
+              Status
+            </TableHead>
+          </TableHeader>
+          <TableBody>
+            {rows.map((dispute) => {
+              const name =
+                viewer === "company"
+                  ? (dispute.creatorName ?? "Unavailable creator")
+                  : dispute.companyName;
+              const avatar =
+                viewer === "company" ? (
+                  <Avatar size={32} initials={getInitials(name)} />
+                ) : (
+                  <CompanyAvatar size={32} initials={getInitials(name)} />
+                );
+              return (
                 <TableRow
                   key={dispute._id}
-                  onClick={() => onOpen(dispute._id)}
-                  className="cursor-pointer hover:bg-gray-25"
+                  onClick={() => onOpen(dispute)}
+                  className="cursor-pointer hover:[&>td]:bg-gray-25 [&>td]:text-body [&>td:first-child]:rounded-l-lg [&>td:first-child]:pl-3 [&>td:last-child]:rounded-r-lg [&>td:last-child]:pr-3"
                 >
+                  <TableCell avatar={avatar}>
+                    <span className="font-medium">{name}</span>
+                  </TableCell>
                   <TableCell>
                     <button
                       type="button"
                       onClick={(event) => {
                         event.stopPropagation();
-                        onOpen(dispute._id);
+                        onOpen(dispute);
                       }}
                       className={cn(
                         "w-full cursor-pointer truncate rounded-xs text-left",
@@ -110,44 +157,30 @@ export function DisputesTable({
                       {disputeTitle(dispute)}
                     </button>
                   </TableCell>
-                  <TableCell avatar={<CompanyAvatar size={32} />}>{dispute.companyName}</TableCell>
-                  <TableCell>{formatDisputeDate(dispute._creationTime)}</TableCell>
+                  <TableCell>{formatShortDisputeDate(dispute._creationTime)}</TableCell>
                   <TableCell type="custom">
                     <DisputeStatusTag dispute={dispute} />
                   </TableCell>
                 </TableRow>
-              ))}
-        </TableBody>
-      </Table>
-      {pageLoading && (
-        <span className="sr-only" role="status">
-          Loading disputes…
-        </span>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+      {(loadStatus === "CanLoadMore" || loadStatus === "LoadingMore") && (
+        <Button
+          variant="secondary-subtle"
+          className="self-center"
+          disabled={loadStatus === "LoadingMore"}
+          onClick={() => loadMore(PAGE_SIZE)}
+        >
+          {loadStatus === "LoadingMore" ? (
+            <Spinner size={16} label="Loading more" className="text-current" />
+          ) : (
+            "Load more"
+          )}
+        </Button>
       )}
-
-      <Pagination aria-label={`${label} pages`} className="justify-center">
-        <PaginationContent>
-          <PaginationItem>
-            <PaginationPrevious
-              render={<button type="button" />}
-              disabled={pageIndex === 0}
-              onClick={() => setPageIndex(Math.max(0, pageIndex - 1))}
-            />
-          </PaginationItem>
-          <PaginationItem>
-            <PaginationLink render={<span />} isActive>
-              {pageIndex + 1}
-            </PaginationLink>
-          </PaginationItem>
-          <PaginationItem>
-            <PaginationNext
-              render={<button type="button" />}
-              disabled={!hasNext}
-              onClick={goNext}
-            />
-          </PaginationItem>
-        </PaginationContent>
-      </Pagination>
     </div>
   );
 }

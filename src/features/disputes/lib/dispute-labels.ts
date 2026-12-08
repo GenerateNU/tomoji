@@ -57,12 +57,9 @@ type DisputeStatus = {
 /**
  * "Action needed" while the caller has something to do (the server decides,
  * see `actionNeeded`), "Under review" while open otherwise, else the outcome.
- * Companies see an approval highlighted, as in the design.
+ * An approval is the hi-fi's blue check on both sides.
  */
-export function disputeStatus(
-  dispute: DisputeView,
-  viewer: "creator" | "company" = "creator",
-): DisputeStatus {
+export function disputeStatus(dispute: DisputeView): DisputeStatus {
   if (dispute.status === "open") {
     return dispute.actionNeeded
       ? {
@@ -74,9 +71,7 @@ export function disputeStatus(
   }
   switch (dispute.outcome) {
     case "approved":
-      return viewer === "company"
-        ? { label: "Approved", icon: RiCheckLine, tone: "primary" }
-        : { label: "Approved", icon: RiCheckLine };
+      return { label: "Approved", icon: RiCheckLine, tone: "primary" };
     case "denied":
       return { label: "Denied", icon: RiCloseLine };
     case "closed":
@@ -104,4 +99,14 @@ const shortDateFormat = new Intl.DateTimeFormat("en-US", {
 /** "Nov 29, 2026". */
 export function formatShortDisputeDate(timestamp: number): string {
   return shortDateFormat.format(timestamp);
+}
+
+/**
+ * Names a post in the dispute modal: "@handle · Dec 3, 2026".
+ * Uses the day it went live, or the day the link was added before it's verified.
+ */
+export function postLabel(post: { url: string; postedAt?: number; _creationTime: number }) {
+  const handle = /^https:\/\/x\.com\/([^/]+)\/status\//.exec(post.url)?.[1];
+  const day = shortDateFormat.format(post.postedAt ?? post._creationTime);
+  return `${handle ? `@${handle}` : "X post"} · ${day}`;
 }

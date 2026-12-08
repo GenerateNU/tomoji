@@ -3,19 +3,22 @@
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import { useMutation } from "convex/react";
-import { useQuery } from "convex-helpers/react/cache/hooks";
 import { useState } from "react";
+import { toast } from "sonner";
 import { RiCakeLine, RiCheckLine, RiCloseLine, RiFlagLine, RiTranslate2 } from "@remixicon/react";
 import { Modal } from "@/components/modal";
-import { Spinner } from "@/components/spinner";
 import { Avatar, getInitials } from "@/components/ui/avatar";
+import { Tag } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   ProfileChips,
   ProfileFact,
   ProfileSocialLinks,
 } from "@/features/profile/components/creator-profile-parts";
-import { useCatalogLabels } from "../hooks/use-catalog-labels";
+import { useApplicantDetails } from "../hooks/use-applicant-details";
+import { companyApplicationStatusTag } from "../lib/company-application-status";
+import { formatAppliedDate } from "../lib/format";
 import { CreatorStatTiles } from "@/features/profile/components/creator-stat-tiles";
 import { errorMessage, errorReason } from "@/lib/errors";
 
@@ -27,6 +30,31 @@ type Row = {
   status: Doc<"applications">["status"];
   appliedAt: number;
 };
+
+/**
+ * Holds the profile's place, at roughly its height, until every part has
+ * loaded, so the dialog opens at its final size instead of growing as data
+ * arrives.
+ */
+function ApplicantSkeleton() {
+  return (
+    <div className="flex flex-col gap-6">
+      <span className="sr-only">Loading applicant…</span>
+      <Skeleton className="h-5 w-48" />
+      <div className="grid grid-cols-3 gap-4">
+        <Skeleton className="h-24" />
+        <Skeleton className="h-24" />
+        <Skeleton className="h-24" />
+      </div>
+      <div className="grid gap-6 sm:grid-cols-2">
+        <Skeleton className="h-16" />
+        <Skeleton className="h-16" />
+      </div>
+      <Skeleton className="h-16 w-40" />
+      <Skeleton className="h-28" />
+    </div>
+  );
+}
 
 /**
  * Why a decision was refused. `invalid_state` covers three different
@@ -58,27 +86,30 @@ export function CompanyApplicationModal({
   row: Row | null;
   onOpenChange: (open: boolean) => void;
 }) {
-  const creator = useQuery(api.creators.get, row ? { creatorId: row.creatorId } : "skip");
-  const stats = useQuery(api.creators.stats, row ? { creatorId: row.creatorId } : "skip");
-  const application = useQuery(
-    api.applications.get,
-    row ? { applicationId: row.applicationId } : "skip",
-  );
-  const countries = useQuery(api.countries.list, row ? {} : "skip");
+  // Kept after close so the content stays put while the dialog animates out.
+  const [shown, setShown] = useState(row);
+  if (row !== null && row !== shown) setShown(row);
+  const { creator, stats, application, countries, labels, ready } = useApplicantDetails(shown);
   const offer = useMutation(api.applications.offer);
   const reject = useMutation(api.applications.reject);
-  const labels = useCatalogLabels();
   const [pending, setPending] = useState<"accept" | "reject" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function decide(action: "accept" | "reject") {
-    if (row === null) return;
+    if (shown === null) return;
     setPending(action);
     setError(null);
     try {
-      if (action === "accept") await offer({ applicationId: row.applicationId });
-      else await reject({ applicationId: row.applicationId });
+      if (action === "accept") await offer({ applicationId: shown.applicationId });
+      else await reject({ applicationId: shown.applicationId });
       onOpenChange(false);
+      // Accepting sends an offer, so the row leaves this tab; say where it went.
+      toast.success(
+        <>
+          <span className="font-medium text-gray-950">{shown.creatorName}</span>{" "}
+          {action === "accept" ? "accepted. Moved to Offers." : "rejected. Moved to Archived."}
+        </>,
+      );
     } catch (caught) {
       setError(decisionError(caught));
     } finally {
@@ -93,16 +124,38 @@ export function CompanyApplicationModal({
       month: "long",
       year: "numeric",
     });
-  // Only a pending application still has a decision to make.
-  const decidable = row?.status === "pending";
+  // Only a pending application still has a decision to make. It carries no
+  // tag in the header: the Accept and Reject buttons already say where it stands.
+  const decidable = shown?.status === "pending";
+  const tag = shown && !decidable ? companyApplicationStatusTag(shown.status) : null;
 
   return (
     <Modal
       open={row !== null}
       onOpenChange={onOpenChange}
-      title={row?.creatorName ?? ""}
-      eyebrow={joined ? `Joined ${joined}` : undefined}
-      className="max-w-2xl"
+      leading={
+        shown && (
+          <span aria-hidden className="flex">
+            <Avatar size={48} tone="neutral" initials={getInitials(shown.creatorName)} />
+          </span>
+        )
+      }
+      title={<span className="break-words">{shown?.creatorName ?? ""}</span>}
+      titleAddon={
+        tag && (
+          <Tag size="md" tone={tag.tone}>
+            {tag.label}
+          </Tag>
+        )
+      }
+      subtitle={
+        ready && joined ? (
+          <p className="text-body-sm text-gray-500">Joined {joined}</p>
+        ) : (
+          <Skeleton className="h-4 w-32" />
+        )
+      }
+      className="max-w-[818px]"
       footer={
         decidable ? (
           <div className="flex flex-col gap-3">
@@ -115,14 +168,14 @@ export function CompanyApplicationModal({
               <Button
                 variant="destructive-subtle"
                 icon={RiCloseLine}
-                disabled={pending !== null}
+                disabled={!ready || pending !== null}
                 onClick={() => void decide("reject")}
               >
                 Reject Application
               </Button>
               <Button
                 icon={RiCheckLine}
-                disabled={pending !== null}
+                disabled={!ready || pending !== null}
                 aria-busy={pending === "accept"}
                 onClick={() => void decide("accept")}
               >
@@ -133,26 +186,21 @@ export function CompanyApplicationModal({
         ) : undefined
       }
     >
-      {creator === undefined ? (
-        <div className="flex justify-center py-12">
-          <Spinner size={32} label="Loading applicant…" />
-        </div>
+      {!ready || creator === undefined ? (
+        <ApplicantSkeleton />
       ) : (
         <div className="flex flex-col gap-6">
-          <div className="flex items-center gap-3">
-            <Avatar size={48} initials={getInitials(row?.creatorName ?? "")} />
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-              {creator.age !== undefined && (
-                <ProfileFact icon={RiCakeLine} value={String(creator.age)} />
-              )}
-              {country && <ProfileFact icon={RiFlagLine} value={country.name} />}
-              {creator.languages.length > 0 && (
-                <ProfileFact
-                  icon={RiTranslate2}
-                  value={creator.languages.map(labels.language).join(", ")}
-                />
-              )}
-            </div>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            {creator.age !== undefined && (
+              <ProfileFact icon={RiCakeLine} value={String(creator.age)} />
+            )}
+            {country && <ProfileFact icon={RiFlagLine} value={country.name} />}
+            {creator.languages.length > 0 && (
+              <ProfileFact
+                icon={RiTranslate2}
+                value={creator.languages.map(labels.language).join(", ")}
+              />
+            )}
           </div>
 
           <CreatorStatTiles followerRange={creator.followerRange} stats={stats} />
@@ -173,8 +221,7 @@ export function CompanyApplicationModal({
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <p className="text-body-lg font-medium text-gray-950">Application note</p>
               <p className="text-body-sm text-gray-500">
-                {row?.campaignTitle} · Applied{" "}
-                {row && new Date(row.appliedAt).toLocaleDateString("en-US")}
+                {shown?.campaignTitle} · Applied {shown && formatAppliedDate(shown.appliedAt)}
               </p>
             </div>
             <div className="rounded-sm bg-gray-50 p-4">

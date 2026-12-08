@@ -4,6 +4,7 @@ import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import { useMemo, useState } from "react";
 import { RiSearchLine } from "@remixicon/react";
+import { ErrorBoundary } from "@/components/error-boundary";
 import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
 import { Avatar, getInitials } from "@/components/ui/avatar";
@@ -25,6 +26,8 @@ import {
   tabCountLabel,
   type CompanyApplicationTab,
 } from "../lib/company-application-status";
+import { formatAppliedDate } from "../lib/format";
+import { ApplicantPrefetch } from "../hooks/use-applicant-details";
 import { CompanyApplicationModal } from "./company-application-modal";
 
 const PAGE_SIZE = 25;
@@ -40,14 +43,6 @@ type Row = {
 
 type SortKey = "creatorName" | "status" | "appliedAt";
 type Sort = { key: SortKey; direction: "ascending" | "descending" };
-
-function formatDate(appliedAt: number): string {
-  return new Date(appliedAt).toLocaleDateString("en-US", {
-    month: "2-digit",
-    day: "2-digit",
-    year: "2-digit",
-  });
-}
 
 /**
  * Only the date sorts across the whole list, because that is the order the
@@ -71,8 +66,14 @@ export function CompanyApplications({
 }) {
   const [tab, setTab] = useState<CompanyApplicationTab>(initialTab);
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<Sort>({ key: "appliedAt", direction: "descending" });
+  const [sort, setSort] = useState<Sort>({
+    key: "appliedAt",
+    direction: "descending",
+  });
   const [open, setOpen] = useState<Row | null>(null);
+  // The row under the pointer or focus. Its details load before the click, so
+  // the modal usually opens with the whole profile already in the cache.
+  const [warm, setWarm] = useState<Row | null>(null);
 
   const debouncedSearch = useDebouncedValue(search, 300);
   const { data: counts } = useStableQuery(api.applications.tabCountsForCompany, {});
@@ -94,7 +95,10 @@ export function CompanyApplications({
   function toggleSort(key: SortKey) {
     setSort((current) =>
       current.key === key
-        ? { key, direction: current.direction === "ascending" ? "descending" : "ascending" }
+        ? {
+            key,
+            direction: current.direction === "ascending" ? "descending" : "ascending",
+          }
         : { key, direction: key === "appliedAt" ? "descending" : "ascending" },
     );
   }
@@ -108,7 +112,6 @@ export function CompanyApplications({
     <div className="flex flex-col gap-8">
       <header className="flex flex-col gap-1">
         <h1 className="text-heading-lg font-medium text-gray-950">Applications</h1>
-        <p className="text-body text-gray-500">Manage and track your campaigns applications</p>
       </header>
 
       <TextField
@@ -147,12 +150,20 @@ export function CompanyApplications({
                 one <tr> in another and break the column widths. */}
             <TableHeader>
               <TableHead sort={sortState("creatorName")} onSort={() => toggleSort("creatorName")}>
-                Name
+                Creator
               </TableHead>
-              <TableHead sort={sortState("status")} onSort={() => toggleSort("status")}>
+              <TableHead
+                sort={sortState("status")}
+                onSort={() => toggleSort("status")}
+                className="w-36 sm:w-64"
+              >
                 Status
               </TableHead>
-              <TableHead sort={sortState("appliedAt")} onSort={() => toggleSort("appliedAt")}>
+              <TableHead
+                sort={sortState("appliedAt")}
+                onSort={() => toggleSort("appliedAt")}
+                className="w-40 max-sm:hidden"
+              >
                 Date
               </TableHead>
             </TableHeader>
@@ -163,25 +174,33 @@ export function CompanyApplications({
                   <TableRow
                     key={row.applicationId}
                     onClick={() => setOpen(row)}
+                    onPointerEnter={() => setWarm(row)}
+                    onFocus={() => setWarm(row)}
                     className="cursor-pointer"
                   >
-                    <TableCell>
+                    <TableCell type="custom" className="text-body">
                       <div className="flex min-w-0 items-center gap-3">
-                        <Avatar size={32} initials={getInitials(row.creatorName)} />
+                        <span className="shrink-0 max-sm:hidden">
+                          <Avatar size={32} initials={getInitials(row.creatorName)} />
+                        </span>
                         <div className="flex min-w-0 flex-col">
-                          <span className="truncate font-medium text-gray-950">
-                            {row.creatorName}
-                          </span>
-                          <span className="truncate text-body-xs text-gray-500">
+                          <span className="truncate font-medium">{row.creatorName}</span>
+                          <span className="truncate text-body-sm text-gray-500">
                             {row.campaignTitle}
                           </span>
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell>
-                      <Tag tone={tag.tone}>{tag.label}</Tag>
+                    <TableCell type="custom">
+                      <Tag size="md" tone={tag.tone}>
+                        {tag.label}
+                      </Tag>
                     </TableCell>
-                    <TableCell className="text-gray-500">{formatDate(row.appliedAt)}</TableCell>
+                    <TableCell className="text-body max-sm:hidden">
+                      <time dateTime={new Date(row.appliedAt).toISOString()}>
+                        {formatAppliedDate(row.appliedAt)}
+                      </time>
+                    </TableCell>
                   </TableRow>
                 );
               })}
@@ -206,6 +225,14 @@ export function CompanyApplications({
         </TabsContent>
       </Tabs>
 
+      {/* Prefetching is speculative: a profile that can't load (say the creator
+          deactivated) must not take the page down just because the row was
+          hovered. Keyed so the next row gets a fresh boundary. */}
+      {warm && (
+        <ErrorBoundary key={warm.applicationId} fallback={() => null}>
+          <ApplicantPrefetch applicant={warm} />
+        </ErrorBoundary>
+      )}
       <CompanyApplicationModal
         row={open}
         onOpenChange={(next: boolean) => {

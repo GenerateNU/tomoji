@@ -979,8 +979,9 @@ sides settle a dispute over email, and only the reviewer records the result.
 
 There is no migration, since production had no disputes. A dev deployment holding
 disputes from before this design (`withdrawn`, `resolvedByRole`,
-`overriddenResolution`) won't accept the schema: clear its `disputes` table, then
-push again.
+`overriddenResolution`) won't accept the schema: clear its `disputes` table, and
+delete any `notifications` rows with type `disputeOverridden` (left by the old
+override flow), then push again.
 
 ## Tests
 

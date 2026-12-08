@@ -97,7 +97,12 @@ export function usePaginatedQuery(reference: FunctionReference<"query">, args: u
       };
     }
     case "submissions:list":
-      return { results: rounds, status: "Exhausted", loadMore() {} };
+      // Newest first, starting at the round the URL picks.
+      return {
+        results: rounds.slice(rounds.indexOf(current())),
+        status: "Exhausted",
+        loadMore() {},
+      };
     default:
       return session.usePaginatedQuery(reference, args);
   }

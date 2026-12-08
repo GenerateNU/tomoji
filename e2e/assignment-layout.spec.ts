@@ -41,48 +41,35 @@ for (const width of [390, 1512]) {
       await page.setViewportSize({ width, height: 982 });
       await openAssignment(page, `?state=${state}`);
       const brief = page.getByRole("dialog").first();
-      const action = brief.getByRole("button", { name: "View submission", exact: true });
-      const status = brief
+      // The whole card opens the submission, so its name ends with the action.
+      const action = brief.getByRole("button", { name: /View submission$/ }).first();
+      const status = action
         .getByText(state === "pending" ? "In review" : "Approved", { exact: true })
         .first();
       await expect(status).toBeVisible();
       await expect(action).toBeVisible();
-      const statusBox = await status.boundingBox();
       const actionBox = await action.boundingBox();
-      if (width === 1512) expect(actionBox!.x).toBeGreaterThan(statusBox!.x + statusBox!.width);
       expect(actionBox!.x + actionBox!.width).toBeLessThanOrEqual(width - 16);
-      const overlaps =
-        actionBox!.x < statusBox!.x + statusBox!.width &&
-        actionBox!.y < statusBox!.y + statusBox!.height &&
-        actionBox!.x + actionBox!.width > statusBox!.x &&
-        actionBox!.y + actionBox!.height > statusBox!.y;
-      expect(overlaps).toBe(false);
       await action.click();
       await expect(page.getByRole("dialog").last()).toContainText("Submission details");
       await page.keyboard.press("Escape");
       await expect(action).toBeFocused();
     });
   }
-  test(`history keeps its edges and long feedback inside the brief at ${width}px`, async ({
-    page,
-  }) => {
+  test(`every round shows as a card inside the brief at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 982 });
-    await openAssignment(page, "?state=changesRequested");
+    await openAssignment(page, "?state=pending");
     const brief = page.getByRole("dialog").first();
-    const toggle = brief.getByRole("button", { name: "Submission history", exact: true });
-    await toggle.click();
-    const history = brief
-      .getByRole("list")
-      .filter({ has: page.getByText("Revised draft: show the result first.", { exact: true }) });
-    await expect(history.getByRole("listitem")).toHaveCount(3);
-    const box = await history.boundingBox();
+    const rounds = brief.getByRole("button", { name: /^Round \d/ });
+    await expect(rounds).toHaveCount(3);
+    await expect(rounds.first()).toHaveAccessibleName(/^Round 3, In review/);
     const content = await brief
       .getByRole("heading", { name: "Content requirements", exact: true })
       .boundingBox();
-    expect(Math.abs(box!.x - content!.x)).toBeLessThanOrEqual(1);
-    expect(Math.abs(box!.x + box!.width - content!.x - content!.width)).toBeLessThanOrEqual(1);
-    await expect.poll(() => history.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await brief.getByRole("button", { name: "Hide submission history", exact: true }).click();
-    await expect(history).toBeHidden();
+    for (const round of await rounds.all()) {
+      const box = await round.boundingBox();
+      expect(Math.abs(box!.x - content!.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(box!.x + box!.width - content!.x - content!.width)).toBeLessThanOrEqual(1);
+    }
   });
 }

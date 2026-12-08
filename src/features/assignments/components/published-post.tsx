@@ -11,13 +11,7 @@ import { CountdownButton } from "@/components/countdown-button";
 import { IconContainer } from "@/components/icon-container";
 import { ProgressRing } from "@/components/progress-ring";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { errorCode, errorMessage } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -31,7 +25,8 @@ type PostView = FunctionReturnType<typeof api.posts.list>["page"][number];
 type PublishedPostProps = {
   submissionId: Id<"submissions">;
   caption: string | undefined;
-  startOpen: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   post: PostView | undefined;
   active: boolean;
   mediaId?: Id<"mediaUploads">;
@@ -44,14 +39,20 @@ export function PublishedPost({
   post,
   active,
   mediaId,
-  startOpen,
+  open,
+  onOpenChange: setOpen,
 }: PublishedPostProps) {
   const create = useMutation(api.posts.create);
   const replace = useMutation(api.posts.replace);
   const check = useAction(api.posts.checkMyCaption);
   const inputId = useId();
-  const [open, setOpen] = useState(startOpen);
   const [verifiedOnOpen, setVerifiedOnOpen] = useState(post?.isVerified ?? false);
+  // Opened from outside too, so note whether it was already verified on each open.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setVerifiedOnOpen(post?.isVerified ?? false);
+  }
   const [editing, setEditing] = useState(false);
   const [url, setUrl] = useState("");
   const [invalidUrl, setInvalidUrl] = useState(false);
@@ -183,9 +184,7 @@ export function PublishedPost({
       onOpenChange={(next) => {
         if (phase) return;
         setOpen(next);
-        if (next) {
-          setVerifiedOnOpen(post?.isVerified ?? false);
-        } else {
+        if (!next) {
           setEditing(false);
           setError(undefined);
           setInvalidUrl(false);
@@ -193,11 +192,6 @@ export function PublishedPost({
         }
       }}
     >
-      <DialogTrigger
-        render={<Button type="button" size="sm" variant={post ? "secondary" : "primary"} />}
-      >
-        {post ? "View published post" : "Add post link"}
-      </DialogTrigger>
       <DialogContent
         initialFocus={false}
         className={cn(

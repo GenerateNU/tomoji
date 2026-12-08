@@ -69,6 +69,8 @@ type ModalProps = {
   overlayClassName?: string;
   /** Where focus goes on close; the default is the element that opened the modal. */
   finalFocus?: React.ComponentProps<typeof DialogContent>["finalFocus"];
+  /** Where focus goes on open; `false` focuses the dialog itself. */
+  initialFocus?: React.ComponentProps<typeof DialogContent>["initialFocus"];
 };
 
 // Figma "Modal": a white dialog over a dimmed page. Built on the Dialog
@@ -91,6 +93,7 @@ export function Modal({
   className,
   overlayClassName,
   finalFocus,
+  initialFocus,
 }: ModalProps) {
   const above = breadcrumbs ? <Breadcrumbs items={breadcrumbs} className="min-w-0" /> : eyebrow;
   const big = titleSize !== "sm" || Boolean(breadcrumbs);
@@ -149,6 +152,7 @@ export function Modal({
         showCloseButton={false}
         overlayClassName={overlayClassName}
         finalFocus={finalFocus}
+        initialFocus={initialFocus}
         className={cn("flex flex-col gap-0 overflow-hidden", className)}
       >
         <div className="flex min-h-0 flex-1 flex-col gap-6 p-4 sm:p-6 md:p-8">

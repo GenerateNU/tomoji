@@ -342,9 +342,13 @@ for (const width of [1512, 390]) {
     await expect(
       page.getByRole("button", { name: "Create a campaign", exact: true }),
     ).toHaveAttribute("href", "/campaigns/new");
-    await expect(
-      page.getByRole("region", { name: "Invite team members", exact: true }).locator("img"),
-    ).toHaveJSProperty("naturalWidth", 16);
+    const invite = page.getByRole("region", { name: "Invite team members", exact: true });
+    const campaign = page.getByRole("region", { name: "Create your first campaign", exact: true });
+    await expect(invite).toContainText("Bring in the people who'll run campaigns with you.");
+    await expect(invite).not.toContainText("Campaigns are how creators find you.");
+    await expect(invite.locator("img")).toHaveCount(0);
+    await expect(campaign).toContainText("Campaigns are how creators find you.");
+    await expect(campaign.locator("img")).toHaveJSProperty("naturalWidth", 16);
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({
       path: test.info().outputPath(`company-welcome-${width}.png`),
@@ -364,6 +368,20 @@ for (const width of [1512, 390]) {
     );
   });
 }
+
+test("a collapsed sidebar shows the company name while it peeks open", async ({ page }) => {
+  await page.setViewportSize({ width: 1512, height: 982 });
+  await page.addInitScript(() => localStorage.setItem("sidebar-collapsed", "true"));
+  await openHome(page, "first");
+  const sidebar = page.locator("aside[data-sidebar]");
+  await expect(sidebar).toHaveAttribute("data-collapsed", "true");
+  const name = sidebar.getByText("Anthropic", { exact: true });
+  await expect(name).toHaveCSS("opacity", "0");
+  await sidebar.hover();
+  await expect(name).toHaveCSS("opacity", "1");
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: test.info().outputPath("company-sidebar-peek.png") });
+});
 
 test("new company members see setup guidance without admin controls", async ({ page }) => {
   await openHome(page, "first-member");

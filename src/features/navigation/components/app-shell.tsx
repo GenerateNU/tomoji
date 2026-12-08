@@ -272,7 +272,7 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
           showToggle={!campaignWorkspace}
           onCollapsedChange={setCollapsed}
           logoHref="/"
-          brand={me.role === "company" ? <CompanyBrand collapsed={sidebarCollapsed} /> : undefined}
+          brand={me.role === "company" ? <CompanyBrand /> : undefined}
         />
       </div>
 

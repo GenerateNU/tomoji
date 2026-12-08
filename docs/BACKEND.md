@@ -284,7 +284,7 @@ Opportunity deadlines are Unix milliseconds on exact UTC half-hour boundaries
 reject off-grid deadlines rather than rounding them. Deadline closure runs at those
 same boundaries through the internal cron, in bounded batches; drafts do not auto-close.
 
-Campaign end dates and offer expiries share `isHalfHourTimestamp` and `HALF_HOUR_MS`
+Opportunity deadlines and offer expiries share `isHalfHourTimestamp` and `HALF_HOUR_MS`
 from `lib/validation.ts`. Callers retain their own optionality, future-time checks,
 and error reasons.
 
@@ -324,6 +324,31 @@ things and the UI shows them differently.
 `creators.get` first — otherwise a post count would reveal a deactivated creator
 that `get` hides. Stats are their own route rather than part of `creators.get`,
 so listing profiles doesn't read every creator's posts.
+
+### View activity
+
+`getCreatorViewActivity` returns the creator's daily view accrual: for each
+calendar day, how many new views their posts gained and how many of those posts
+were read. Both come back raw: the profile grid shades the average of the two,
+but the query keeps them separate so a caller can total, average or weigh them
+as it needs. Accrual is the rise between consecutive `postViewSnapshots` readings
+of the same post, so a day's figure follows when the sync actually ran rather
+than a fixed hour. A reading that goes backwards contributes nothing instead of
+a negative, matching the `metric_count_regressed` hold in earnings.
+
+Only days with a reading come back. A day missing from the result had no reading
+at all, which is not the same as a day that brought no new views, and the grid
+draws the two differently.
+
+The caller supplies `from`, `to` and an IANA `timeZone`, because a reading lands
+at whatever instant the sync happened and only the reader's browser knows which
+calendar day that is for them. The window may be up to a day longer than the 168
+the grid draws, since aligning it to local midnights crosses daylight-saving
+shifts. Reads are capped by the same post and snapshot budgets the company
+dashboard uses; `isPartial` says the totals are a lower bound.
+
+`creators.myViewActivity` is creator-only. A company browsing a creator sees the
+summary figures above, not the day-by-day history.
 
 ## Opportunity recommendations
 
@@ -500,6 +525,166 @@ assignments start `termsPending`, so `assignments.acceptTerms`, `declineTerms` a
 apply only to those; on an accepted offer's assignment they fail with
 `assignment_not_pending`. Declining an offer is `applications.decline`.
 
+## Campaign lifecycle
+
+Campaigns have no scheduled start or end dates and never close automatically.
+Publishing opens a campaign; pausing stops recruitment without stopping metric
+collection. Create and update accept no `startsAt` or `endsAt`. Those optional
+columns remain in the storage schema solely so existing deployments can retain
+old documents safely; they are ignored by all lifecycle, opportunity, and Analytics
+rules. Opportunity application deadlines and offer expiries still apply normally.
+
+`campaigns.close` checks ownership and closes immediately, recording server time in
+`closedAt`. Repeating a close returns the existing record without changing its
+timestamp. Recent posts or unknown historical verification times do not block
+closure. Closing preserves accepted assignments and does not prevent their posts
+from being verified afterward. Each post keeps its own collection and earnings
+clock; campaign closure does not cancel earned obligations or wait for payment
+approval or transfer. There is no close-eligibility query or waiting-period warning.
+
+## Campaign analytics
+
+`campaignAnalytics` exposes company-only queries. Each checks the campaign's owner
+before reading its indexed data, and returns only the presentation fields needed by
+the company UI. The public functions are:
+
+| Query                | Inputs beyond `campaignId`                                            | Result                                                                                                                                  |
+| -------------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `overview`           | None                                                                  | Campaign budget, paid spend/components, current performance, opportunity summaries, creator filter options, freshness and completeness  |
+| `spendHistory`       | UTC day-boundary `from`/`to` (exclusive end; up to 84 days)           | Successful payments grouped into UTC Monday weeks                                                                                       |
+| `performanceHistory` | Same date range                                                       | Last recorded cumulative totals per UTC day, with null for unavailable historical counters                                              |
+| `listPosts`          | `paginationOpts`, optional `search`, `creatorId`, `sort`, `direction` | Current verified active post rows and matching count; joins/filtering/sorting happen before pagination                                  |
+| `getPost`            | `postId`, same date range                                             | Saved submission content/media, current counters, historical readings, earnings terms, campaign tracking status, and allowed UI actions |
+
+The overview also returns `trackingStopped` and `trackingEndsAt` from its current
+posts. For a complete post set, `trackingEndsAt` is the latest known 32-day deadline
+among posts eligible for collection; `trackingStopped` is true when no eligible
+post has a known window. The client compares the deadline with its clock so the
+label changes as time advances without a database write. A truncated post set
+returns no campaign-wide deadline and cannot claim that all tracking has stopped.
+Campaign status, `closedAt`, and legacy scheduled dates do not determine tracking.
+
+Analytics exposes no manual metric-refresh action or cooldown/status query. The
+header displays the saved observation timestamp. While posts remain eligible for
+collection it uses relative time; after their windows end it uses the fixed
+last-observed date. A closed campaign can still have posts collecting metrics.
+Scheduled collection remains responsible for provider reads; viewing Analytics
+never calls X.
+
+**Money semantics.** Spent sums `payouts.amount` only where
+`paymentStatus === "transferred"`, grouped by `transferredAt` for history. It does
+not sum payment attempts or pending/approved payouts, subtract Stripe fees, or infer
+refunds. This follows the existing company Home gross-spend convention. Payments
+for replaced or removed posts remain included. Base/CPM components use the linked
+recorded earning calculation's incremental amounts only when they reconcile to the
+payout; legacy or unmatched components are null while the successful total remains
+visible. Values are USD minor units; unsupported currency rows are excluded and
+flag the result as partial. Opportunity budget use is opportunity paid spend divided
+by the shared campaign budget, not a separate opportunity allocation.
+
+When campaign payment reads are incomplete, overview, opportunity, and post-list
+spend and component amounts are null rather than a possibly omitted or partial total. An indexed per-post
+existence check still proves zero for posts with no successful transfers. Unknown
+spend sorts last in either direction and displays as unavailable; opening a post
+uses its separate bounded payment query, which also returns null amounts when its
+own payment read is incomplete. Unrelated post, catalog, or metric-history limits
+do not invalidate complete payment totals. Complete reads keep exact amounts,
+including real zeros. Spend history returns null weekly amounts when successful
+transfers are omitted, invalid, or undated: those transfers cannot safely be
+assigned to a week, so neither a partial subtotal nor zero establishes weekly spend.
+
+**Performance and history.** Current verified active posts contribute their last
+stored counters even when their collection window has ended. No query initializes
+earnings, fetches X, or moves a collection cutoff. `postMetricSnapshots` stores the
+five optional counters with `observedAt`, `receivedAt`, and a stable per-post
+`sourceKey`. A retry reuses the original observation without reapplying its counters;
+changed payloads with the same key conflict. This prevents an old delivery from
+overwriting a distinct observation with the same timestamp. Missing counters remain absent. Internal `posts.engagementUpdatedAt` timestamps track
+each engagement counter independently, so a newer views-only reading cannot block a
+delayed but newer likes observation. Existing `postViewSnapshots` continue
+to serve as immutable earnings evidence and can supply legacy views history; there
+is no invented likes/comments/reposts/quotes backfill. Campaign performance history
+adds each current post's last recorded cumulative counter as of that UTC day's end;
+it does not subtract consecutive readings or sum daily totals. Each known counter
+carries forward independently across missing readings and after collection ends.
+A flat line means the stored total is unchanged, not that activity on X stopped.
+Days entirely before a known publication contribute zero; after publication, a
+counter stays null until its first observation. If any contributing post's counter
+is unknown, that campaign counter is null for the day. Newer current counters are
+never copied into earlier history.
+
+A lower views observation remains untouched in provider and earnings evidence.
+Campaign and post-detail view charts leave it unavailable until an observation
+recovers to the prior known total; they do not replace it with an invented maximum.
+History reads include pre-range evidence within the shared observation budget so
+changing the date range does not forget an unresolved regression. When that bounded
+read cannot establish the earlier views baseline, views remain unavailable and the
+result is partial rather than accepting a potentially lower total. Each in-range
+stream also checks its first omitted timestamp; views are unknown from that point
+onward, including days that would otherwise carry a stale total forward. Earlier
+fully observed points remain usable. Overview and post summaries
+still show the latest stored provider counters, so they can differ from a chart
+with an unavailable corrected reading. Engagement counters use the latest observed
+values, including corrections. The earnings regression hold and payment rules are
+unchanged. Changes in which posts are currently active can also change campaign
+totals across requests.
+
+**Collection lifetime.** Each post collects for 32 elapsed days from its original
+`firstVerifiedAt`, including the exact 32-day boundary. This is the unchanged
+30-day earnings window plus a two-day collection margin, not 32 days of earnings.
+Campaign status does not shorten or extend that window: older posts stop updating
+even in open campaigns, and posts first verified after closure get their own full
+window. Reverification and replacement retain the original clock. Removed,
+inactive, or unverified posts and cancelled assignments do not collect. Missing or
+invalid original verification timing never starts an invented window. Stored
+counters remain visible after regular collection ends.
+
+Daily selection uses the indexed verification cutoff. Scheduled reads and saving
+provider responses also enforce the post's eligibility and window, so a response
+arriving after its window expires cannot refresh Analytics totals. Reads near the
+30-day earnings cutoff remain scheduled independently of campaign closure.
+Stored financial evidence and earned obligations remain available. Analytics
+history excludes observations beyond each post's known collection cutoff,
+including legacy views and the baseline used for a selected range. Legacy financial
+views before the original `firstVerifiedAt` are also excluded. For posts with
+unknown original verification timing, it retains existing Analytics snapshots
+without importing ambiguous financial views. Tracking details return
+`trackingStopped` for persisted ineligibility separately from the nullable
+`trackingEndsAt`; the client handles elapsed time. Earnings agreements, settlement
+cutoffs, and their 30-day calculation window are unchanged.
+
+Video caption checks retain the provider counters and their original observation
+time on the verification record while content matching is pending. A successful
+match can promote them into current totals if the post is still eligible and no
+newer counter is stored. Failed or repeated completion cannot promote them again.
+These pre-verification counts are not fabricated into Analytics history or an
+earnings baseline at completion time; a later scheduled observation supplies
+in-window evidence. This does not fetch X again or restart the 32-day clock. Older
+pending records without retained counts rely on the normal scheduled collection.
+
+**Bounded reads.** The initial read model caps current posts at 200, successful
+payouts at 1,000, opportunities at 200, assignments at 500, and history
+observations at 6,000 across a request. It reports `isPartial` on truncation or
+unsupported/inconsistent financial data; the UI must keep that warning visible.
+Overview joins only the parent and creator-name fields it needs. At the full payout
+and post caps, those joins consume at most 4,000 index ranges plus bounded catalog
+and authorization reads, below Convex's 4,096-range transaction limit. Freshness
+comes from the per-counter clocks written atomically with new metric observations;
+clockless legacy posts remain unknown because this table has no historical backfill.
+Post filtering/sorting applies to the bounded campaign dataset before page slicing,
+not just the browser's loaded rows. Search is trimmed and lowercased before enforcing
+its 200-character limit. Cursors retain the remaining ordered IDs and bind company, campaign, filters, and
+sort. Later pages recheck current visibility, skipping removals without skipping the
+next surviving row. New posts enter on a return to the first page.
+These are deliberate initial scale limits; larger campaigns need persisted
+aggregates/search projections rather than raising caps or summing a page. Summary
+queries must never use the currently visible post page as their input.
+
+Opening a post provides `canViewAssignment` and `canOpenDispute`; only company
+admins get the dispute action. The existing `assignments.get`, `deliverables.list`,
+`opportunities.get`, and `disputes.create` operations independently enforce access.
+Analytics never returns provider tokens, payout source keys, or payment credentials.
+
 ## Campaign creators
 
 `assignments.listCampaignCreators` returns one row per creator on a campaign for the
@@ -655,7 +840,7 @@ the earned amount and deciding when it is final.
   with `startsAt < endsAt <= reviewRequestedAt`.
 - Creation sets `reviewRequestedAt` from server time, `approvalDueAt` exactly
   72 hours later, `approvalStatus: "pending"`, and `paymentStatus: "notStarted"`.
-  The deadline is not rounded to the campaign/opportunity half-hour schedule.
+  The deadline is not rounded to the opportunity half-hour schedule.
 - `sourceKey` is a trimmed, nonblank earning-event identifier supplied by the
   trusted earnings caller; `createPayout` does not generate it. The caller must
   reuse the key for every retry of the same earning, including a recalculation

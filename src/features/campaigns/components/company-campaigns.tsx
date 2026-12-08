@@ -3,7 +3,7 @@
 import { api } from "@convex/_generated/api";
 import type { Doc } from "@convex/_generated/dataModel";
 import { RiAddLine, RiLayoutGridLine, RiListUnordered } from "@remixicon/react";
-import { usePaginatedQuery, useQuery } from "convex/react";
+import { usePaginatedQuery, useQuery } from "convex-helpers/react/cache/hooks";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -73,7 +73,7 @@ export function CompanyCampaigns() {
   const me = useMe();
   const [tab, setTab] = useState<CampaignTab>("open");
   const [view, setView] = useState<"grid" | "list">("grid");
-  // Read once so every card's "began N days ago" agrees.
+  // Read once so every card's relative creation or closure time agrees.
   const [now] = useState(() => Date.now());
   const { results, status, loadMore } = usePaginatedQuery(
     api.campaigns.list,

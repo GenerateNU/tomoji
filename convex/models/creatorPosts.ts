@@ -189,21 +189,27 @@ export async function getViewHistory(
           posts: posts.map(({ post }) => post),
           isPartial,
         }))
-      : { posts: [(await requireCreatorPost(ctx, creatorId, postId)).post], isPartial: false };
+      : {
+          posts: [(await requireCreatorPost(ctx, creatorId, postId)).post],
+          isPartial: false,
+        };
 
   let budget = MAX_SNAPSHOTS;
   let isPartial = postsPartial;
   let total = 0;
   const views: { at: number; amount: number }[] = [];
-  // Rows from views-only refreshes, or from before engagement was recorded, have no value.
-  const valueOf = (row: Doc<"postViewSnapshots">) => row[metric];
+  // Views history is the payout evidence; engagement history lives with the analytics
+  // snapshots each X refresh saves. Rows from refreshes that didn't measure this metric,
+  // or from before it was recorded, have no value.
+  const table = metric === "views" ? "postViewSnapshots" : "postMetricSnapshots";
+  const valueOf = (row: Doc<"postViewSnapshots"> | Doc<"postMetricSnapshots">) => row[metric];
   for (const post of posts) {
     const id = post._id;
     // Newest first, so a capped read drops the oldest history, not the latest. Every
     // row read counts against the budget, whether or not it has this metric.
     const room = Math.max(budget, 0);
     const raw = await ctx.db
-      .query("postViewSnapshots")
+      .query(table)
       .withIndex("by_postId_and_observedAt", (q) =>
         from === null ? q.eq("postId", id) : q.eq("postId", id).gte("observedAt", from),
       )
@@ -220,7 +226,7 @@ export async function getViewHistory(
     let start = 0;
     if (from !== null) {
       const earlier = await ctx.db
-        .query("postViewSnapshots")
+        .query(table)
         .withIndex("by_postId_and_observedAt", (q) => q.eq("postId", id).lt("observedAt", from))
         .order("desc")
         .take(BASELINE_SCAN);

@@ -1,7 +1,8 @@
 "use client";
 
 import { Suspense, startTransition, useMemo, useRef, useState, type ReactNode } from "react";
-import { useConvexAuth, useQueries, type RequestForQueries } from "convex/react";
+import { useConvexAuth, type RequestForQueries } from "convex/react";
+import { useQueries } from "convex-helpers/react/cache/hooks";
 import { api } from "@convex/_generated/api";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import Link from "next/link";
@@ -34,6 +35,8 @@ import { ProfileDialog } from "@/features/profile/components/profile-dialog";
 import { SettingsDialog } from "@/features/settings/components/settings-dialog";
 import type { SettingsTab } from "@/features/settings/lib/settings-tabs";
 import { useProfilePicture } from "@/features/profile/hooks/use-profile-picture";
+import { useSessionStatus } from "@/features/auth/hooks/use-session-status";
+import { signInAgainPath } from "@/features/auth/lib/session-expiry";
 import { CompanyBrand } from "@/features/users/components/company-brand";
 import type { Me } from "@/features/users/hooks/use-me";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -101,6 +104,40 @@ function PlainChrome({ children }: { children?: ReactNode }) {
   );
 }
 
+/**
+ * The shell only renders on signed-in pages, so an empty account here means the
+ * session was lost after the page loaded. ConvexAuthProvider is already
+ * redirecting or retrying; this says which, and offers a way out.
+ */
+function SessionLost() {
+  const status = useSessionStatus();
+  if (status === "reconnecting") {
+    return (
+      <p role="status" className="text-sm text-gray-500">
+        Reconnecting…
+      </p>
+    );
+  }
+  return (
+    <div className="flex items-center gap-3 md:flex-col md:items-start">
+      <p role="status" className="text-sm text-gray-500">
+        Your session ended.
+      </p>
+      <Link
+        href="/login"
+        className={cn(buttonVariants({ size: "sm" }), "w-fit")}
+        onClick={(event) => {
+          // A full page load with the current page as `next`, so the user comes back here.
+          event.preventDefault();
+          window.location.assign(signInAgainPath(window.location));
+        }}
+      >
+        Sign in again
+      </Link>
+    </div>
+  );
+}
+
 function SignOutButton() {
   return (
     <Button
@@ -121,7 +158,8 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
   // The campaign panel supplies secondary navigation without changing the saved global preference.
   const campaignWorkspace =
     me.role === "company" &&
-    /^\/campaigns\/(?!new(?:\/|$))[^/]+(?:\/analytics)?\/?$/.test(pathname);
+    /^\/campaigns\/(?!new(?:\/|$))[^/]+(?:\/(?:analytics|creators))?\/?$/.test(pathname);
+  const sidebarCollapsed = campaignWorkspace || collapsed;
   const isDesktop = useMediaQuery("(min-width: 768px)");
   // The drawer remembers the page it was opened on, so navigating closes it.
   const [drawerPath, setDrawerPath] = useState<string | null>(null);
@@ -138,7 +176,8 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
     searchParams.get("modal") === "settings/payment"
       ? { kind: "settings" as const, tab: "payment" as const }
       : selectedOverlay;
-  const picture = useProfilePicture(me.profilePictureMediaId ?? undefined);
+  // Shared: the shell's avatar and the one inside the profile panel are the same image.
+  const picture = useProfilePicture(me.profilePictureMediaId ?? undefined, { shared: true });
 
   function openOverlay(next: NonNullable<Overlay>, trigger: HTMLButtonElement | null) {
     // The mobile account trigger unmounts with its drawer; return to navigation instead.
@@ -229,11 +268,11 @@ function SyncedChrome({ me }: { me: SyncedMe }) {
           items={items}
           activeId={activeId}
           account={account}
-          collapsed={campaignWorkspace || collapsed}
+          collapsed={sidebarCollapsed}
           showToggle={!campaignWorkspace}
           onCollapsedChange={setCollapsed}
           logoHref="/"
-          brand={me.role === "company" ? <CompanyBrand collapsed={collapsed} /> : undefined}
+          brand={me.role === "company" ? <CompanyBrand collapsed={sidebarCollapsed} /> : undefined}
         />
       </div>
 
@@ -335,9 +374,7 @@ function ShellChrome() {
   if (me === null) {
     return (
       <PlainChrome>
-        <Link href="/login" className={cn(buttonVariants({ size: "sm" }), "w-fit")}>
-          Sign in
-        </Link>
+        <SessionLost />
       </PlainChrome>
     );
   }
@@ -384,7 +421,7 @@ function PageBell() {
  */
 export function AppShell({ children }: { children: ReactNode }) {
   return (
-    <div className="flex flex-1 flex-col md:flex-row">
+    <div className="flex flex-1 flex-col md:flex-row md:has-[[data-slot=campaign-workspace]]:[&_[data-sidebar]]:border-r md:has-[[data-slot=campaign-workspace]]:[&_[data-sidebar]]:border-gray-50">
       <ErrorBoundary
         fallback={() => (
           <PlainChrome>
@@ -396,7 +433,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <ShellChrome />
         </Suspense>
       </ErrorBoundary>
-      <SidebarPage className="flex min-w-0 flex-1 flex-col">
+      <SidebarPage className="flex min-w-0 flex-1 flex-col md:has-[[data-slot=campaign-workspace]]:shadow-none">
         <PageBell />
         {children}
       </SidebarPage>

@@ -31,8 +31,6 @@ export type FieldsProps = {
   onChange: (changes: Partial<OpportunityFormValues>) => void;
   /** Renders only these fields, e.g. one section being edited on the review step. */
   only?: FieldName[];
-  /** The campaign's end, which caps the deadline picker. */
-  campaignEndsAt?: number;
 };
 
 const SLOT_CHOICES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30, 40, 50, 75, 100];
@@ -98,7 +96,7 @@ function toDateInput(timestamp: number): string {
 }
 
 /** Name, description, deadline, and who can claim a spot. */
-export function DetailsFields({ values, errors, onChange, only, campaignEndsAt }: FieldsProps) {
+export function DetailsFields({ values, errors, onChange, only }: FieldsProps) {
   const [today] = useState(() => toDateInput(Date.now()));
   const show = (field: FieldName) => only === undefined || only.includes(field);
   return (
@@ -140,7 +138,6 @@ export function DetailsFields({ values, errors, onChange, only, campaignEndsAt }
           type="date"
           icon={RiCalendarLine}
           min={today}
-          max={campaignEndsAt === undefined ? undefined : toDateInput(campaignEndsAt - 1)}
           value={values.deadlineDate}
           onChange={(event) => onChange({ deadlineDate: event.target.value })}
           error={errors.deadlineDate}

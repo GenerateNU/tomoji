@@ -1,8 +1,5 @@
 import { api } from "@convex/_generated/api";
-// Not convex/react's: discovery pages through streams, which only keep their
-// boundaries when each loaded page is rerun with its end cursor pinned. Without
-// that, a rescore after a profile edit makes pages overlap or skip briefs.
-import { usePaginatedQuery } from "convex-helpers/react";
+import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
 import type { FeedFilters, FeedOpportunity } from "../lib/types";
 
 const PAGE_SIZE = 12;
@@ -40,10 +37,14 @@ export function useOpportunityFeed(filters: FeedFilters) {
           applied: filters.applied || undefined,
           eligible: filters.eligible || undefined,
         },
-    { initialNumItems: PAGE_SIZE },
+    // Discovery pages through streams, which only keep their boundaries when each
+    // loaded page is rerun with its end cursor pinned (`customPagination`). Without
+    // that, a rescore after a profile edit makes pages overlap or skip briefs.
+    { initialNumItems: PAGE_SIZE, customPagination: true },
   );
   const starred = usePaginatedQuery(api.opportunities.listStarred, filters.starred ? {} : "skip", {
     initialNumItems: PAGE_SIZE,
+    customPagination: true,
   });
   const feed = filters.starred ? starred : discover;
   const results = filters.starred

@@ -2,8 +2,14 @@
 
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
-import { RiBriefcase4Line, RiGroupLine, RiLineChartLine } from "@remixicon/react";
-import { useQuery } from "convex/react";
+import {
+  RiBriefcaseFill,
+  RiBriefcaseLine,
+  RiGroupLine,
+  RiLineChartFill,
+  RiLineChartLine,
+} from "@remixicon/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -21,6 +27,7 @@ import { cn } from "@/lib/utils";
 type Section = {
   label: string;
   icon: IconComponent;
+  activeIcon?: IconComponent;
   path?: ActiveSection;
 };
 type ActiveSection = "opportunities" | "creators" | "analytics";
@@ -31,9 +38,19 @@ function sectionHref(campaignId: string, section: ActiveSection) {
 }
 
 const SECTIONS: Section[] = [
-  { label: "Opportunities", icon: RiBriefcase4Line, path: "opportunities" },
+  {
+    label: "Opportunities",
+    icon: RiBriefcaseLine,
+    activeIcon: RiBriefcaseFill,
+    path: "opportunities",
+  },
   { label: "Creators", icon: RiGroupLine, path: "creators" },
-  { label: "Analytics", icon: RiLineChartLine, path: "analytics" },
+  {
+    label: "Analytics",
+    icon: RiLineChartLine,
+    activeIcon: RiLineChartFill,
+    path: "analytics",
+  },
 ];
 
 function CampaignNav({
@@ -51,49 +68,59 @@ function CampaignNav({
   return (
     <nav
       aria-label="Campaign"
-      className="flex shrink-0 flex-col gap-4 border-gray-100 bg-gray-10 px-4 pt-6 max-md:border-b md:sticky md:top-0 md:h-svh md:w-44 md:self-start md:overflow-y-auto md:border-r md:px-2 md:py-6"
+      className="flex shrink-0 flex-col gap-5 border-gray-100 bg-gray-10 px-4 pt-6 max-md:border-b md:sticky md:top-0 md:h-svh md:w-44 md:self-start md:overflow-y-auto md:px-2 md:py-6"
     >
-      <div className="flex min-w-0 items-center justify-between gap-1 px-2">
+      <div className="flex min-w-0 items-center justify-between gap-1 pr-0 pl-3">
         {title === undefined ? (
           <Skeleton className="h-6 w-24" aria-label="Loading campaign" />
         ) : (
-          <p className="truncate text-body font-medium text-gray-950" title={title}>
+          <p
+            className="min-w-0 truncate text-body leading-[normal] font-medium text-gray-950"
+            title={title}
+          >
             {title}
           </p>
         )}
         {campaign !== undefined && <CampaignActions campaign={campaign} isAdmin={isAdmin} />}
       </div>
       <ul className="flex gap-1 overflow-x-auto max-md:-mx-4 max-md:px-4 max-md:pb-2 md:flex-col">
-        {SECTIONS.map(({ label, icon: Icon, path }) => (
-          <li key={label} className="shrink-0">
-            {path ? (
-              <Link
-                href={sectionHref(campaignId, path)}
-                aria-current={section === path ? "page" : undefined}
-                className={cn(
-                  "relative flex min-h-9.25 items-center gap-2 rounded-sm px-2 py-2 text-body",
-                  section === path
-                    ? "font-medium text-gray-950 before:absolute before:inset-y-0 before:left-0 before:hidden before:w-0.75 before:bg-blue-primary md:before:block"
-                    : "text-gray-500 hover:text-gray-950",
-                  focusRing,
-                )}
-              >
-                <Icon {...iconProps} />
-                {label}
-              </Link>
-            ) : (
-              <span
-                aria-disabled="true"
-                title="Coming soon"
-                className="relative flex min-h-9.25 cursor-not-allowed items-center gap-2 rounded-sm px-2 py-2 text-body text-gray-400"
-              >
-                <Icon {...iconProps} />
-                {label}
-                <span className="sr-only"> (coming soon)</span>
-              </span>
-            )}
-          </li>
-        ))}
+        {SECTIONS.map(({ label, icon, activeIcon, path }) => {
+          const active = section === path;
+          const Icon = active && activeIcon ? activeIcon : icon;
+          return (
+            <li key={label} className="shrink-0">
+              {path ? (
+                <Link
+                  href={sectionHref(campaignId, path)}
+                  aria-current={section === path ? "page" : undefined}
+                  className={cn(
+                    "group relative flex min-h-9.25 items-center gap-2 rounded-sm px-3 py-2 text-body leading-[normal]",
+                    active
+                      ? "font-medium text-gray-950 before:absolute before:inset-y-0 before:left-0 before:hidden before:w-0.75 before:bg-blue-primary md:before:block"
+                      : "text-gray-700 hover:text-gray-950",
+                    focusRing,
+                  )}
+                >
+                  <Icon
+                    {...iconProps}
+                    className={cn("shrink-0", !active && "text-gray-500 group-hover:text-gray-700")}
+                  />
+                  {label}
+                </Link>
+              ) : (
+                <span
+                  aria-disabled="true"
+                  title="Coming soon"
+                  className="relative flex min-h-9.25 cursor-not-allowed items-center gap-2 rounded-sm px-3 py-2 text-body leading-[normal] text-gray-700"
+                >
+                  <Icon {...iconProps} className="shrink-0 text-gray-500" />
+                  {label}
+                  <span className="sr-only"> (coming soon)</span>
+                </span>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </nav>
   );
@@ -116,7 +143,11 @@ function WorkspaceContent({ campaignId, section, children }: WorkspaceProps) {
     campaignId: campaignId as Id<"campaigns">,
   });
   return (
-    <div className="flex w-full min-w-0 flex-col md:min-h-svh md:flex-row">
+    <div
+      data-slot="campaign-workspace"
+      data-campaign-section={section}
+      className="flex w-full min-w-0 flex-col md:min-h-svh md:flex-row"
+    >
       <CampaignLiveModal
         title={campaign?.title}
         createHref={`/campaigns/${campaignId}/opportunities/new`}
@@ -127,19 +158,21 @@ function WorkspaceContent({ campaignId, section, children }: WorkspaceProps) {
         }}
       />
       <CampaignNav campaign={campaign} campaignId={campaignId} section={section} />
-      {campaign === undefined ? (
-        <div
-          className="min-w-0 flex-1 space-y-8 p-8 sm:p-16"
-          role="status"
-          aria-label="Loading campaign"
-        >
-          <Skeleton className="h-10 w-52" />
-          <Skeleton className="h-40 w-full" />
-          <span className="sr-only">Loading campaign…</span>
-        </div>
-      ) : (
-        children(campaign)
-      )}
+      <div className="relative flex min-w-0 flex-1 flex-col bg-gray-0 md:shadow-page">
+        {campaign === undefined ? (
+          <div
+            className="min-w-0 flex-1 space-y-8 p-8 sm:p-16"
+            role="status"
+            aria-label="Loading campaign"
+          >
+            <Skeleton className="h-10 w-52" />
+            <Skeleton className="h-40 w-full" />
+            <span className="sr-only">Loading campaign…</span>
+          </div>
+        ) : (
+          children(campaign)
+        )}
+      </div>
     </div>
   );
 }

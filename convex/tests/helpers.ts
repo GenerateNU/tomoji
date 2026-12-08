@@ -446,7 +446,6 @@ export function campaignArgs(overrides: Partial<CampaignArgs> = {}): CampaignArg
     description: "Campaign supporting the spring launch.",
     status: "open",
     budgetCents: 250_000,
-    startsAt: Date.now(),
     ...overrides,
   };
 }

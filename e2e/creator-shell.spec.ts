@@ -158,6 +158,58 @@ test("company accounts use their sidebar without loading creator profile data", 
   expect(await page.evaluate(() => window.shellFixture.calls)).toEqual([]);
 });
 
+for (const section of ["analytics", "creators"]) {
+  test(`company ${section} uses compact branding without changing the saved sidebar preference`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 1512, height: 982 });
+    await page.addInitScript(() => {
+      if (localStorage.getItem("sidebar-collapsed") === null)
+        localStorage.setItem("sidebar-collapsed", "false");
+    });
+    await openShell(page, `campaigns/campaign-fixture/${section}?role=company`);
+    await page.evaluate(() => {
+      document.documentElement.dataset.shellDocument = "original";
+    });
+
+    const sidebar = page.locator("aside[data-sidebar]");
+    await expect(sidebar).toHaveAttribute("data-collapsed", "true");
+    await expect(sidebar.getByRole("link", { name: "Company home", exact: true })).toBeVisible();
+    await expect(sidebar.getByText("Fixture company", { exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem("sidebar-collapsed"))).toBe("false");
+    await page.screenshot({
+      path: testInfo.outputPath(`company-${section}-rail-desktop.png`),
+      fullPage: true,
+      animations: "disabled",
+    });
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(
+      page.getByRole("link", { name: "Company home", exact: true }).first(),
+    ).toContainText("Fixture company");
+    await page.screenshot({
+      path: testInfo.outputPath(`company-${section}-rail-mobile.png`),
+      fullPage: true,
+      animations: "disabled",
+    });
+
+    await page.setViewportSize({ width: 1512, height: 982 });
+    await sidebar.getByRole("link", { name: "Company home", exact: true }).click();
+    await expect(page).toHaveURL("http://shell.test/");
+    expect(await page.evaluate(() => document.documentElement.dataset.shellDocument)).toBe(
+      "original",
+    );
+    expect(await page.evaluate(() => localStorage.getItem("sidebar-collapsed"))).toBe("false");
+    await expect(sidebar).not.toHaveAttribute("data-collapsed", "true");
+    await expect(sidebar.getByText("Fixture company", { exact: true })).toBeVisible();
+    await page.screenshot({
+      path: testInfo.outputPath(`company-${section}-restored-desktop.png`),
+      fullPage: true,
+      animations: "disabled",
+    });
+  });
+}
+
 test("mobile account menu and profile dialog fit the viewport", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await openShell(page);
@@ -291,4 +343,25 @@ test("desktop profile modal displays saved metadata and scrollable editing contr
     fullPage: true,
     animations: "disabled",
   });
+});
+
+test("a lost session says so and signs back in to the same page", async ({ page }) => {
+  await openShell(page, "campaigns?auth=signed-out&application=abc");
+  await expect(page.getByRole("status")).toHaveText("Your session ended.");
+  // The old bare "Sign in" link dropped the page the user was on.
+  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Sign in again", exact: true }).click();
+  await expect(page).toHaveURL(/\/login\?/);
+  expect(new URL(page.url()).searchParams.get("next")).toBe(
+    "/campaigns?auth=signed-out&application=abc",
+  );
+});
+
+test("a dropped connection shows the shell reconnecting instead of signed out", async ({
+  page,
+}) => {
+  await openShell(page, "?auth=signed-out&session=reconnecting");
+  await expect(page.getByRole("status")).toHaveText("Reconnecting…");
+  await expect(page.getByRole("link", { name: /sign in/i })).toHaveCount(0);
 });

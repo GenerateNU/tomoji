@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { FunctionReturnType } from "convex/server";
 import {
   RiCake2Line,
@@ -28,6 +28,7 @@ import { parseAdditionalLinks, parseLinkedinLink } from "../lib/links";
 import { ageFromBirthdate } from "../lib/profile-display";
 import { CreatorProfileForm } from "./creator-profile-form";
 import { CreatorStatTiles } from "./creator-stat-tiles";
+import { CreatorViewActivity } from "./creator-view-activity";
 import { CreatorProfileHeader } from "./creator-profile-header";
 import { ProfileSkeleton } from "./profile-skeleton";
 
@@ -118,6 +119,7 @@ function ProfileView({
           )}
         </ul>
         <CreatorStatTiles followerRange={profile.followerRange} stats={stats} />
+        <CreatorViewActivity />
         <dl className="grid gap-6 sm:grid-cols-2">
           <div className="space-y-2">
             <dt className="text-body-sm text-gray-500">Niches</dt>

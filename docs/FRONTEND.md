@@ -134,7 +134,24 @@ follower range, and the measured post count and average likes from
 `creators.myStats`. The same component serves a company reading someone else's
 profile, from `creators.stats`, so both sides read the same numbers. Measured
 figures show a skeleton while they load, and an em-dash where nothing has been
-recorded; only the post count is ever a real zero. Country, language, niche, and
+recorded; only the post count is ever a real zero.
+
+Below the tiles, `CreatorViewActivity` draws 24 Monday-aligned weeks of daily
+view accrual from `creators.myViewActivity`, GitHub-style. A cell is the average
+new views **per post** that day, not the day's total: dividing by the posts
+actually read keeps the grid about how the work performed rather than how much
+of it there is, so a creator with thirty posts doesn't outshade one with three
+regardless of how either is doing. The query returns the total and the post
+count; the average is derived for display, and the CSV carries all three. The browser computes
+the window and passes its own time zone, so days are cut on the reader's
+midnights; the window ends at the start of tomorrow rather than this instant, so
+the query argument holds still for the whole day. Cell shading uses
+`quartileThresholds`, which splits the days that saw something into four even
+steps — quarters of the maximum would flatten every ordinary day next to one
+viral post. A day with no reading stays blank and reads as "No reading", which
+is not the same as a day that brought no views. The grid is drawn even when
+nothing has been measured, scrolls sideways below 32rem, and exports the
+measured days as CSV. Country, language, niche, and
 skill options reuse the shared predefined catalogs bundled with the app.
 The profile editor keeps space below its fixed header while fields scroll. Date of
 birth uses separate month, day, and year inputs with fixed slash separators and
@@ -171,6 +188,19 @@ earnings) takes a range and charts per-day amounts; engagement history comes fro
 snapshots each X refresh saves. A chart that fails to load shows a message in its place
 without taking down the page. Its browser test (`e2e/posts.spec.ts`) uses stubbed
 Convex reads.
+
+### Campaign lifecycle
+
+Campaign creation and editing collect title, description, and budget; no scheduled
+start/end fields appear in forms, review steps, or tables. Card subtitles use
+recorded creation/closure timestamps. Opportunity deadlines are independent of
+campaign dates.
+
+The campaign workspace keeps the normal **End campaign** confirmation. It calls
+`campaigns.close` without a verification-age eligibility query, waiting period,
+or warning. A recent or unknown verification time does not disable confirmation;
+the dialog still handles an in-flight close and server errors. Closing preserves
+accepted assignments and their ability to finish work and verify posts.
 
 ### The creator home
 
@@ -224,35 +254,89 @@ or analytics. Campaign detail routes use a compact global navigation rail withou
 changing the saved sidebar preference. The global company Analytics item remains
 disabled; this page covers one campaign.
 
-This first hi-fi implementation uses **sample data**, labeled on the page. The
-campaign name and access check are live; analytics amounts, budget, creators,
-opportunities, posts, and history are synthetic and never saved to Convex. The
-Preview data selector switches populated and empty states. There are no provider
-calls or analytics mutations, and refresh is not connected to X.
+The campaign content surface carries the page shadow beside the secondary navigation.
+Analytics uses the sandbox's bundled Host Grotesk font (including portaled dialogs),
+with its SIL Open Font License in `public/fonts/host-grotesk/`. Other routes retain
+the app's Google Fonts build.
 
-`features/campaigns/analytics/types.ts` defines the presentation contract and
-`sample-data.ts` supplies a coherent dataset whose post, opportunity, daily metric,
-and weekly spending totals reconcile. Amounts are minor units. Campaign performance
-shows daily activity; individual post history shows cumulative metrics. Spend range
-selection covers the past 4, 6, or 12 weeks; summary cards cover the whole sample
-campaign. Opportunities with no posts remain in breakdown tables. Projections are
-intentionally absent from the current design.
+Analytics now reads `campaignAnalytics.overview`, `spendHistory`,
+`performanceHistory`, `listPosts`, and `getPost`. Summary cards and opportunity
+breakdowns come from the campaign overview, independently of the current posts
+page. The UI retains the sandbox's three cards, performance chart, post
+columns, and detail dialog; no sample selector or simulated refresh runs in the
+application. Sample data is kept only for isolated tests.
 
-Posts support combined search and creator filtering, sortable Assignment/Creator/
-Opportunity/Date posted/Views/Spent columns, and a row-opened detail dialog. Details
-include a media placeholder, creator/caption, metric chart, tracking period, and
-spend/payment-cap breakdown. Sample posts have no real external links or media;
-assignment, X, link-copy, and dispute actions stay disabled. Copy post ID copies the
-explicitly synthetic ID. The shared workspace retains the campaign edit/end actions
-and the post-creation introduction from the campaign flow. Empty-post campaigns
-omit search and table controls; no-match
-search results preserve filters and offer a clear action.
+Spent is the gross amount of successful transfers, including payments for replaced
+posts. Each opportunity's **Budget used** bar divides its successful payments by
+the shared campaign budget. Performance uses current verified active posts, retaining
+their last stored counters after regular collection ends. Missing counters and
+unavailable payment-component splits display as unavailable, not zero. Partial
+results are labeled rather than silently treated as complete campaign totals.
+Incomplete payment reads show **—** for overview and opportunity amounts and hide
+their budget progress. The Posts table also shows **—** for
+unestablished spend totals and sorts those rows last in either direction. Posts
+proven to have no successful transfers still show **$0**. Opening a post reads its
+payments separately, so its detail may establish an amount unavailable in the list.
+If that payment read is incomplete too, the detail hides payment-cap progress and
+shows unavailable amounts. A partial metric-history read alone does not hide known
+spend. Weekly spend with omitted or undated transfers shows **Spend history
+unavailable**, not a zero total or **No spend yet**.
 
-Desktop/mobile browser tests render the same components against isolated fixtures;
-they do not verify live X metrics or financial data. Campaign aggregation queries,
-historical engagement collection, and real post actions remain separate work. Do
-not calculate real totals by adding up a single paginated result or substitute
-these samples for API data.
+Amounts are currency minor units. Spend range selection covers the past 4, 6, or
+12 UTC weeks; summary cards cover the campaign's full retained payment history.
+Performance shows cumulative totals by day, carrying each known counter forward
+until another observation replaces it. Finished collection windows remain flat.
+The chart heading shows the current recorded total, not a sum of its daily points.
+A post chart shows cumulative readings at their actual observation times. Unknown
+history stays unavailable; regressing view readings leave a gap until the prior
+observed level is recovered, without changing the saved provider or earnings evidence.
+Metric freshness is based on persisted observations, not when a user opens the page.
+The label ages automatically: **Updated just now** for the first 10 minutes,
+then completed 10-minute steps until an hour, whole hours until 24 hours,
+days until 7 days, weeks until 30 days, months until 365 days, and years after that.
+Months use 30 days and years use 365 days, matching the app's relative-time convention.
+The timestamp is plain text with no refresh button or reload icon. Viewing Analytics
+does not call X. Convex subscriptions update the saved totals, timestamp, and charts
+after scheduled collection. Each post collects for 32 elapsed days from its first
+verification, even when its campaign is closed. The overview supplies
+`trackingStopped` for persisted ineligibility and `trackingEndsAt` for the latest
+eligible post deadline. The client uses its ticking clock to switch the label to
+a fixed UTC date once all those windows have ended, for example **Updated last at
+January 12th 2026**. This is the saved Analytics observation date, not the campaign's
+closing date. A truncated overview cannot establish that every post has stopped
+tracking. Missing observations retain their unavailable/empty state instead of
+inventing a date. Pausing or closing a campaign does not shorten a post's window;
+older posts can finish collection while the campaign remains open. Projections
+remain absent from the current sandbox design.
+
+Post details show the time remaining in that post's own 32-day collection window,
+or **Tracking ended** after collection stops. Unknown original verification times
+remain unavailable rather than starting a new countdown. This does not change
+the separate 30-day earnings calculation window.
+
+Posts have server-backed search, creator filtering, sorting, and pagination. Search
+is trimmed and lowercased before validation. More than 200 normalized characters
+shows an inline error and skips the query, keeping the field editable; correcting
+the search resumes results from the first page. Opening
+a row fetches its current detail separately. Saved submission media uses the existing
+private media reader. View post on X and copy actions use the real post URL/ID.
+**View assignment details** opens read-only submission history in the sandbox's
+two-column layout: saved caption/video and review status, beside the creator's note
+and recorded review feedback. It uses company-authorized `submissions.get` and
+`submissions.list` reads, initially selecting the exact submission linked to the post.
+Earlier rounds load on demand; absolute round numbers appear only once the complete
+history is known. Notes use their stored submission/review timestamps. Review author
+types are labeled accurately rather than assuming the current viewer wrote the feedback.
+Private videos and profile photos use the existing authorized media readers.
+Company admins can open the existing evidence/dispute flow with the assignment and post already
+selected. Other members can read details but cannot open a dispute. Every operation
+still enforces its own server permissions.
+
+Empty, loading, error/retry, missing-history, partial, and no-match states have
+separate UI treatments. Desktop/mobile browser tests use isolated live-shaped
+Convex fixtures, including permissions and pagination. These screenshots verify UI
+behavior, not live X or Stripe delivery. Backend tests cover actual aggregation,
+ownership, historical-payment retention, and metric ingestion.
 
 ### Company settings
 
@@ -396,11 +480,16 @@ For example:
 
 ```tsx
 import { api } from "@convex/_generated/api";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 
 const opportunity = useQuery(api.opportunities.get, { opportunityId });
 ```
 
 When we call `useQuery`, Convex establishes a real-time subscription over a WebSocket. Any changes to the underlying data automatically update subscribed components. This means we don't need to manually refetch data, invalidate caches, or implement polling to keep the UI up to date.
+
+All reads (`useQuery`, `useQueries`, `usePaginatedQuery`) come from `convex-helpers/react/cache/hooks`, never `convex/react`; ESLint enforces this. `ConvexClientProvider` wraps the app in a `ConvexQueryCacheProvider`, which keeps a query subscribed for 5 minutes (`expiration`) after its last component unmounts, so navigating back shows data immediately and that data is live, not stale. The cost is server re-runs when the data changes, plus memory. At most 200 idle queries are kept (`maxIdleEntries`); when full, a newly released query is dropped immediately rather than evicting the oldest, so keep the cap well above what a heavy page subscribes to.
+
+One exception: a read inside an `ErrorBoundary` whose retry button remounts it. The cache keeps a failed query subscribed, so the remount gets the same error back and the query never runs again. Read those with `convex/react` and an `eslint-disable-next-line no-restricted-imports` comment that says why. This only works if nothing else reads the same query and args through the cache, because the Convex client shares one subscription per query and args.
 
 ### Working with queries
 
@@ -412,19 +501,24 @@ When we call `useQuery`, Convex establishes a real-time subscription over a WebS
 | How do we handle pagination?                                               | Use `usePaginatedQuery`. Our backend list queries use cursor-based pagination, and cursors are tied to the filters that generated them. Whenever filters change, we need to reset pagination. |
 
 Queries that page through convex-helpers streams (`stream(...).paginate()`, such as
-`opportunities.discover`) need `usePaginatedQuery` from `convex-helpers/react`. It
-reruns each loaded page pinned to its end cursor. The `convex/react` hook doesn't, so
-when rows move between pages, as a rescore after a profile edit does, pages overlap
-or skip rows.
+`opportunities.discover`) need `customPagination: true`. It reruns each loaded page
+pinned to its end cursor. Without it, when rows move between pages, as a rescore after
+a profile edit does, pages overlap or skip rows. Plain `paginate()` queries don't need it.
+On remount, only the first page is restored from the cache; pages loaded with `loadMore`
+are fetched again as the user scrolls.
 
 For example, we could create a custom hook to standardize pagination behavior across opportunity feeds:
 
 ```ts
 // features/opportunities/hooks/use-opportunity-feed.ts
-import { usePaginatedQuery } from "convex-helpers/react";
+import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
 
 export function useOpportunityFeed() {
-  return usePaginatedQuery(api.opportunities.discover, {}, { initialNumItems: 20 });
+  return usePaginatedQuery(
+    api.opportunities.discover,
+    {},
+    { initialNumItems: 20, customPagination: true },
+  );
 }
 ```
 
@@ -433,6 +527,8 @@ export function useOpportunityFeed() {
 We use `useMutation` for operations that modify application data.
 
 The exceptions are signing in and signing out, which use server actions defined in `app/auth/actions.ts`. The forms call them through `useAuthForm` (`features/auth/hooks/`), which checks the same field rules (`features/auth/lib/rules.ts`) in the browser before submitting. After a sign-in succeeds, the hook reloads AuthKit's client state before navigating, so Convex sees the new session, then navigates to `next` — the page the user was sent to log in from, validated by `safeNext` and carried through the verify-email step and Google sign-in — or home (`/`, signed-in only). Password-reset links always land home.
+
+When a session expires on an open page, `ConvexAuthProvider` (`features/auth/components/`) handles the failed token refresh. Telling a dead session from a passing failure takes a server round trip: AuthKit's `refreshAccessTokenAction` reports a rate limit and a session WorkOS has finished with as the same error string, so the message alone can never sign anyone out. The provider retries through the `retryRefresh` action in `app/auth/session.ts`, which calls `refreshSession` directly and reads `isTransient` off the `TokenRefreshError` the SDK throws. Only a terminal verdict ends the session, with a full page load to `/login` and the current page as `next`; a retry that succeeds just carries on. If the refresh never got an answer (offline, or a server error), it keeps the user signed in and retries when the browser comes back online and every 30 seconds. If the refresh fails three times in a row while the browser is online, the page reloads instead: after a deploy, Next.js changes server action IDs, so an open tab's refresh keeps failing until it loads the new code. `useSessionStatus` (`active`, `reconnecting` or `ended`) lets the shell say which is happening instead of showing a sign-in button. Unsaved form input is lost on that redirect.
 
 The email-verification form keeps its code in local controlled state through the
 verification action and AuthKit session refresh. The code and submit button are

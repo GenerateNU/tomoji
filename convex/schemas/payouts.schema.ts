@@ -67,6 +67,12 @@ export const payoutsTable = defineTable({
     "reviewRequestedAt",
   ])
   .index("by_campaignId_and_reviewRequestedAt", ["campaignId", "reviewRequestedAt"])
+  .index("by_campaignId_and_paymentStatus_and_transferredAt", [
+    "campaignId",
+    "paymentStatus",
+    "transferredAt",
+  ])
+  .index("by_postId_and_paymentStatus", ["postId", "paymentStatus"])
   .index("by_campaignId_and_approvalStatus_and_reviewRequestedAt", [
     "campaignId",
     "approvalStatus",

@@ -21,14 +21,8 @@ describe("payout approval cron", () => {
   });
 });
 
-describe("campaign deadline cron", () => {
-  test("runs the internal campaign deadline mutation at :00 and :30 UTC", () => {
-    expect(crons.crons["close expired campaigns"]).toEqual({
-      name: "campaigns:closeExpired",
-      args: [{}],
-      schedule: { type: "cron", cron: "0,30 * * * *" },
-    });
-  });
+test("campaigns have no automatic deadline closure", () => {
+  expect(Object.values(crons.crons).map((job) => job.name)).not.toContain("campaigns:closeExpired");
 });
 
 describe("opportunity deadline cron", () => {

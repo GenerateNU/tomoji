@@ -1,7 +1,7 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { useRef, useState, type RefObject } from "react";
 import { Panel } from "@/components/panel";
 import { ProgressRing } from "@/components/progress-ring";

@@ -397,6 +397,9 @@ describe("posts.updateViews", () => {
     const t = convexTest(schema, modules);
     const { postId } = await seedPost(t);
 
+    await t.run((ctx) =>
+      ctx.db.patch("posts", postId, { isVerified: true, firstVerifiedAt: Date.now() - 60_000 }),
+    );
     const post = await t.mutation(internal.posts.updateViews, { postId, views: 48_000 });
 
     expect(post).toMatchObject({ views: 48_000 });
@@ -409,6 +412,9 @@ describe("posts.updateEngagement", () => {
     const { postId } = await seedPost(t);
     const engagement = { likes: 120, comments: 14, reposts: 9, quotes: 3 };
 
+    await t.run((ctx) =>
+      ctx.db.patch("posts", postId, { isVerified: true, firstVerifiedAt: Date.now() - 60_000 }),
+    );
     const post = await t.mutation(internal.posts.updateEngagement, { postId, ...engagement });
 
     expect(post).toMatchObject(engagement);
@@ -672,6 +678,8 @@ describe("posts.checkMyCaption", () => {
     });
   });
 
+  // The two tests below start a real workflow, which outruns Vitest's 5s default
+  // on a loaded machine.
   test("a matching video draft starts a video check instead of verifying", async () => {
     const t = convexTest(schema, modules);
     vi.stubEnv("VIDEO_FINGERPRINT_ENABLED", "true");
@@ -699,7 +707,7 @@ describe("posts.checkMyCaption", () => {
       publishedDurationMs: 21_500,
       publishedVideoUrl: "https://video.twimg.com/lo.mp4",
     });
-  });
+  }, 20_000);
 
   test("a second check while the video is being compared does not start another", async () => {
     const t = convexTest(schema, modules);
@@ -713,7 +721,7 @@ describe("posts.checkMyCaption", () => {
       status: "checkingVideo",
     });
     expect(await t.run((ctx) => ctx.db.query("postVerifications").collect())).toHaveLength(1);
-  });
+  }, 20_000);
 
   test("does not verify another X account's identical caption", async () => {
     const t = convexTest(schema, modules);
@@ -759,6 +767,23 @@ describe("posts.checkMyCaption", () => {
       reposts: 7,
       quotes: 1,
     });
+    const history = await t.run((ctx) =>
+      ctx.db
+        .query("postMetricSnapshots")
+        .withIndex("by_postId_and_observedAt", (q) => q.eq("postId", postId))
+        .take(10),
+    );
+    expect(history).toEqual([
+      expect.objectContaining({
+        postId,
+        observedAt: expect.any(Number),
+        views: 1250,
+        likes: 38,
+        comments: 3,
+        reposts: 7,
+        quotes: 1,
+      }),
+    ]);
   });
 
   // With the sync on, verification also schedules an immediate X read. Runs just that

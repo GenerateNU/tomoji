@@ -119,7 +119,6 @@ const REASONS: Record<string, string> = {
   campaign_closed: "Its campaign has ended.",
   invalid_deadline: "Its deadline has passed. Edit the deadline first.",
   opportunity_expired: "Its deadline has passed.",
-  deadline_after_campaign_end: "Its deadline is after the campaign ends. Edit the deadline first.",
   deliverables_required: "It needs at least one deliverable before it can go live.",
   ai_review_criteria_required: "Every deliverable needs review criteria while AI review is on.",
   opportunity_not_removable: "Only an unused draft can be deleted.",

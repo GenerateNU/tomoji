@@ -20,6 +20,12 @@ vi.mock("@aws-sdk/s3-request-presigner", () => ({
 }));
 const modules = import.meta.glob("../**/*.ts");
 
+// These tests drive real workflows and poll for them with `vi.waitUntil`, whose
+// budget below is longer than Vitest's 5s default. Without this the test is
+// killed before its own wait can finish, and a loaded machine reports a bare
+// "Test timed out" instead of what the workflow was stuck on.
+vi.setConfig({ testTimeout: 20_000 });
+
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubEnv("AI_REVIEW_ENABLED", "false");

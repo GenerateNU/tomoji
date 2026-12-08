@@ -1,6 +1,9 @@
 "use client";
 
 import { useState } from "react";
+import { api } from "@convex/_generated/api";
+import type { Id } from "@convex/_generated/dataModel";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { BarChart } from "@/components/charts/bar-chart";
 import { SelectField } from "@/components/select-field";
 import {
@@ -13,25 +16,42 @@ import {
 } from "@/components/ui/table";
 import {
   AnalyticsEmpty,
+  AnalyticsLoading,
+  AnalyticsPartial,
   AnalyticsStat,
   BudgetProgress,
   chartCeiling,
   useAnalyticsSort,
   weekLabel,
 } from "./analytics-shared";
-import { formatCount, formatMoney, groupOpportunities, summarizePosts } from "./data";
-import type { CampaignAnalyticsData } from "./types";
+import { formatMetric, formatMoney, formatAmount, spendRange } from "./data";
+import type { AnalyticsOverview } from "./api-types";
 
-const RANGES = [4, 6, 12].map((weeks) => ({ value: String(weeks), label: `Past ${weeks} weeks` }));
+const RANGES = [4, 6, 12].map((weeks) => ({
+  value: String(weeks),
+  label: `Past ${weeks} weeks`,
+}));
 
-export function SpendTab({ data }: { data: CampaignAnalyticsData }) {
+export function SpendTab({
+  campaignId,
+  overview: data,
+  now,
+}: {
+  campaignId: Id<"campaigns">;
+  overview: AnalyticsOverview;
+  now: number;
+}) {
   const [weeks, setWeeks] = useState("6");
-  const totals = summarizePosts(data.posts);
-  const history = [...data.history].sort((a, b) => a.at - b.at);
-  const points = history.slice(-Number(weeks));
-  const lastWeek = history.at(-1)?.spentAmount ?? 0;
-  const hasSpend = points.some((point) => point.spentAmount > 0);
-  const money = (amount: number) => formatMoney(amount, data.currency);
+  const totals = data;
+  const history = useQuery(api.campaignAnalytics.spendHistory, {
+    campaignId,
+    ...spendRange(now, Number(weeks)),
+  });
+  const points = history?.points ?? [];
+  const lastWeek = points.at(-1)?.spentAmount ?? null;
+  const hasSpend = points.some((point) => point.spentAmount !== null && point.spentAmount > 0);
+  const hasMissingSpend = history?.isPartial || points.some((point) => point.spentAmount === null);
+  const money = (amount: number | null) => formatAmount(amount, data.currency);
   const axisMoney = (amount: number) =>
     new Intl.NumberFormat("en-US", {
       style: "currency",
@@ -40,15 +60,20 @@ export function SpendTab({ data }: { data: CampaignAnalyticsData }) {
       maximumFractionDigits: 1,
     }).format(amount / 100);
   const maximum = chartCeiling(points.map((point) => point.spentAmount));
-  const paidPosts = data.posts.filter((post) => post.baseAmount > 0);
-  const baseDetail = `across ${paidPosts.length} ${paidPosts.length === 1 ? "post" : "posts"}`;
-  const opportunities = useAnalyticsSort(groupOpportunities(data.posts, data.opportunities), {
+  const baseDetail =
+    data.spentAmount === null
+      ? "Payment data unavailable"
+      : `across ${data.paidPostCount} ${data.paidPostCount === 1 ? "post" : "posts"}`;
+  const opportunities = useAnalyticsSort(data.opportunities, {
     title: (row) => row.title,
     creators: (row) => row.creatorCount,
     base: (row) => row.baseAmount,
     cpm: (row) => row.cpmAmount,
     spent: (row) => row.spentAmount,
-    budget: (row) => (row.budgetAmount > 0 ? row.spentAmount / row.budgetAmount : null),
+    budget: (row) =>
+      row.spentAmount !== null && data.budgetAmount > 0
+        ? row.spentAmount / data.budgetAmount
+        : null,
   });
 
   return (
@@ -70,7 +95,11 @@ export function SpendTab({ data }: { data: CampaignAnalyticsData }) {
           label="CPM earnings"
           value={money(totals.cpmAmount)}
           detail={
-            totals.metrics.views > 0 ? `${formatCount(totals.metrics.views)} views` : "no views yet"
+            totals.metrics.views === null
+              ? "Views unavailable"
+              : totals.metrics.views > 0
+                ? `${formatMetric(totals.metrics.views)} views`
+                : "no views yet"
           }
         />
       </div>
@@ -88,8 +117,14 @@ export function SpendTab({ data }: { data: CampaignAnalyticsData }) {
             className="w-full sm:w-50 sm:shrink-0 [&>label]:sr-only"
           />
         </div>
-        <p className="text-body text-gray-950">{money(lastWeek)} spent this week</p>
-        {hasSpend ? (
+        <p className="-mt-3 text-body text-gray-500">
+          <span className="text-gray-950">{history === undefined ? "—" : money(lastWeek)}</span>{" "}
+          spent this week
+        </p>
+        {history?.isPartial && <AnalyticsPartial />}
+        {history === undefined ? (
+          <AnalyticsLoading compact />
+        ) : hasSpend ? (
           <BarChart
             fluidBars
             compactLabels
@@ -101,14 +136,18 @@ export function SpendTab({ data }: { data: CampaignAnalyticsData }) {
             yLabels={[axisMoney(maximum), axisMoney(maximum / 2), axisMoney(0)]}
             min={0}
             max={maximum}
-            format={money}
+            format={(amount) => formatMoney(amount, data.currency)}
             seriesLabel={`Spend (${data.currency})`}
             className="p-0 shadow-none!"
           />
         ) : (
           <AnalyticsEmpty
-            title="No spend yet"
-            detail="Weekly spend shows up once creators’ posts go live."
+            title={hasMissingSpend ? "Spend history unavailable" : "No spend yet"}
+            detail={
+              hasMissingSpend
+                ? "Complete payment records are needed to show weekly spend."
+                : "Weekly spend appears once creators are paid."
+            }
           />
         )}
       </section>
@@ -142,7 +181,7 @@ export function SpendTab({ data }: { data: CampaignAnalyticsData }) {
           </TableHeader>
           <TableBody>
             {opportunities.rows.map((row) => (
-              <TableRow key={row.id}>
+              <TableRow key={row.id ?? "unattributed"}>
                 <TableCell title={row.title}>{row.title}</TableCell>
                 <TableCell>{row.creatorCount}</TableCell>
                 <TableCell>{money(row.baseAmount)}</TableCell>
@@ -151,7 +190,7 @@ export function SpendTab({ data }: { data: CampaignAnalyticsData }) {
                 <TableCell type="custom">
                   <BudgetProgress
                     spent={row.spentAmount}
-                    budget={row.budgetAmount}
+                    budget={data.budgetAmount}
                     label={`${row.title} budget used`}
                   />
                 </TableCell>

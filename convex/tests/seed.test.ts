@@ -4,6 +4,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import type { TableNames } from "../_generated/dataModel";
 import schema from "../schema";
+import { getCreatorViewActivity } from "../models/creatorActivity";
 import { notificationTargetKind } from "../schemas/notifications.schema";
 import { expectApiError, seedUser } from "./helpers";
 
@@ -36,13 +37,21 @@ test("seeds demo tables without earnings evidence and preserves existing data on
   // Synthetic demo posts have no verified earnings clock or X observations, and
   // their videos were never uploaded, so there is nothing to transcribe. Keep
   // those tables empty rather than inventing payable earnings evidence.
+  // The workspace seed must not claim ownership in the separate Analytics demo registry.
+  //
+  // `postViewSnapshots` is the exception: it is seeded, because the creator's
+  // activity grid reads it and an empty grid shows nothing of the feature. Those
+  // readings are display evidence only, and stay inert while the tables below
+  // stay empty. Anyone who later backfills earnings against seeded data would
+  // turn them into inputs, so that backfill has to exclude the demo posts.
   expect(tables.filter((_, index) => counts[index] === 0).sort()).toEqual([
+    "analyticsDemoSeeds",
     "deliverableEarnings",
     "earningCalculations",
     "earningsSchedules",
     "mediaTranscripts",
+    "postMetricSnapshots",
     "postVerifications",
-    "postViewSnapshots",
   ]);
   expect(first.created).toBe(true);
 
@@ -57,6 +66,37 @@ test("seeds demo tables without earnings evidence and preserves existing data on
         .unique(),
     ),
   ).not.toBeNull();
+});
+
+test("the seeded readings give the creator's activity grid a history to draw", async () => {
+  vi.stubEnv("TOMOJI_DEV_SEED", "true");
+  const t = convexTest(schema, modules);
+  const { creatorId } = await t.mutation(internal.seed.run, {});
+  const now = Date.now();
+
+  const activity = await t.run(
+    async (ctx) =>
+      await getCreatorViewActivity(ctx, creatorId, {
+        from: now - 90 * 86_400_000,
+        to: now + 86_400_000,
+        timeZone: "UTC",
+      }),
+  );
+
+  // Enough days to fill a grid, and the gaps in the seeded history are real
+  // gaps: fewer days came back than the window covers.
+  expect(activity.days.length).toBeGreaterThan(60);
+  expect(activity.days.length).toBeLessThan(90);
+  expect(activity.isPartial).toBe(false);
+  // Growth tapers, so no single day accounts for the whole count.
+  const total = activity.days.reduce((sum, day) => sum + day.newViews, 0);
+  expect(total).toBeGreaterThan(0);
+  expect(Math.max(...activity.days.map((day) => day.newViews))).toBeLessThan(total / 4);
+
+  // The second post goes up partway through the window, so the grid actually
+  // exercises the per-post average instead of echoing each day's total.
+  const measured = new Set(activity.days.map((day) => day.postsMeasured));
+  expect(measured).toEqual(new Set([1, 2]));
 });
 
 test("dev sign-ins see the same linked fixtures across creator and company screens", async () => {
@@ -193,13 +233,17 @@ test("reset preserves a campaign with the same name when it has no seed marker",
       description: campaign.description,
       status: campaign.status,
       budgetCents: campaign.budgetCents,
-      startsAt: campaign.startsAt,
     });
   });
+
+  expect(await t.run((ctx) => ctx.db.query("postViewSnapshots").collect())).not.toHaveLength(0);
 
   expect(await t.mutation(internal.seed.clearDemo, {})).toMatchObject({ campaigns: 1 });
   expect(await t.run((ctx) => ctx.db.get("campaigns", campaignId))).toBeNull();
   expect(await t.run((ctx) => ctx.db.get("campaigns", unrelated))).not.toBeNull();
+  // The seeded reading history goes with the post it describes, so reseeding
+  // does not pile up rows pointing at posts that no longer exist.
+  expect(await t.run((ctx) => ctx.db.query("postViewSnapshots").collect())).toHaveLength(0);
 });
 
 test("seeds every notification type whose page exists, with a target that exists", async () => {

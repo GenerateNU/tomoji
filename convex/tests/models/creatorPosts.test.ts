@@ -28,7 +28,12 @@ const NOW = Date.UTC(2026, 10, 20, 12);
 async function seedMyPost(
   t: TestConvex,
   fixture: AssignmentFixture,
-  fields: { postedAt: number; caption?: string; views?: number; likes?: number } = {
+  fields: {
+    postedAt: number;
+    caption?: string;
+    views?: number;
+    likes?: number;
+  } = {
     postedAt: NOW,
   },
 ): Promise<Id<"posts">> {
@@ -43,7 +48,9 @@ async function seedMyPost(
       likes: fields.likes,
     });
     if (fields.caption !== undefined) {
-      await ctx.db.patch("submissions", post.submissionId, { caption: fields.caption });
+      await ctx.db.patch("submissions", post.submissionId, {
+        caption: fields.caption,
+      });
     }
   });
   return postId;
@@ -56,7 +63,11 @@ async function seedOtherCreatorPost(t: TestConvex) {
     orgId: "org_other",
   });
   const creatorId = await seedCreatorId(t, "other-creator");
-  const assignmentId = await seedAssignment(t, { opportunityId, creatorId, status: "active" });
+  const assignmentId = await seedAssignment(t, {
+    opportunityId,
+    creatorId,
+    status: "active",
+  });
   const postId = await seedPost(t, assignmentId);
   return {
     postId,
@@ -83,7 +94,10 @@ describe("posts.listMine", () => {
   test("lists the caller's active posts newest first with their brief and earnings", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t);
-    const older = await seedMyPost(t, fixture, { postedAt: NOW - 3 * DAY, views: 1_200 });
+    const older = await seedMyPost(t, fixture, {
+      postedAt: NOW - 3 * DAY,
+      views: 1_200,
+    });
     const newer = await seedMyPost(t, fixture, {
       postedAt: NOW - DAY,
       caption: "Shipping with Driftwood",
@@ -119,7 +133,11 @@ describe("posts.listMine", () => {
       earnings: 2_000,
     });
     expect(result.posts[0].mediaId).toBeDefined();
-    expect(result.posts[1]).toMatchObject({ postId: older, earnings: 0, views: 1_200 });
+    expect(result.posts[1]).toMatchObject({
+      postId: older,
+      earnings: 0,
+      views: 1_200,
+    });
     expect(result.posts[1]).not.toHaveProperty("likes");
     expect(result.metricsUpdatedAt).toBe(NOW);
   });
@@ -168,7 +186,10 @@ describe("posts.getMine", () => {
   test("returns the post with its agreed terms and earnings over time", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t);
-    const postId = await seedMyPost(t, fixture, { postedAt: NOW - 5 * DAY, views: 4_000 });
+    const postId = await seedMyPost(t, fixture, {
+      postedAt: NOW - 5 * DAY,
+      views: 4_000,
+    });
     await seedPayout(t, fixture.assignmentId, {
       postId,
       amount: 300,
@@ -226,7 +247,9 @@ describe("posts.viewHistory", () => {
     await seedSnapshot(t, second, NOW - DAY, 250);
     await seedSnapshot(t, second, NOW, 400);
 
-    const history = await fixture.asCreator.query(api.posts.viewHistory, { from });
+    const history = await fixture.asCreator.query(api.posts.viewHistory, {
+      from,
+    });
 
     expect(history).toEqual({
       total: 1_000,
@@ -254,6 +277,13 @@ describe("posts.viewHistory", () => {
       const t = convexTest(schema, modules);
       const fixture = await seedAssignmentFixture(t);
       const postId = await seedMyPost(t, fixture, { postedAt: NOW - 2 * DAY });
+      // Refreshes only save counts for a verified post inside its analytics window.
+      await t.run((ctx) =>
+        ctx.db.patch("posts", postId, {
+          isVerified: true,
+          firstVerifiedAt: NOW - 2 * DAY,
+        }),
+      );
       for (const [at, likes] of [
         [NOW - DAY, 40],
         [NOW, 25],
@@ -308,7 +338,11 @@ describe("posts.viewHistory", () => {
     await seedSnapshot(t, theirs, NOW, 9_000);
 
     await expectApiError(
-      () => fixture.asCreator.query(api.posts.viewHistory, { from: null, postId: theirs }),
+      () =>
+        fixture.asCreator.query(api.posts.viewHistory, {
+          from: null,
+          postId: theirs,
+        }),
       "not_found",
     );
     expect(await fixture.asCreator.query(api.posts.viewHistory, { from: null })).toEqual({

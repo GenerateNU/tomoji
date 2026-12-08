@@ -51,6 +51,7 @@ let session = {
   profileLoading: parameters.get("profile") === "loading",
   statsLoading: parameters.get("stats") === "loading",
   stats: parameters.get("stats") ?? "",
+  activity: parameters.get("activity") ?? "",
   failedQuery: parameters.get("failedQuery") ?? "",
   // The creator's Stripe account status, `notStarted` unless the URL names one.
   stripe: parameters.get("stripeStatus") ?? "notStarted",
@@ -293,6 +294,19 @@ function queryResult(reference: FunctionReference<"query">, args: unknown) {
     return session.stats === "none"
       ? { posts: 0, averageLikes: null }
       : { posts: 128, averageLikes: 1_422 };
+  }
+  if (name === "creators:myViewActivity") {
+    if (session.role !== "creator" || !session.synced || session.userLoading) {
+      throw new Error("Only a synced creator must request creators.myViewActivity");
+    }
+    if (session.activity === "loading") return undefined;
+    // Dates are relative to the fixture's own clock; the grid's own spec pins
+    // one and asserts the layout. Here it only has to render.
+    const today = new Date().toISOString().slice(0, 10);
+    return {
+      days: session.activity === "none" ? [] : [{ date: today, postsMeasured: 2, newViews: 340 }],
+      isPartial: false,
+    };
   }
   if (name === "creators:completion") {
     return session.profileLoading

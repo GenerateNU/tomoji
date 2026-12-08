@@ -302,6 +302,61 @@ async function seedOpportunity(
   return { opportunityId, deliverableId, reviewCriteria };
 }
 
+/**
+ * The demo creator's two posts. The second went up long after the first, so the
+ * older weeks of the activity grid have one post behind them and the recent
+ * weeks have two. That gap is what makes the per-post average read differently
+ * from the day's total.
+ */
+const demoPosts = [
+  {
+    slug: "launch-recap",
+    task: "Share the finished prototype",
+    days: 84,
+    views: 12_500,
+    likes: 430,
+    comments: 24,
+    reposts: 61,
+    quotes: 9,
+    unread: [61, 60, 23],
+  },
+  {
+    slug: "behind-the-build",
+    task: "Show how it came together",
+    days: 35,
+    views: 4_200,
+    likes: 190,
+    comments: 11,
+    reposts: 27,
+    quotes: 4,
+    unread: [12],
+  },
+] as const;
+
+type DemoPost = (typeof demoPosts)[number];
+
+/**
+ * A daily reading history for a demo post: fast early growth that tapers off,
+ * with a few days missing so the activity grid shows what an unread day looks
+ * like next to a quiet one. Deterministic, so reseeding writes the same rows.
+ *
+ * These are display evidence only. The demo posts have no earnings clock, so
+ * nothing here is payable; see the note in the seed test.
+ */
+function demoViewReadings(now: number, post: DemoPost): { observedAt: number; views: number }[] {
+  const curve = (elapsed: number) => 1 - Math.exp(-3.2 * elapsed);
+  const readings = [];
+  for (let daysAgo = post.days; daysAgo >= 0; daysAgo -= 1) {
+    if (post.unread.includes(daysAgo as never)) continue;
+    const share = curve((post.days - daysAgo) / post.days) / curve(1);
+    readings.push({
+      observedAt: now - daysAgo * dayMs,
+      views: Math.round(post.views * share),
+    });
+  }
+  return readings;
+}
+
 /** The records one scenario created, for notifications that point at them. */
 type ScenarioRecords = {
   title: string;
@@ -451,24 +506,56 @@ async function seedScenario(
   }
 
   if (scenario.stage === "posted") {
-    // Explicitly synthetic: the status and metrics are examples, not fetched from X.
-    const postId = await ctx.db.insert("posts", {
-      submissionId,
-      campaignId: campaign._id,
-      creatorId: creator._id,
-      url: "https://tomoji-seed.example/posts/launch-recap",
-      xPostId: `fixture-${submissionId}`,
-      isActive: true,
-      isVerified: true,
-      captionCheck: "match",
-      postedAt: now,
-      views: 12_500,
-      viewsUpdatedAt: now,
-      likes: 430,
-      comments: 24,
-      reposts: 61,
-      quotes: 9,
-    });
+    // Explicitly synthetic: the statuses and metrics are examples, not fetched from X.
+    let postId: Id<"posts"> | undefined;
+    for (const [index, demo] of demoPosts.entries()) {
+      // The first post hangs off the scenario's own submission; each later one
+      // needs its own deliverable, since a submission carries a single post.
+      let postSubmissionId = submissionId;
+      if (index > 0) {
+        const extraDeliverableId = await ctx.db.insert("deliverables", {
+          opportunityId,
+          createdBy: campaign.createdBy,
+          title: demo.task,
+          description: `${demo.task}. Keep the walkthrough under one minute.`,
+          reviewCriteria,
+        });
+        postSubmissionId = await ctx.db.insert("submissions", {
+          ...draft,
+          ...review,
+          deliverableId: extraDeliverableId,
+          status: "approved",
+        });
+      }
+      const demoPostId = await ctx.db.insert("posts", {
+        submissionId: postSubmissionId,
+        campaignId: campaign._id,
+        creatorId: creator._id,
+        url: `https://tomoji-seed.example/posts/${demo.slug}`,
+        xPostId: `fixture-${postSubmissionId}`,
+        isActive: true,
+        isVerified: true,
+        captionCheck: "match",
+        postedAt: now - demo.days * dayMs,
+        views: demo.views,
+        viewsUpdatedAt: now,
+        likes: demo.likes,
+        comments: demo.comments,
+        reposts: demo.reposts,
+        quotes: demo.quotes,
+      });
+      postId ??= demoPostId;
+      // Gives the creator's activity grid a history to draw.
+      for (const reading of demoViewReadings(now, demo)) {
+        await ctx.db.insert("postViewSnapshots", {
+          postId: demoPostId,
+          ...reading,
+          sourceKey: `demo-metrics:${demo.slug}:${reading.observedAt}`,
+          receivedAt: reading.observedAt,
+        });
+      }
+    }
+    if (postId === undefined) throw new Error("demoPosts must not be empty");
     await createPayout(ctx, {
       assignmentId,
       postId,
@@ -834,7 +921,6 @@ export const run = internalMutation({
       description: "A collection of creator tutorials for the Northstar Studio launch.",
       status: "open",
       budgetCents: 900_000,
-      startsAt: now - dayMs,
     });
     const demoProfile = await seedDemoProfile(ctx, now);
     const signals = isSyntheticCreator
@@ -1123,6 +1209,15 @@ export const clearDemo = internalMutation({
               .collect();
             for (const row of postDisputes) removed.disputes.add(row._id);
             await drop("disputes", postDisputes);
+            // The demo post carries a seeded reading history; without this the
+            // rows outlive the post they describe.
+            await drop(
+              "postViewSnapshots",
+              await ctx.db
+                .query("postViewSnapshots")
+                .withIndex("by_postId_and_observedAt", (q) => q.eq("postId", postId))
+                .collect(),
+            );
           }
           await drop("posts", posts);
         }
@@ -1588,7 +1683,6 @@ export const seedReviewQueue = internalMutation({
         description: plan.description,
         status: "open",
         budgetCents: 500_000,
-        startsAt: now - 30 * dayMs,
       });
       const deadline =
         Math.ceil((now + (14 + campaignIndex) * dayMs) / HALF_HOUR_MS) * HALF_HOUR_MS;

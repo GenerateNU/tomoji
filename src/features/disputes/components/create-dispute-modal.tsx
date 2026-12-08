@@ -25,16 +25,24 @@ type Errors = Partial<Record<"assignment" | "title" | "description" | "evidence"
 
 type Upload = ReturnType<typeof createMediaUpload>;
 
+export type DisputeTarget = {
+  assignmentId: Id<"assignments">;
+  postId?: Id<"posts">;
+  label: string;
+};
+
 export type CreatedDispute = { disputeId: Id<"disputes">; companyName: string };
 
 export function CreateDisputeModal({
   open,
   onOpenChange,
   onCreated,
+  target,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCreated: (created: CreatedDispute) => void;
+  target?: DisputeTarget;
 }) {
   return (
     <Modal
@@ -43,7 +51,13 @@ export function CreateDisputeModal({
       title="Create a Dispute"
       className="sm:max-w-[44rem]"
     >
-      {open && <CreateDisputeForm onCancel={() => onOpenChange(false)} onCreated={onCreated} />}
+      {open && (
+        <CreateDisputeForm
+          onCancel={() => onOpenChange(false)}
+          onCreated={onCreated}
+          target={target}
+        />
+      )}
     </Modal>
   );
 }
@@ -51,9 +65,11 @@ export function CreateDisputeModal({
 function CreateDisputeForm({
   onCancel,
   onCreated,
+  target,
 }: {
   onCancel: () => void;
   onCreated: (created: CreatedDispute) => void;
+  target?: DisputeTarget;
 }) {
   const create = useMutation(api.disputes.create);
   const requestUpload = useAction(api.media.requestUpload);
@@ -77,19 +93,20 @@ function CreateDisputeForm({
     event.preventDefault();
     if (phase) return;
     const next: Errors = {};
-    if (assignment === null) next.assignment = "Choose the assignment this dispute is about";
+    const assignmentId = target?.assignmentId ?? assignment?.assignmentId;
+    if (!assignmentId) next.assignment = "Choose the assignment this dispute is about";
     if (!title.trim()) next.title = "Add a title for your dispute";
     if (!description.trim()) next.description = "Describe what's wrong";
     if (evidence.length === 0) next.evidence = "Upload at least one file as evidence";
     setErrors(next);
-    if (assignment === null || Object.values(next).some(Boolean)) return;
+    if (!assignmentId || Object.values(next).some(Boolean)) return;
 
     setFormError(null);
     let evidenceMediaIds;
     try {
       setPhase("uploading");
       evidenceMediaIds = await Promise.all(
-        evidence.map((file) => uploadFor(file, assignment.assignmentId).save()),
+        evidence.map((file) => uploadFor(file, assignmentId).save()),
       );
     } catch (error) {
       setFormError(
@@ -103,14 +120,15 @@ function CreateDisputeForm({
     try {
       setPhase("submitting");
       const disputeId = await create({
-        assignmentId: assignment.assignmentId,
+        assignmentId,
+        postId: target?.postId,
         // Free-form titles are filed as reason "other".
         reason: "other",
         customReason: title.trim(),
         description: description.trim(),
         evidenceMediaIds,
       });
-      onCreated({ disputeId, companyName: assignment.companyName });
+      onCreated({ disputeId, companyName: assignment?.companyName ?? "" });
     } catch (error) {
       setFormError(
         errorMessage(error, {
@@ -136,14 +154,18 @@ function CreateDisputeForm({
   return (
     <form noValidate onSubmit={submit} className="flex flex-col gap-5">
       <div className="flex flex-col gap-2.5">
-        <AssignmentPicker
-          value={assignment}
-          onValueChange={(value) => {
-            setAssignment(value);
-            clearError("assignment");
-          }}
-          error={errors.assignment}
-        />
+        {target ? (
+          <TextField label="Assignment" value={target.label} readOnly />
+        ) : (
+          <AssignmentPicker
+            value={assignment}
+            onValueChange={(value) => {
+              setAssignment(value);
+              clearError("assignment");
+            }}
+            error={errors.assignment}
+          />
+        )}
         <TextField
           label="Title"
           required

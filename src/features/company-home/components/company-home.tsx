@@ -45,6 +45,9 @@ function SummaryCard({
 }
 
 /** Explains actual approval deadlines and dispute holds without promising a bank payout date. */
+/** The Applications page's Offers tab, where sent offers are managed. */
+const OFFERS_HREF = "/applications?tab=offers";
+
 function EarningsTask({ earnings, now }: { earnings: Earnings; now: number }) {
   const due = earnings.pending.nextApprovalDueAt;
   const hasHolds = earnings.pending.blockedAmounts.length > 0;
@@ -202,12 +205,7 @@ function CompanyHomeContent({ firstName, canCreate }: { firstName: string; canCr
             {offers.count ? (
               <div className="flex w-full flex-col gap-3.5">
                 {offers.rows.slice(0, 5).map((row) => (
-                  <OfferRow
-                    key={row.applicationId}
-                    row={row}
-                    now={now}
-                    onClick={() => setDetails({ kind: "offers" })}
-                  />
+                  <OfferRow key={row.applicationId} row={row} now={now} href={OFFERS_HREF} />
                 ))}
               </div>
             ) : (
@@ -217,7 +215,8 @@ function CompanyHomeContent({ firstName, canCreate }: { firstName: string; canCr
               className="min-w-27.5"
               size="sm"
               variant="primary-subtle"
-              onClick={() => setDetails({ kind: "offers" })}
+              render={<Link href={OFFERS_HREF} />}
+              nativeButton={false}
             >
               View Offers
             </Button>
@@ -270,14 +269,15 @@ function CompanyHomeContent({ firstName, canCreate }: { firstName: string; canCr
               className="min-w-36"
               size="sm"
               variant="primary-subtle"
-              onClick={() => setDetails({ kind: "earnings" })}
+              render={<Link href="/payouts" />}
+              nativeButton={false}
             >
               Review Earnings
             </Button>
           </HomeCard>
         </div>
       </section>
-      {details && <HomeDetails state={details} offers={offers} onClose={() => setDetails(null)} />}
+      {details && <HomeDetails state={details} onClose={() => setDetails(null)} />}
     </>
   );
 }

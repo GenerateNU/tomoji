@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { api } from "@convex/_generated/api";
 import { ErrorBoundary } from "@/components/error-boundary";
@@ -50,7 +51,12 @@ function ReminderContent({ onReview }: { onReview: () => void }) {
         {hasHolds && due !== null ? " Some earnings are on hold during a dispute." : ""}
         {data.isPartial ? " Totals are partial; open payouts for details." : ""}
       </p>
-      <Button variant="secondary-subtle" size="sm" onClick={onReview}>
+      <Button
+        variant="secondary-subtle"
+        size="sm"
+        render={<Link href="/payouts" onClick={onReview} />}
+        nativeButton={false}
+      >
         Review payouts
       </Button>
     </section>

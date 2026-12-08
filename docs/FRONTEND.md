@@ -43,9 +43,9 @@ The standalone `/notifications` page and its account-menu entry have been remove
 
 The company panel shows an earnings reminder while approvals are outstanding, using
 the same `companyHome.earnings` summary as Home. It displays actual approval deadlines
-and dispute holds rather than a fixed autopay date. Review payouts opens the shared
-earnings dialog; only the existing server-authorized approval controls can change a
-payout. Opening the reminder does not mark activity read. Activity follows the shared
+and dispute holds rather than a fixed autopay date. Review payouts links to `/payouts`,
+like Home's Review Earnings; only its server-authorized approval controls can change a
+payout. Home's View Offers and offer rows link to `/applications?tab=offers`. Opening the reminder does not mark activity read. Activity follows the shared
 notification-type routing, and each company row menu can mark an update read in place.
 An empty company inbox shows “Nothing new”; creator notifications keep their existing
 destinations and timestamp format. At viewport heights of 640px or less, the reminder,

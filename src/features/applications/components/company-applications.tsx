@@ -64,8 +64,12 @@ function sortRows(rows: Row[], sort: Sort): Row[] {
   return sort.direction === "ascending" ? sorted : sorted.reverse();
 }
 
-export function CompanyApplications() {
-  const [tab, setTab] = useState<CompanyApplicationTab>("applications");
+export function CompanyApplications({
+  initialTab = "applications",
+}: {
+  initialTab?: CompanyApplicationTab;
+}) {
+  const [tab, setTab] = useState<CompanyApplicationTab>(initialTab);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<Sort>({ key: "appliedAt", direction: "descending" });
   const [open, setOpen] = useState<Row | null>(null);

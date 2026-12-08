@@ -47,13 +47,17 @@ test("renders the Figma summary and To-Do cards with live-shaped data", async ({
   await expect(page.getByRole("region", { name: "Performance", exact: true })).toContainText(
     "1.2M Views",
   );
-  await expect(
-    page.getByRole("region", { name: "Offers Out", exact: true }).getByRole("button"),
-  ).toHaveCount(6);
+  const offersOut = page.getByRole("region", { name: "Offers Out", exact: true });
+  await expect(offersOut.getByRole("link")).toHaveCount(5);
+  await expect(offersOut.getByRole("link").first()).toHaveAttribute(
+    "href",
+    "/applications?tab=offers",
+  );
   await expect(page.getByRole("img", { name: "Observed post views this week" })).toBeVisible();
-  await page.getByRole("button", { name: "View Offers", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Offers Out", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByRole("button", { name: "View Offers", exact: true })).toHaveAttribute(
+    "href",
+    "/applications?tab=offers",
+  );
   await expect(page.getByRole("button", { name: "Create a campaign" })).toHaveAttribute(
     "href",
     "/campaigns/new",
@@ -131,24 +135,15 @@ test("recovers from a failed dashboard read", async ({ page }) => {
   await expect(page.getByText("1.2M Views", { exact: true })).toBeVisible();
 });
 
-test("explains held earnings and hides approval for company members", async ({ page }) => {
+test("explains held earnings and links to the payouts page", async ({ page }) => {
   await openHome(page, "held");
   await expect(page.getByRole("region", { name: "Weekly earnings to approve" })).toContainText(
     "On hold",
   );
-  await page.getByRole("button", { name: "Review Earnings" }).click();
-  await expect(page.getByRole("dialog")).toContainText("On hold during an open dispute");
-  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeHidden();
-});
-
-test("retries an approval failure without closing the earnings list", async ({ page }) => {
-  await openHome(page);
-  await page.getByRole("button", { name: "Review Earnings" }).click();
-  await page.evaluate(() => window.companyHomeFixture.failApproval());
-  await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
-  await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(page.getByRole("dialog")).toContainText("Nothing to approve.");
+  await expect(page.getByRole("button", { name: "Review Earnings" })).toHaveAttribute(
+    "href",
+    "/payouts",
+  );
 });
 
 test("labels partial totals and missing metrics", async ({ page }) => {
@@ -164,13 +159,14 @@ test("keeps missing view metrics unknown instead of showing zero", async ({ page
   await expect(page.getByRole("img", { name: "Observed post views this week" })).toBeHidden();
 });
 
-test("lets members inspect earnings while hiding admin-only controls", async ({ page }) => {
+test("lets members reach earnings while hiding admin-only controls", async ({ page }) => {
   await openHome(page, "member");
   await expect(page.getByText("Ask an admin to create a campaign.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Create a campaign" })).toBeHidden();
-  await page.getByRole("button", { name: "Review Earnings" }).click();
-  await expect(page.getByRole("dialog")).toContainText("only company admins can approve");
-  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Review Earnings" })).toHaveAttribute(
+    "href",
+    "/payouts",
+  );
 });
 
 test("preserves the creator home", async ({ page }) => {
@@ -179,9 +175,7 @@ test("preserves the creator home", async ({ page }) => {
   await expect(page.getByRole("region", { name: "Spend", exact: true })).toBeHidden();
 });
 
-test("company notifications show real earnings and open the existing payout review", async ({
-  page,
-}) => {
+test("company notifications show real earnings and link to the payouts page", async ({ page }) => {
   await openHome(page, "notifications");
   await page.getByRole("button", { name: "Notifications, 3 unread", exact: true }).click();
   const panel = page.getByRole("dialog", { name: "Notifications" });
@@ -189,14 +183,11 @@ test("company notifications show real earnings and open the existing payout revi
     "$2,410",
   );
   await expect(panel.getByText("Approval due Friday, October 16")).toBeVisible();
-  await panel.getByRole("button", { name: "Review payouts", exact: true }).click();
-  await expect(panel).toBeHidden();
-  await expect(page.getByRole("dialog", { name: "Review Earnings", exact: true })).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Review payouts", exact: true })).toHaveAttribute(
+    "href",
+    "/payouts",
+  );
   expect(await page.evaluate(() => window.companyHomeFixture.calls)).toEqual([]);
-  await page.keyboard.press("Escape");
-  await expect(
-    page.getByRole("button", { name: "Notifications, 3 unread", exact: true }),
-  ).toBeFocused();
 });
 
 test("an empty company inbox uses the Figma empty copy without an earnings reminder", async ({
@@ -221,21 +212,19 @@ test("held earnings explain the dispute without promising an automatic payment",
     "Earnings on hold",
   );
   await expect(panel.getByText("Autopay", { exact: false })).toBeHidden();
-  await panel.getByRole("button", { name: "Review payouts", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Review Earnings" })).toContainText(
-    "On hold during an open dispute",
+  await expect(panel.getByRole("button", { name: "Review payouts", exact: true })).toHaveAttribute(
+    "href",
+    "/payouts",
   );
-  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeHidden();
 });
 
-test("members can inspect the reminder and payout details without approval controls", async ({
-  page,
-}) => {
+test("members can see the reminder and reach the payouts page", async ({ page }) => {
   await openHome(page, "member");
   await page.getByRole("button", { name: "Notifications", exact: true }).click();
-  await page.getByRole("button", { name: "Review payouts", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Review Earnings" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeHidden();
+  await expect(page.getByRole("button", { name: "Review payouts", exact: true })).toHaveAttribute(
+    "href",
+    "/payouts",
+  );
 });
 
 test("the reminder stays loaded during refresh and disappears after the last approval", async ({
@@ -300,9 +289,7 @@ test("company updates use company routes and can be marked read through the row 
   ]);
 });
 
-test("the company panel and payout review fit mobile and restore keyboard focus", async ({
-  page,
-}) => {
+test("the company panel fits mobile and restores keyboard focus", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openHome(page, "notifications");
   const bell = page.getByRole("button", { name: "Notifications, 3 unread", exact: true });
@@ -313,8 +300,6 @@ test("the company panel and payout review fit mobile and restore keyboard focus"
   expect(box!.x).toBeGreaterThanOrEqual(0);
   expect(box!.x + box!.width).toBeLessThanOrEqual(390);
   expect(box!.height).toBeLessThanOrEqual(844);
-  await panel.getByRole("button", { name: "Review payouts", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Review Earnings" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(bell).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

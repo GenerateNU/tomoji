@@ -46,8 +46,8 @@ test("fixing a field clears its error as the user types", async ({ page }) => {
   await expect(page.getByText("Enter a valid email address.")).toBeHidden();
 });
 
-// Google sign-in is hidden for now; re-enable with the buttons in the auth forms.
-test.skip("the Google button starts our own Google flow", async ({ page }) => {
+// Offered unless NEXT_PUBLIC_GOOGLE_SIGN_IN_ENABLED is false, which only production sets.
+test("the Google button starts our own Google flow", async ({ page }) => {
   await page.goto("/login");
   await expect(page.getByRole("link", { name: "Continue with Google" })).toHaveAttribute(
     "href",

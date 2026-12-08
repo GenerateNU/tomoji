@@ -16,6 +16,7 @@ import {
   closeOpportunity,
   closeExpiredOpportunities,
   closeWaitingApplicationsBatch,
+  countApplications,
   countCampaignOpportunities,
   countPendingApplications,
   createOpportunity,
@@ -243,6 +244,19 @@ export const applicantCount = companyQuery({
   returns: opportunityCount,
   handler: async (ctx, args) => {
     return await countPendingApplications(ctx, ctx.membership, args.opportunityId);
+  },
+});
+
+/**
+ * Counts an opportunity's applications in every status, capped at 100.
+ *
+ * @throws `not_found` if the opportunity is missing or belongs to another company.
+ */
+export const applicationCount = companyQuery({
+  args: { opportunityId: v.id("opportunities") },
+  returns: opportunityCount,
+  handler: async (ctx, args) => {
+    return await countApplications(ctx, ctx.membership, args.opportunityId);
   },
 });
 

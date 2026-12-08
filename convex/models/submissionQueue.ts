@@ -3,6 +3,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { submissionStatus } from "../schemas/submissions.schema";
 import { listOpportunityDeliverables } from "./deliverableDrafts";
+import { hasAssignments } from "./deliverables";
 
 const assignmentLimit = 80;
 // One opportunity fills far fewer slots than a company has assignments, so its
@@ -10,13 +11,25 @@ const assignmentLimit = 80;
 const opportunityAssignmentLimit = 500;
 const draftLimit = 250;
 const roundLimit = 30;
+// Drafts examined across all of an opportunity's deliverables when counting them.
+const MAX_COUNTED_PAIRS = 1000;
+
+/** Closed pending drafts cannot be reviewed. Keep reviewed rounds visible. */
+export function isReviewableQueueRow(
+  latest: Pick<Doc<"submissions">, "status">,
+  assignment: Pick<Doc<"assignments">, "status">,
+): boolean {
+  return latest.status !== "pending" || assignment.status === "active";
+}
 
 const queueRow = v.object({
   submissionId: v.id("submissions"),
   assignmentId: v.id("assignments"),
   deliverableId: v.id("deliverables"),
   title: v.string(),
+  creatorId: v.id("creators"),
   creatorName: v.string(),
+  creatorHandle: v.union(v.string(), v.null()),
   campaignId: v.id("campaigns"),
   campaignTitle: v.string(),
   round: v.number(),
@@ -83,7 +96,13 @@ async function collectQueueRows(
       listOpportunityDeliverables(ctx, assignment.opportunityId),
     ]);
     if (campaign?.companyId !== companyId || creator === null) continue;
-    const user = await ctx.db.get("users", creator.userId);
+    const [user, xAccount] = await Promise.all([
+      ctx.db.get("users", creator.userId),
+      ctx.db
+        .query("xAccounts")
+        .withIndex("by_creatorId", (q) => q.eq("creatorId", creator._id))
+        .first(),
+    ]);
     const creatorName = user
       ? [user.firstName, user.lastName].filter(Boolean).join(" ")
       : "Creator";
@@ -101,14 +120,15 @@ async function collectQueueRows(
       const roundIsCapped = drafts.length > roundLimit || drafts.length === remaining;
       remaining -= drafts.length;
 
-      // Closed pending drafts cannot be reviewed. Keep reviewed rounds visible.
-      if (latest.status !== "pending" || assignment.status === "active") {
+      if (isReviewableQueueRow(latest, assignment)) {
         rows.push({
           submissionId: latest._id,
           assignmentId: assignment._id,
           deliverableId: deliverable._id,
           title: deliverable.title,
+          creatorId: creator._id,
           creatorName,
+          creatorHandle: xAccount?.username ?? null,
           campaignId: campaign._id,
           campaignTitle: campaign.title,
           round: Math.min(drafts.length, roundLimit),
@@ -122,4 +142,79 @@ async function collectQueueRows(
   }
 
   return { rows, isCapped: false };
+}
+
+export const deliverableSubmissionCounts = v.object({
+  hasAssignments: v.boolean(),
+  counts: v.array(
+    v.object({
+      deliverableId: v.id("deliverables"),
+      count: v.number(),
+      isCapped: v.boolean(),
+    }),
+  ),
+});
+
+/**
+ * How many of an opportunity's creators have submitted for each deliverable,
+ * in `deliverables.list` order. Resubmission rounds do not add, and the same
+ * filter as the Submissions tab applies, so the counts add up to its rows.
+ * Callers check ownership.
+ */
+export async function countOpportunitySubmissions(
+  ctx: QueryCtx,
+  opportunityId: Id<"opportunities">,
+): Promise<Infer<typeof deliverableSubmissionCounts>> {
+  const [deliverables, assigned] = await Promise.all([
+    listOpportunityDeliverables(ctx, opportunityId),
+    hasAssignments(ctx, opportunityId),
+  ]);
+  const assignments = new Map<Id<"assignments">, Promise<Doc<"assignments"> | null>>();
+  const loadAssignment = (id: Id<"assignments">) => {
+    if (!assignments.has(id)) {
+      assignments.set(
+        id,
+        (async () => {
+          const assignment = await ctx.db.get("assignments", id);
+          if (assignment === null || assignment.opportunityId !== opportunityId) return null;
+          // The queue skips assignments whose creator row is missing.
+          const creator = await ctx.db.get("creators", assignment.creatorId);
+          return creator === null ? null : assignment;
+        })(),
+      );
+    }
+    return assignments.get(id)!;
+  };
+
+  let remaining = MAX_COUNTED_PAIRS;
+  const counts: Infer<typeof deliverableSubmissionCounts>["counts"] = [];
+  for (const deliverable of deliverables) {
+    let count = 0;
+    let isCapped = false;
+    let last: Id<"assignments"> | undefined;
+    // Newest-first per assignment: each hit is that assignment's latest draft.
+    while (true) {
+      if (remaining === 0) {
+        isCapped = true;
+        break;
+      }
+      const cursor = last;
+      const latest = await ctx.db
+        .query("submissions")
+        .withIndex("by_deliverableId_and_assignmentId", (q) =>
+          cursor === undefined
+            ? q.eq("deliverableId", deliverable._id)
+            : q.eq("deliverableId", deliverable._id).lt("assignmentId", cursor),
+        )
+        .order("desc")
+        .first();
+      if (latest === null) break;
+      remaining -= 1;
+      last = latest.assignmentId;
+      const assignment = await loadAssignment(latest.assignmentId);
+      if (assignment !== null && isReviewableQueueRow(latest, assignment)) count += 1;
+    }
+    counts.push({ deliverableId: deliverable._id, count, isCapped });
+  }
+  return { hasAssignments: assigned, counts };
 }

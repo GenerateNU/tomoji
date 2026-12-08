@@ -211,7 +211,9 @@ accepted assignments and their ability to finish work and verify posts.
 ### Opportunity assignments
 
 The company opportunity modal (`features/company-opportunities/modal/`) opens on its
-Assignments tab. Copy says "assignment" and code says deliverable, because a backend
+Assignments tab. Its header is the title and the actions menu only, with the created date
+("Nov 26, 2026", the format of every modal date) and description below. Three tabs:
+Assignments, Submissions and Applications, each with a count (`N+` when capped). Copy says "assignment" and code says deliverable, because a backend
 assignment is a creator's claim on the opportunity. The tab follows the
 [designer sandbox](https://tomoji-sandbox.abrams-ni.workers.dev/ohani/company/campaigns/opus-5-5/opportunities?modal=opp/opus-launch-thread/assignments&data=busy).
 Add assignment and the row menu's Edit assignment open `DeliverableFormModal`, a
@@ -223,7 +225,16 @@ so an older, longer description must be shortened before it can be saved again. 
 the form with unsaved changes asks "Discard changes?". After a save, focus goes to the
 new row, or back to the control that opened the form. Review criteria stay on the form
 because AI review still needs them. The sandbox's drafts, "Send to N creators", example
-X posts, Submissions column and deleting after submissions all need backend support first.
+X posts and deleting after submissions all need backend support first.
+
+Assignments lists Title, Date created and Submissions (sortable). Submissions counts the
+creators who have submitted for the assignment (`deliverables.submissionCounts`), shows
+"—" while it loads and `N+` when capped. Add assignment sits in the modal footer, on the
+Assignments tab only, with its reason beside it when disabled. Submissions lists
+Assignment, Creator (name and @handle), Submitted (relative, then the date) and Status,
+sorted by Submitted, newest first. Applications lists Creator, Date applied (newest
+first) and Status. Every column sorts; sorting covers the rows loaded so far, and all
+status tags in these two tables are neutral.
 Its browser test (`e2e/opportunity-assignments.spec.ts`) uses the stubbed fixture in
 `e2e/fixtures/opportunity-modal-*`.
 

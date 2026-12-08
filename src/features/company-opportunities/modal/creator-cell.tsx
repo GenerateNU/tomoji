@@ -62,11 +62,11 @@ function CreatorName({
 }
 
 /**
- * A creator's initials and name for a table row. The row's own query has only
- * the creator's id, so each cell reads the profile; Convex shares the
- * subscription between rows for the same creator. A creator the company can no
- * longer see (deactivated, or private) falls back to a placeholder instead of
- * failing the whole table.
+ * A creator's initials and name for a table row whose own query has only the
+ * creator's id, so each cell reads the profile; Convex shares the subscription
+ * between rows for the same creator. A creator the company can no longer see
+ * (deactivated, or private) falls back to a placeholder instead of failing the
+ * whole table.
  */
 export function CreatorCell({
   creatorId,
@@ -88,5 +88,24 @@ export function CreatorCell({
     >
       <CreatorName creatorId={creatorId} secondary={secondary} />
     </ErrorBoundary>
+  );
+}
+
+/**
+ * A creator's initials, name and @handle for a row that already carries them.
+ * A null creator is one the company can no longer see (deactivated or private),
+ * shown as a placeholder.
+ */
+export function CreatorIdentityCell({
+  creator,
+}: {
+  creator: { name: string; handle: string | null } | null;
+}) {
+  return (
+    <Layout
+      avatar={<Avatar size={32} initials={creator ? getInitials(creator.name) : undefined} />}
+      name={creator ? creator.name : <span className="text-gray-500">Unavailable creator</span>}
+      secondary={creator?.handle ? `@${creator.handle}` : undefined}
+    />
   );
 }

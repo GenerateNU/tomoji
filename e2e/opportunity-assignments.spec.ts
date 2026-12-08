@@ -171,6 +171,99 @@ test("deleting an assignment says what will be deleted", async ({ page }) => {
   await expect(opportunity.getByRole("button", { name: /^Web Dev UX/ })).toHaveCount(0);
 });
 
+test("the header carries the title and actions only, with three tabs", async ({ page }) => {
+  const opportunity = await openOpportunity(page);
+  await expect(opportunity.getByText("Opus 5.5", { exact: true })).toHaveCount(0);
+  await expect(opportunity.getByText("Live", { exact: true })).toHaveCount(0);
+  const tabs = opportunity.getByRole("tab");
+  await expect(tabs).toHaveCount(3);
+  await expect(tabs.nth(0)).toHaveText(/^Assignments\s*2$/);
+  await expect(tabs.nth(1)).toHaveText(/^Submissions\s*3$/);
+  await expect(tabs.nth(2)).toHaveText(/^Applications/);
+  await expect(opportunity.getByRole("tab", { name: /Creators/ })).toHaveCount(0);
+});
+
+test("assignments list title, date and submission counts", async ({ page }) => {
+  const opportunity = await openOpportunity(page);
+  const headers = opportunity.getByRole("columnheader");
+  await expect(headers.filter({ hasText: "Title" })).toBeVisible();
+  await expect(headers.filter({ hasText: "Date created" })).toBeVisible();
+  await expect(headers.filter({ hasText: "Submissions" })).toBeVisible();
+  await expect(opportunity.getByRole("columnheader", { name: "Review criteria" })).toHaveCount(0);
+  const tutorial = opportunity.getByRole("row", { name: /Web Dev Tutorial/ });
+  await expect(tutorial.getByRole("cell").nth(2)).toHaveText("3");
+  await expect(
+    opportunity
+      .getByRole("row", { name: /Web Dev UX/ })
+      .getByRole("cell")
+      .nth(2),
+  ).toHaveText("0");
+  await expect(tutorial.getByRole("cell").nth(1)).toHaveText(/^[A-Z][a-z]{2} \d{1,2}, \d{4}$/);
+});
+
+test("Add assignment lives in the footer of the Assignments tab only", async ({ page }) => {
+  const opportunity = await openOpportunity(page);
+  const add = opportunity.getByRole("button", { name: "Add assignment" });
+  await expect(add).toBeVisible();
+  await opportunity.getByRole("tab", { name: /Submissions/ }).click();
+  await expect(add).toHaveCount(0);
+  await opportunity.getByRole("tab", { name: /Applications/ }).click();
+  await expect(add).toHaveCount(0);
+});
+
+test("a locked opportunity disables editing and deleting", async ({ page }) => {
+  const opportunity = await openOpportunity(page, "?locked");
+  await opportunity.getByRole("button", { name: "Actions for Web Dev UX" }).click();
+  await expect(page.getByRole("menuitem", { name: "Edit assignment" })).toBeDisabled();
+  await expect(page.getByRole("menuitem", { name: "Delete assignment" })).toBeDisabled();
+});
+
+test("submissions sort by their columns and show who and when", async ({ page }) => {
+  const opportunity = await openOpportunity(page);
+  await opportunity.getByRole("tab", { name: /Submissions/ }).click();
+  const rows = opportunity.getByRole("row");
+  const submitted = opportunity.getByRole("columnheader", { name: "Submitted" });
+  await expect(submitted).toHaveAttribute("aria-sort", "descending");
+  await expect(rows.nth(1)).toContainText("Brittany Broski");
+  await expect(rows.nth(1)).toContainText("@brittany_codes");
+  await expect(rows.nth(1)).toContainText("2h ago");
+
+  await submitted.getByRole("button").click();
+  await expect(submitted).toHaveAttribute("aria-sort", "ascending");
+  await expect(rows.nth(1)).toContainText("Jake Shane");
+
+  const creator = opportunity.getByRole("columnheader", { name: "Creator" });
+  await creator.getByRole("button").click();
+  await expect(creator).toHaveAttribute("aria-sort", "ascending");
+  await expect(rows.nth(1)).toContainText("Brittany Broski");
+  await creator.getByRole("button").click();
+  await expect(creator).toHaveAttribute("aria-sort", "descending");
+  await expect(rows.nth(1)).toContainText("Julia Rowniewski");
+});
+
+test("an opportunity without submissions says so", async ({ page }) => {
+  const opportunity = await openOpportunity(page, "?empty");
+  await opportunity.getByRole("tab", { name: /Submissions/ }).click();
+  await expect(opportunity.getByText("No submissions yet")).toBeVisible();
+});
+
+test("applications show handles and sort by creator", async ({ page }) => {
+  const opportunity = await openOpportunity(page, "?gated");
+  await opportunity.getByRole("tab", { name: /Applications/ }).click();
+  const rows = opportunity.getByRole("row");
+  await expect(opportunity.getByText("@julia_ships")).toBeVisible();
+  await expect(opportunity.getByRole("columnheader", { name: "Date applied" })).toHaveAttribute(
+    "aria-sort",
+    "descending",
+  );
+  const creator = opportunity.getByRole("columnheader", { name: "Creator" });
+  await creator.getByRole("button").click();
+  await expect(creator).toHaveAttribute("aria-sort", "ascending");
+  await expect(rows.nth(1)).toContainText("Brittany Broski");
+  await creator.getByRole("button").click();
+  await expect(rows.nth(1)).toContainText("Sam Ortiz");
+});
+
 for (const viewport of [
   { name: "desktop", width: 1440, height: 900 },
   { name: "mobile", width: 390, height: 844 },
@@ -182,6 +275,15 @@ for (const viewport of [
       body: await page.screenshot({ path: testInfo.outputPath(`tab-${viewport.name}.png`) }),
       contentType: "image/png",
     });
+    await opportunity.getByRole("tab", { name: /Submissions/ }).click();
+    await expect(opportunity.getByText("@brittany_codes")).toBeVisible();
+    await testInfo.attach(`submissions-tab-${viewport.name}-fixture`, {
+      body: await page.screenshot({
+        path: testInfo.outputPath(`submissions-${viewport.name}.png`),
+      }),
+      contentType: "image/png",
+    });
+    await opportunity.getByRole("tab", { name: /Assignments/ }).click();
     await opportunity.getByRole("button", { name: "Add assignment" }).click();
     const form = page.getByRole("dialog", { name: "New assignment" });
     await form.getByRole("textbox", { name: "Assignment title" }).fill("Launch thread");

@@ -3,7 +3,7 @@
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
 import { useQuery } from "convex-helpers/react/cache/hooks";
-import { RiCheckLine, RiFileCopyLine } from "@remixicon/react";
+import { RiArrowRightUpLine, RiCheckLine, RiFileCopyLine } from "@remixicon/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Modal } from "@/components/modal";
 import { Separator } from "@/components/ui/separator";
@@ -12,7 +12,7 @@ import { iconProps } from "@/lib/icons";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { Avatar, getInitials } from "@/components/ui/avatar";
-import { disputeTitle, openedByLabel, type DisputeView } from "../lib/dispute-labels";
+import { disputeTitle, openedByLabel, postLabel, type DisputeView } from "../lib/dispute-labels";
 import { DisputeEvidence } from "./dispute-evidence";
 import { DisputeStatusTag } from "./dispute-status-tag";
 
@@ -125,6 +125,7 @@ export function DisputeDetailModal({
             </h3>
             <p className="text-body whitespace-pre-line text-gray-950">{dispute.description}</p>
           </section>
+          {dispute.postId && <DisputedPost postId={dispute.postId} />}
           {dispute.evidenceMediaIds?.length ? (
             <DisputeEvidence
               disputeId={dispute._id}
@@ -151,6 +152,35 @@ export function DisputeDetailModal({
         </div>
       )}
     </Modal>
+  );
+}
+
+/** The post the dispute is about, when it names one, linked to X. */
+function DisputedPost({ postId }: { postId: Id<"posts"> }) {
+  const post = useQuery(api.posts.get, { postId });
+  return (
+    <section aria-labelledby="dispute-post" className="flex flex-col gap-3">
+      <h3 id="dispute-post" className="text-body font-medium text-gray-500">
+        Post
+      </h3>
+      {post === undefined ? (
+        <Skeleton className="h-5 w-56" />
+      ) : (
+        <a
+          href={post.url}
+          target="_blank"
+          rel="noreferrer"
+          className={cn(
+            "flex w-fit items-center gap-1 rounded-xs text-body text-gray-950 underline",
+            focusRing,
+          )}
+        >
+          {postLabel(post)}
+          <RiArrowRightUpLine {...iconProps} aria-hidden />
+          <span className="sr-only">(opens X in a new tab)</span>
+        </a>
+      )}
+    </section>
   );
 }
 

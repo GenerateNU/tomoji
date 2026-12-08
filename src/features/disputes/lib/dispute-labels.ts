@@ -100,3 +100,13 @@ const shortDateFormat = new Intl.DateTimeFormat("en-US", {
 export function formatShortDisputeDate(timestamp: number): string {
   return shortDateFormat.format(timestamp);
 }
+
+/**
+ * Names a post in the dispute modal: "@handle · Dec 3, 2026".
+ * Uses the day it went live, or the day the link was added before it's verified.
+ */
+export function postLabel(post: { url: string; postedAt?: number; _creationTime: number }) {
+  const handle = /^https:\/\/x\.com\/([^/]+)\/status\//.exec(post.url)?.[1];
+  const day = shortDateFormat.format(post.postedAt ?? post._creationTime);
+  return `${handle ? `@${handle}` : "X post"} · ${day}`;
+}

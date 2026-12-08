@@ -22,7 +22,7 @@ import {
   formatCount,
   type EngagementMetric,
 } from "../lib/post-list";
-import { RunningTotalChart } from "./running-total-chart";
+import { RunningTotalChart, RunningTotalChartSkeleton } from "./running-total-chart";
 
 type HistoryMetric = EngagementMetric | "views";
 type Metric = HistoryMetric | "earnings";
@@ -43,13 +43,20 @@ export function PostAnalytics() {
   const [range, setRange] = useState<EarningsRange>("month");
   // Fixed when the page opens so the query's arguments stay the same between renders.
   const [now] = useState(() => new Date());
+  // Tabs mount on first visit and then stay mounted (hidden), so going back to
+  // one shows its chart as it was instead of remounting and loading again.
+  const [visited, setVisited] = useState<ReadonlySet<Metric>>(() => new Set([metric]));
+  const select = (next: Metric) => {
+    setMetric(next);
+    setVisited((seen) => (seen.has(next) ? seen : new Set(seen).add(next)));
+  };
 
   return (
     <section aria-labelledby="post-analytics" className="flex flex-col gap-4">
       <h2 id="post-analytics" className="text-body-lg font-medium text-gray-950">
         Post analytics
       </h2>
-      <Tabs value={metric} onValueChange={(next) => setMetric(next as Metric)}>
+      <Tabs value={metric} onValueChange={(next) => select(next as Metric)}>
         <TabsList aria-label="Metric" className="overflow-x-auto">
           {TABS.map((tab) => (
             <TabsTrigger key={tab.value} value={tab.value}>
@@ -58,22 +65,29 @@ export function PostAnalytics() {
           ))}
         </TabsList>
         {TABS.map((tab) => (
-          <TabsContent key={tab.value} value={tab.value} className="pt-6">
-            {/* A failed read replaces only this chart; switching tabs retries. */}
-            <ErrorBoundary
-              key={`${tab.value}-${range}`}
-              fallback={() => (
-                <p role="alert" className="py-16 text-center text-body-sm text-gray-500">
-                  We couldn’t load these analytics. Try another tab, or reload the page.
-                </p>
-              )}
-            >
-              {tab.value === "earnings" ? (
-                <EarningsPanel range={range} onRangeChange={setRange} now={now} />
-              ) : (
-                <HistoryPanel metric={tab.value} range={range} onRangeChange={setRange} now={now} />
-              )}
-            </ErrorBoundary>
+          <TabsContent key={tab.value} value={tab.value} keepMounted className="pt-6">
+            {visited.has(tab.value) && (
+              // A failed read replaces only this chart; changing the range retries.
+              <ErrorBoundary
+                key={`${tab.value}-${range}`}
+                fallback={() => (
+                  <p role="alert" className="py-16 text-center text-body-sm text-gray-500">
+                    We couldn’t load these analytics. Try another range, or reload the page.
+                  </p>
+                )}
+              >
+                {tab.value === "earnings" ? (
+                  <EarningsPanel range={range} onRangeChange={setRange} now={now} />
+                ) : (
+                  <HistoryPanel
+                    metric={tab.value}
+                    range={range}
+                    onRangeChange={setRange}
+                    now={now}
+                  />
+                )}
+              </ErrorBoundary>
+            )}
           </TabsContent>
         ))}
       </Tabs>
@@ -97,7 +111,7 @@ function HistoryPanel({
       range={<RangeSelect range={range} onRangeChange={onRangeChange} />}
       chart={
         history === undefined ? (
-          <Skeleton className="h-52 w-full" />
+          <RunningTotalChartSkeleton />
         ) : (
           <RunningTotalChart
             events={history.views}
@@ -125,7 +139,7 @@ function EarningsPanel({ range, onRangeChange, now }: RangeProps & { now: Date }
       stale={isStale}
       chart={
         summary === undefined ? (
-          <Skeleton className="h-52 w-full" />
+          <RunningTotalChartSkeleton />
         ) : (
           <RunningTotalChart
             events={summary.earnings}

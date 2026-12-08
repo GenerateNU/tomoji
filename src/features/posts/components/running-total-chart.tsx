@@ -1,6 +1,7 @@
 "use client";
 
 import { LineChart } from "@/components/charts/line-chart";
+import { Skeleton } from "@/components/ui/skeleton";
 import { earningsSeries } from "@/features/earnings/lib/earnings-series";
 import { cn } from "@/lib/utils";
 
@@ -45,4 +46,12 @@ export function RunningTotalChart({
       className={cn("p-0 shadow-none", className)}
     />
   );
+}
+
+/**
+ * Holds the chart's place while it loads. Matches the rendered chart's height
+ * (136px plot, 16px gap, 16px axis labels) so the page doesn't jump when it arrives.
+ */
+export function RunningTotalChartSkeleton({ className }: { className?: string }) {
+  return <Skeleton className={cn("h-42 w-full", className)} />;
 }

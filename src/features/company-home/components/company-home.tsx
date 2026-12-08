@@ -105,7 +105,12 @@ function CompanyHomeContent({ firstName, canCreate }: { firstName: string; canCr
   const range = homePeriod(now);
   const company = useQuery(api.companies.me, {});
   const { data: overview } = useStableQuery(api.companyHome.overview, range);
-  const { data: offers } = useStableQuery(api.companyHome.offers, { asOf: now });
+  // A fresh `Date.now()` on every mount never matches the cached subscription, so
+  // the home would reload from scratch on each visit. Bucketing to the hour keeps
+  // the query cacheable; rows that expired since are dropped below.
+  const { data: offers } = useStableQuery(api.companyHome.offers, {
+    asOf: now - (now % 3_600_000),
+  });
   const { data: drafts } = useStableQuery(api.companyHome.drafts, {});
   const { data: earnings } = useStableQuery(api.companyHome.earnings, range);
   const { data: campaigns } = useStableQuery(api.campaigns.list, {
@@ -114,6 +119,7 @@ function CompanyHomeContent({ firstName, canCreate }: { firstName: string; canCr
   const [details, setDetails] = useState<HomeDetailsState>(null);
   if (!company || !overview || !offers || !drafts || !earnings || !campaigns)
     return <HomeSkeleton />;
+  const liveOffers = offers.rows.filter((row) => row.expiresAt > now);
   // Closed and draft campaigns still mean this is an existing company.
   if (campaigns.page.length === 0 && campaigns.isDone)
     return <CompanyWelcome canCreate={canCreate} />;
@@ -121,7 +127,7 @@ function CompanyHomeContent({ firstName, canCreate }: { firstName: string; canCr
     overview.liveCampaigns.value === 0 &&
     overview.performance.views === 0 &&
     overview.spend.amounts.length === 0 &&
-    offers.count === 0 &&
+    liveOffers.length === 0 &&
     drafts.count === 0 &&
     earnings.creators.total === 0;
   const partial =
@@ -202,9 +208,9 @@ function CompanyHomeContent({ firstName, canCreate }: { firstName: string; canCr
         <div className="grid gap-5 xl:grid-cols-3">
           <HomeCard title="Offers Out">
             <p className="-mt-4.5 text-body-sm text-gray-500">Waiting on creators to accept.</p>
-            {offers.count ? (
+            {liveOffers.length ? (
               <div className="flex w-full flex-col gap-3.5">
-                {offers.rows.slice(0, 5).map((row) => (
+                {liveOffers.slice(0, 5).map((row) => (
                   <OfferRow key={row.applicationId} row={row} now={now} href={OFFERS_HREF} />
                 ))}
               </div>

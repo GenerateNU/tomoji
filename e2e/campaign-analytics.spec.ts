@@ -1022,7 +1022,7 @@ test("loads a reactive detail lazily and opens authorized company assignment and
     name: "Create a Dispute",
     exact: true,
   });
-  await expect(dispute.getByRole("textbox", { name: "Assignment", exact: true })).toHaveValue(
+  await expect(dispute.getByRole("group", { name: "Assignment", exact: true })).toContainText(
     "This post’s assignment",
   );
   expect(

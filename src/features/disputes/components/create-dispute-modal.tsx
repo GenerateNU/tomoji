@@ -6,6 +6,7 @@ import { useAction, useMutation } from "convex/react";
 import { useRef, useState, type FormEvent } from "react";
 import { Modal } from "@/components/modal";
 import { TextAreaField } from "@/components/text-area-field";
+import { ReadOnlyField } from "@/components/read-only-field";
 import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
 import { errorCode, errorMessage } from "@/lib/errors";
@@ -155,7 +156,7 @@ function CreateDisputeForm({
     <form noValidate onSubmit={submit} className="flex flex-col gap-5">
       <div className="flex flex-col gap-2.5">
         {target ? (
-          <TextField label="Assignment" value={target.label} readOnly />
+          <ReadOnlyField label="Assignment">{target.label}</ReadOnlyField>
         ) : (
           <AssignmentPicker
             value={assignment}

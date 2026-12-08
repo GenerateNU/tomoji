@@ -6,6 +6,7 @@ import { useQuery } from "convex-helpers/react/cache/hooks";
 import { api } from "@convex/_generated/api";
 import { toast } from "sonner";
 import { requestPasswordResetAction, type ForgotPasswordState } from "@/app/auth/actions";
+import { ReadOnlyField } from "@/components/read-only-field";
 import { TextField } from "@/components/text-field";
 import { Avatar, getInitials } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -178,13 +179,9 @@ export function AccountPanel({ me, companyName }: { me: CompanyMe; companyName: 
           setSaveError(null);
         }}
       />
-      <TextField
-        label="Email"
-        readOnly
-        autoComplete="email"
-        value={me.email}
-        helper="Your sign-in email can't be changed here."
-      />
+      <ReadOnlyField label="Email" helper="Your sign-in email can't be changed here.">
+        {me.email}
+      </ReadOnlyField>
     </SettingsPanelFrame>
   );
 }

@@ -22,6 +22,7 @@ import {
   applicationSearchResult,
   listApplicationRows,
   listApplicationsByOpportunityId,
+  opportunityApplicationRow,
   markApplicationsFullBatch,
   offerApplication,
   rejectApplication,
@@ -125,7 +126,7 @@ export const list = companyQuery({
     status: v.optional(applicationStatus),
     paginationOpts: paginationOptsValidator,
   },
-  returns: paginationResultValidator(application),
+  returns: paginationResultValidator(opportunityApplicationRow),
   handler: async (ctx, args) => {
     return await listApplicationsByOpportunityId(ctx, ctx.membership.companyId, args);
   },

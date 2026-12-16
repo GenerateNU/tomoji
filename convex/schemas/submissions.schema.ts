@@ -92,4 +92,5 @@ export const submissionsTable = defineTable(
   v.union(...submissionShapes(v.id("companyUsers"), v.id("users"), {})),
 )
   .index("by_reviewedBy", ["reviewedBy"])
-  .index("by_assignmentId_and_deliverableId", ["assignmentId", "deliverableId"]);
+  .index("by_assignmentId_and_deliverableId", ["assignmentId", "deliverableId"])
+  .index("by_deliverableId_and_assignmentId", ["deliverableId", "assignmentId"]);

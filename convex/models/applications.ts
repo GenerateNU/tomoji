@@ -595,6 +595,10 @@ export async function requireApplicationDetail(
  * @throws `not_found` if the opportunity does not exist or belongs to another
  * company.
  */
+export const opportunityApplicationRow = schema.doc("applications").extend({
+  creator: v.union(v.object({ name: v.string(), handle: v.union(v.string(), v.null()) }), v.null()),
+});
+
 export async function listApplicationsByOpportunityId(
   ctx: QueryCtx,
   companyId: Id<"companies">,
@@ -603,14 +607,14 @@ export async function listApplicationsByOpportunityId(
     status?: Infer<typeof applicationStatus>;
     paginationOpts: PaginationOptions;
   },
-): Promise<PaginationResult<Doc<"applications">>> {
+): Promise<PaginationResult<Infer<typeof opportunityApplicationRow>>> {
   const { opportunityId, status } = options;
   const opportunity = await ctx.db.get("opportunities", opportunityId);
   const campaign = opportunity && (await ctx.db.get("campaigns", opportunity.campaignId));
   if (!campaign || campaign.companyId !== companyId) {
     throw apiError("not_found", { resource: "opportunity" });
   }
-  return await ctx.db
+  const result = await ctx.db
     .query("applications")
     .withIndex("by_opportunityId_and_status", (q) =>
       status === undefined
@@ -619,6 +623,33 @@ export async function listApplicationsByOpportunityId(
     )
     .order("desc")
     .paginate(options.paginationOpts);
+  return {
+    ...result,
+    page: await Promise.all(
+      result.page.map(async (application) => ({
+        ...application,
+        creator: await getApplicantIdentity(ctx, application.creatorId),
+      })),
+    ),
+  };
+}
+
+/** The applicant's name and X handle, or null once they are no longer visible (as `creators.get`). */
+async function getApplicantIdentity(
+  ctx: QueryCtx,
+  creatorId: Id<"creators">,
+): Promise<Infer<typeof opportunityApplicationRow>["creator"]> {
+  const creator = await ctx.db.get("creators", creatorId);
+  const user = creator && (await ctx.db.get("users", creator.userId));
+  if (creator === null || !user || !user.isActive || user.role !== "creator") return null;
+  const account = await ctx.db
+    .query("xAccounts")
+    .withIndex("by_creatorId", (q) => q.eq("creatorId", creatorId))
+    .first();
+  return {
+    name: [user.firstName, user.lastName].filter(Boolean).join(" "),
+    handle: account?.username ?? null,
+  };
 }
 
 /** How long an offer stays open when the company does not choose an expiry. */

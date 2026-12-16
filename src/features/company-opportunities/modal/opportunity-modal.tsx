@@ -3,12 +3,11 @@
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import { usePaginatedQuery, useQuery } from "convex-helpers/react/cache/hooks";
-import { RiArrowLeftLine, RiPencilLine } from "@remixicon/react";
-import { useRef, useState, type ComponentProps } from "react";
+import { RiAddLine, RiArrowLeftLine, RiPencilLine } from "@remixicon/react";
+import { useMemo, useRef, useState, type ComponentProps } from "react";
 import { Banner } from "@/components/banner";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Modal } from "@/components/modal";
-import { Tag } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { OpportunityActions } from "../components/opportunity-actions";
 import { OpportunityPreview } from "../components/opportunity-preview";
@@ -21,16 +20,13 @@ import { errorCode } from "@/lib/errors";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { ApplicationsTab } from "./applications-tab";
-import { CreatorsTab } from "./creators-tab";
 import { DeliverableDetails } from "./deliverable-details";
 import { DeliverableFormModal } from "./deliverable-form-modal";
-import { DeliverablesTab } from "./deliverables-tab";
+import { DeliverablesTab, type SubmissionCount } from "./deliverables-tab";
 import { deliverableRules, type DeliverableRules } from "./lib/deliverable-rules";
-import { countLabel } from "./lib/status-labels";
+import { formatModalDate } from "./lib/format";
 import { PAGE_SIZE } from "./paginated-table";
 import { SubmissionsTab } from "./submissions-tab";
-
-const created = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });
 
 export type CompanyOpportunityModalProps = {
   /** The opportunity to show. Null renders nothing and reads nothing. */
@@ -53,21 +49,12 @@ type View =
 /** The assignment form stacked over either view; `deliverableId` is unset for a new one. */
 type FormState = { open: boolean; deliverableId?: Id<"deliverables"> };
 
-const MODAL_CLASS = "h-[min(52rem,calc(100dvh-32px))] sm:max-w-[56rem]";
-
-const STATUS_TAG: Record<
-  Doc<"opportunities">["status"],
-  { label: string; tone: "primary" | "neutral" }
-> = {
-  draft: { label: "Draft", tone: "neutral" },
-  open: { label: "Live", tone: "primary" },
-  paused: { label: "Paused", tone: "neutral" },
-  closed: { label: "Closed", tone: "neutral" },
-};
+const MODAL_CLASS =
+  "h-[min(52rem,calc(100dvh-48px))] sm:max-h-[calc(100dvh-48px)] sm:max-w-[65rem]";
 
 /**
  * The company's view of one opportunity: its assignments (backend
- * deliverables) and, in later tabs, the people and posts attached to it.
+ * deliverables), the drafts creators submitted and the applications received.
  */
 export function CompanyOpportunityModal(props: CompanyOpportunityModalProps) {
   // A fresh boundary and view state each time the modal opens, so a failed
@@ -119,18 +106,29 @@ function OpportunityModalContent({
     opportunity ? { campaignId: opportunity.campaignId } : "skip",
   );
   const rows = useQuery(api.deliverables.list, { opportunityId });
-  // Backend assignments are creators' claims: the Creators tab, and whether
-  // any exist locks the opportunity's deliverables.
-  const creators = usePaginatedQuery(
-    api.assignments.list,
-    { opportunityId },
-    { initialNumItems: PAGE_SIZE },
+  // Whether any creator has been assigned locks the opportunity's deliverables;
+  // the counts ride along so the Assignments tab needs no further read.
+  const submissionCounts = useQuery(api.deliverables.submissionCounts, { opportunityId });
+  const countsById = useMemo(
+    () =>
+      submissionCounts &&
+      new Map<Id<"deliverables">, SubmissionCount>(
+        submissionCounts.counts.map(({ deliverableId, count, isCapped }) => [
+          deliverableId,
+          { count, isCapped },
+        ]),
+      ),
+    [submissionCounts],
   );
   const gated = opportunity?.isGated === true;
   const applications = usePaginatedQuery(
     api.applications.list,
     gated ? { opportunityId } : "skip",
     { initialNumItems: PAGE_SIZE },
+  );
+  const applicationTotal = useQuery(
+    api.opportunities.applicationCount,
+    gated ? { opportunityId } : "skip",
   );
   const now = useNow();
   const [view, setView] = useState<View>({ kind: "list" });
@@ -183,8 +181,7 @@ function OpportunityModalContent({
     opportunityStatus: opportunity.status,
     campaignStatus: campaign.status,
     deadline: opportunity.deadline,
-    hasAssignments:
-      creators.status === "LoadingFirstPage" ? undefined : creators.results.length > 0,
+    hasAssignments: submissionCounts?.hasAssignments,
     count: deliverables.length,
     now,
   });
@@ -271,18 +268,34 @@ function OpportunityModalContent({
     );
   }
 
-  const status = STATUS_TAG[opportunity.status];
-  const creatorCount = countLabel(creators.results.length, creators.status);
-  const applicationCount = opportunity.isGated
-    ? countLabel(applications.results.length, applications.status)
+  const applicationCount = applicationTotal
+    ? `${applicationTotal.value}${applicationTotal.capped ? "+" : ""}`
     : undefined;
+  const addAssignment =
+    tab === "assignments" ? (
+      <>
+        {!rules.canAdd && rules.addReason ? (
+          <p id="add-assignment-reason" className="mr-auto text-body-sm text-gray-500">
+            {rules.addReason}
+          </p>
+        ) : null}
+        <Button
+          icon={RiAddLine}
+          onClick={() => setForm({ open: true })}
+          disabled={!rules.canAdd}
+          data-focus-target="add"
+          aria-describedby={rules.canAdd ? undefined : "add-assignment-reason"}
+        >
+          Add assignment
+        </Button>
+      </>
+    ) : undefined;
   return (
     <Modal
       {...common}
       {...behindForm}
-      eyebrow={<span className="truncate text-body text-gray-500">{campaign.title}</span>}
       title={opportunity.title}
-      titleAddon={<Tag tone={status.tone}>{status.label}</Tag>}
+      footer={addAssignment}
       actions={
         <OpportunityActions
           opportunity={opportunity}
@@ -292,11 +305,13 @@ function OpportunityModalContent({
         />
       }
     >
-      <div className="flex h-full flex-col gap-4">
-        <p className="text-body-sm text-gray-500">
-          Created {created.format(opportunity._creationTime)}
-        </p>
-        <ExpandableText text={opportunity.description} />
+      <div className="flex h-full flex-col gap-3">
+        <div className="flex flex-col gap-1">
+          <p className="text-body-sm text-gray-500">
+            Created {formatModalDate(opportunity._creationTime)}
+          </p>
+          <ExpandableText text={opportunity.description} />
+        </div>
         <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
           <TabsList className="shrink-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
             <TabsTrigger value="assignments">
@@ -304,25 +319,25 @@ function OpportunityModalContent({
             </TabsTrigger>
             <TabsTrigger value="submissions">
               Submissions
-              {queue ? <TabsCount>{queue.rows.length}</TabsCount> : null}
+              {queue ? (
+                <TabsCount>
+                  {queue.rows.length}
+                  {queue.isCapped ? "+" : ""}
+                </TabsCount>
+              ) : null}
             </TabsTrigger>
             <TabsTrigger value="applications">
               Applications
               {applicationCount !== undefined ? <TabsCount>{applicationCount}</TabsCount> : null}
-            </TabsTrigger>
-            <TabsTrigger value="creators">
-              Creators
-              {creatorCount !== undefined ? <TabsCount>{creatorCount}</TabsCount> : null}
             </TabsTrigger>
           </TabsList>
           <TabPanel value="assignments">
             <DeliverablesTab
               opportunityId={opportunityId}
               deliverables={deliverables}
-              campaignTitle={campaign.title}
+              submissionCounts={countsById}
               rules={rules}
               focusTarget={view.focus}
-              onAdd={() => setForm({ open: true })}
               onOpen={(deliverableId) => setView({ kind: "details", deliverableId })}
               onEdit={(deliverableId) => setForm({ open: true, deliverableId })}
             />
@@ -336,14 +351,6 @@ function OpportunityModalContent({
               results={applications.results}
               status={applications.status}
               loadMore={() => applications.loadMore(PAGE_SIZE)}
-              now={now}
-            />
-          </TabPanel>
-          <TabPanel value="creators">
-            <CreatorsTab
-              results={creators.results}
-              status={creators.status}
-              loadMore={() => creators.loadMore(PAGE_SIZE)}
             />
           </TabPanel>
         </Tabs>
@@ -368,7 +375,7 @@ function OpportunityModalContent({
 function TabPanel({ className, ...props }: ComponentProps<typeof TabsContent>) {
   return (
     <TabsContent
-      className={cn("min-h-0 overflow-y-auto py-4 md:py-6", focusRing, className)}
+      className={cn("flex min-h-0 flex-col overflow-y-auto py-4 md:py-6", focusRing, className)}
       {...props}
     />
   );
@@ -410,7 +417,7 @@ function ExpandableText({ text }: { text: string }) {
     <div className="flex shrink-0 flex-col items-start gap-1">
       <p
         className={cn(
-          "text-body whitespace-pre-line text-gray-500",
+          "text-body whitespace-pre-line text-gray-800",
           long && !expanded && "line-clamp-2",
           expanded && "max-h-40 overflow-y-auto",
         )}
@@ -423,11 +430,11 @@ function ExpandableText({ text }: { text: string }) {
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
           className={cn(
-            "cursor-pointer rounded-xs text-body-sm font-medium text-primary hover:underline",
+            "cursor-pointer rounded-xs text-body font-medium text-primary hover:underline",
             focusRing,
           )}
         >
-          {expanded ? "Show less" : "Show more"}
+          {expanded ? "See less" : "See more"}
         </button>
       ) : null}
     </div>

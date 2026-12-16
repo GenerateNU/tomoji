@@ -166,7 +166,9 @@ const SUBMISSIONS = [
     assignmentId: "a1",
     deliverableId: "deliverable1",
     title: "Debugging with Opus",
+    creatorId: "creator1",
     creatorName: "Linda Alvarez",
+    creatorHandle: "linda_builds",
     campaignId: "campaign1",
     campaignTitle: "Opus 5.5",
     round: 1,
@@ -179,7 +181,9 @@ const SUBMISSIONS = [
     assignmentId: "a2",
     deliverableId: "deliverable2",
     title: "First impressions of Opus 5.5",
+    creatorId: "creator2",
     creatorName: "Priya Raman",
+    creatorHandle: null,
     campaignId: "campaign1",
     campaignTitle: "Opus 5.5",
     round: 2,
@@ -192,7 +196,9 @@ const SUBMISSIONS = [
     assignmentId: "a2",
     deliverableId: "deliverable1",
     title: "Debugging with Opus",
+    creatorId: "creator2",
     creatorName: "Priya Raman",
+    creatorHandle: null,
     campaignId: "campaign1",
     campaignTitle: "Opus 5.5",
     round: 1,
@@ -237,6 +243,11 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
       return OPPORTUNITIES.find((o) => o._id === (args as { opportunityId: string }).opportunityId);
     case "deliverables:list":
       return DELIVERABLES;
+    case "deliverables:submissionCounts":
+      return {
+        hasAssignments: false,
+        counts: DELIVERABLES.map(({ _id }) => ({ deliverableId: _id, count: 0, isCapped: false })),
+      };
     case "submissions:listCompanyQueue":
     case "submissions:listOpportunityQueue":
       return { rows: SUBMISSIONS, isCapped: false };

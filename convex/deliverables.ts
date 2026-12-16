@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { authedQuery, companyMutation } from "./lib/functions";
+import { authedQuery, companyMutation, companyQuery } from "./lib/functions";
 import { findOrgId } from "./lib/identity";
 import { deliverableCreate } from "./models/deliverableDrafts";
 import {
@@ -10,6 +10,8 @@ import {
   removeDeliverable,
   updateDeliverable,
 } from "./models/deliverables";
+import { requireOwnedOpportunity } from "./models/opportunities";
+import { countOpportunitySubmissions, deliverableSubmissionCounts } from "./models/submissionQueue";
 import schema from "./schema";
 
 /**
@@ -81,5 +83,23 @@ export const list = authedQuery({
       { user: ctx.user, orgId: findOrgId(ctx.identity) },
       args.opportunityId,
     );
+  },
+});
+
+/**
+ * Counts, per deliverable, the opportunity's creators who have submitted for it,
+ * in `list` order. Resubmission rounds count once, and the Submissions tab's
+ * filter applies, so the counts add up to its rows. `isCapped` marks a count
+ * cut short by the read budget. `hasAssignments` rides along so the modal can
+ * lock deliverable edits without listing every assignment.
+ *
+ * @throws `not_found` if the opportunity doesn't exist or isn't the caller's.
+ */
+export const submissionCounts = companyQuery({
+  args: { opportunityId: v.id("opportunities") },
+  returns: deliverableSubmissionCounts,
+  handler: async (ctx, { opportunityId }) => {
+    await requireOwnedOpportunity(ctx, ctx.membership, opportunityId);
+    return await countOpportunitySubmissions(ctx, opportunityId);
   },
 });

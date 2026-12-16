@@ -24,7 +24,7 @@ function Layout({
       <div className="flex min-w-0 flex-col">
         <span className="truncate font-medium">{name}</span>
         {secondary ? (
-          <span className="truncate text-body-xs text-gray-500">{secondary}</span>
+          <span className="truncate text-body-sm text-gray-500">{secondary}</span>
         ) : null}
       </div>
     </div>
@@ -63,11 +63,11 @@ function CreatorName({
 }
 
 /**
- * A creator's initials and name for a table row. The row's own query has only
- * the creator's id, so each cell reads the profile; Convex shares the
- * subscription between rows for the same creator. A creator the company can no
- * longer see (deactivated, or private) falls back to a placeholder instead of
- * failing the whole table.
+ * A creator's initials and name for a table row whose own query has only the
+ * creator's id, so each cell reads the profile; Convex shares the subscription
+ * between rows for the same creator. A creator the company can no longer see
+ * (deactivated, or private) falls back to a placeholder instead of failing the
+ * whole table.
  */
 export function CreatorCell({
   creatorId,
@@ -81,7 +81,7 @@ export function CreatorCell({
       key={creatorId}
       fallback={() => (
         <Layout
-          avatar={<Avatar size={32} />}
+          avatar={<Avatar size={32} tone="neutral" />}
           name={<span className="text-gray-500">Unavailable creator</span>}
           secondary={secondary}
         />
@@ -89,5 +89,35 @@ export function CreatorCell({
     >
       <CreatorName creatorId={creatorId} secondary={secondary} />
     </ErrorBoundary>
+  );
+}
+
+/**
+ * A creator's picture (or initials), name and @handle for a row that already
+ * carries them.
+ * A null creator is one the company can no longer see (deactivated or private),
+ * shown as a placeholder.
+ */
+export function CreatorIdentityCell({
+  creator,
+}: {
+  creator: {
+    name: string;
+    handle: string | null;
+    pictureId?: Id<"mediaUploads">;
+  } | null;
+}) {
+  return (
+    <Layout
+      avatar={
+        creator ? (
+          <CreatorAvatar name={creator.name} mediaId={creator.pictureId} tone="neutral" />
+        ) : (
+          <Avatar size={32} />
+        )
+      }
+      name={creator ? creator.name : <span className="text-gray-500">Unavailable creator</span>}
+      secondary={creator?.handle ? `@${creator.handle}` : undefined}
+    />
   );
 }

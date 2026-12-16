@@ -972,6 +972,23 @@ export async function countPendingApplications(
   };
 }
 
+/** An owned opportunity's applications in every status. */
+export async function countApplications(
+  ctx: QueryCtx,
+  membership: Doc<"companyUsers">,
+  opportunityId: Id<"opportunities">,
+): Promise<Infer<typeof opportunityCount>> {
+  await requireOwnedOpportunity(ctx, membership, opportunityId);
+  const rows = await ctx.db
+    .query("applications")
+    .withIndex("by_opportunityId_and_status", (q) => q.eq("opportunityId", opportunityId))
+    .take(OPPORTUNITY_COUNT_CAP + 1);
+  return {
+    value: Math.min(rows.length, OPPORTUNITY_COUNT_CAP),
+    capped: rows.length > OPPORTUNITY_COUNT_CAP,
+  };
+}
+
 /** Creates a draft or open opportunity in the caller's campaign; ownership is server-derived. */
 export async function createOpportunity(
   ctx: MutationCtx,

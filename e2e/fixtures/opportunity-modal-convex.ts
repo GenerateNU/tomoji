@@ -5,9 +5,10 @@ import { useSyncExternalStore } from "react";
 /**
  * An in-memory stand-in for the company opportunity modal's backend; no
  * deployment involved. Mutations change the rows and re-render subscribers.
- * Query flags: ?loading, ?empty, ?locked (creators have joined), ?gated (takes
- * applications), ?ai (AI review on), ?draft, ?paused, ?closed, ?missing (the
- * opportunity read fails), ?fail (writes fail).
+ * Query flags: ?loading, ?empty (no assignments, submissions or applications),
+ * ?locked (creators have joined), ?gated (takes applications), ?ai (AI review
+ * on), ?draft, ?paused, ?closed, ?missing (the opportunity read fails),
+ * ?hidden (one applicant's profile is unavailable), ?fail (writes fail).
  */
 const DAY = 86_400_000;
 const now = Date.now();
@@ -110,7 +111,9 @@ const NOTES = [
 const APPLICATION_STATUSES = ["pending", "pending", "offered", "pending", "rejected", "accepted"];
 const HOURS = [1, 3, 48, 72, 96, 120];
 
-const APPLICATIONS = PEOPLE.map((_, index) => ({
+const HANDLES = ["brittany_codes", "julia_ships", null, "marcus_lee", "priya_nair", "sam_ortiz"];
+
+const APPLICATIONS = PEOPLE.map(([firstName, lastName], index) => ({
   _id: `application${index}`,
   _creationTime: now - HOURS[index] * 3_600_000,
   opportunityId: "opportunity1",
@@ -118,40 +121,31 @@ const APPLICATIONS = PEOPLE.map((_, index) => ({
   companyId: "company1",
   note: NOTES[index],
   status: APPLICATION_STATUSES[index],
-}));
-
-const ASSIGNMENT_STATUSES = ["active", "termsPending", "completed", "cancelled"];
-const ASSIGNMENTS = ASSIGNMENT_STATUSES.map((status, index) => ({
-  _id: `assignment${index}`,
-  _creationTime: now - (index + 1) * 2 * DAY,
-  opportunityId: "opportunity1",
-  creatorId: `creator${index}`,
-  companyId: "company1",
-  campaignId: "campaign1",
-  fixedFeeCents: index === 3 ? 40_000 : 50_000,
-  cpmRateCents: 1_500,
-  paymentCapCents: 300_000,
-  usesAiReview: false,
-  status,
-}));
-
-function creator(creatorId: string) {
-  const index = Number(creatorId.replace("creator", ""));
   // One profile the company can't read, to show the row fallback.
-  if (index === 5 && flags.has("hidden")) throw new ConvexError({ code: "not_found" });
-  const [firstName, lastName] = PEOPLE[index];
-  return {
-    creatorId,
-    joinedAt: now - 100 * DAY,
-    firstName,
-    lastName,
-    email: `${firstName.toLowerCase()}@example.com`,
-    additionalLinks: [],
-    niches: [],
-    skills: [],
-    languages: [],
-  };
-}
+  creator:
+    index === 5 && flags.has("hidden")
+      ? null
+      : { name: `${firstName} ${lastName}`, handle: HANDLES[index] },
+}));
+
+const SUBMISSION_STATUSES = ["pending", "approved", "changesRequested"];
+const SUBMISSIONS = flags.has("empty")
+  ? []
+  : SUBMISSION_STATUSES.map((status, index) => ({
+      submissionId: `submission${index}`,
+      assignmentId: `assignment${index}`,
+      deliverableId: "deliverable1",
+      title: "Web Dev Tutorial",
+      creatorId: `creator${index}`,
+      creatorName: `${PEOPLE[index][0]} ${PEOPLE[index][1]}`,
+      creatorHandle: HANDLES[index],
+      campaignId: "campaign1",
+      campaignTitle: "Opus 5.5",
+      round: 1,
+      roundIsCapped: false,
+      submittedAt: now - [2 * 3_600_000, 5 * DAY, 20 * DAY][index],
+      status,
+    }));
 
 let version = 0;
 const listeners = new Set<() => void>();
@@ -168,7 +162,7 @@ function fail(reason: string): never {
   throw new ConvexError({ code: "invalid_state", reason });
 }
 
-function read(name: string, args: Record<string, unknown>): unknown {
+function read(name: string): unknown {
   switch (name) {
     case "users:me":
       return { synced: true, role: "company", companyRole: "admin", _id: "user1" };
@@ -179,8 +173,19 @@ function read(name: string, args: Record<string, unknown>): unknown {
       return CAMPAIGN;
     case "deliverables:list":
       return deliverables;
-    case "creators:get":
-      return creator(args.creatorId as string);
+    case "deliverables:submissionCounts":
+      return {
+        hasAssignments: flags.has("locked"),
+        counts: deliverables.map(({ _id }) => ({
+          deliverableId: _id,
+          count: _id === "deliverable1" ? 3 : 0,
+          isCapped: false,
+        })),
+      };
+    case "submissions:listOpportunityQueue":
+      return { rows: SUBMISSIONS, isCapped: false };
+    case "opportunities:applicationCount":
+      return { value: flags.has("empty") ? 0 : APPLICATIONS.length, capped: false };
     default:
       return undefined;
   }
@@ -193,7 +198,7 @@ export function useConvexAuth() {
 export function useQuery(reference: FunctionReference<"query">, args?: unknown) {
   useSyncExternalStore(subscribe, () => version);
   if (args === "skip" || flags.has("loading")) return undefined;
-  return read(getFunctionName(reference), (args ?? {}) as Record<string, unknown>);
+  return read(getFunctionName(reference));
 }
 
 export function usePaginatedQuery(reference: FunctionReference<"query">, args: unknown) {
@@ -202,13 +207,7 @@ export function usePaginatedQuery(reference: FunctionReference<"query">, args: u
     return { results: [], status: "LoadingFirstPage", loadMore() {} };
   }
   const results =
-    getFunctionName(reference) === "assignments:list"
-      ? flags.has("locked")
-        ? ASSIGNMENTS
-        : []
-      : getFunctionName(reference) === "applications:list" && !flags.has("empty")
-        ? APPLICATIONS
-        : [];
+    getFunctionName(reference) === "applications:list" && !flags.has("empty") ? APPLICATIONS : [];
   return { results, status: "Exhausted", loadMore() {} };
 }
 

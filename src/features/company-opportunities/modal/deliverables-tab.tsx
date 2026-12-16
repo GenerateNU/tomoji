@@ -16,7 +16,6 @@ import { toast } from "sonner";
 import { Banner } from "@/components/banner";
 import { Modal } from "@/components/modal";
 import { Spinner } from "@/components/spinner";
-import { CompanyAvatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -35,6 +34,7 @@ import {
 } from "@/components/ui/table";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
+import { DeliverableThumbnail } from "./deliverable-thumbnail";
 import { deliverableErrorMessage, type DeliverableRules } from "./lib/deliverable-rules";
 import { formatModalDate } from "./lib/format";
 
@@ -62,8 +62,8 @@ type DeliverablesTabProps = {
   onAdd: () => void;
   onOpen: (deliverableId: Id<"deliverables">) => void;
   onEdit: (deliverableId: Id<"deliverables">) => void;
-  /** Moves focus to this row's title, or to the Add button, when the list mounts. */
-  focusTarget?: Id<"deliverables"> | "add";
+  /** Moves focus to this row's title when the list mounts, e.g. back from its details. */
+  focusTarget?: Id<"deliverables">;
 };
 
 /** The Assignments tab: the opportunity's deliverables, with add, open, edit, duplicate and delete. */
@@ -137,7 +137,7 @@ export function DeliverablesTab({
       data-focus-target="add"
       aria-describedby={rules.canAdd ? undefined : "add-assignment-reason"}
     >
-      Add New Assignment
+      Add assignment
     </Button>
   );
 
@@ -160,7 +160,7 @@ export function DeliverablesTab({
         </div>
       ) : (
         <>
-          <TableCard title="Assignments" count={deliverables.length} className="self-stretch">
+          <TableCard title="Assignments" count={deliverables.length} bare className="self-stretch">
             <TableHeader>
               <TableHead sort={sortOf("title")} onSort={sortBy("title")}>
                 Title
@@ -190,9 +190,10 @@ export function DeliverablesTab({
                 <TableRow key={deliverable._id}>
                   <TableCell type="custom">
                     <span className="contents max-sm:hidden">
-                      <CompanyAvatar
-                        size={32}
-                        initials={deliverable.title.trim().charAt(0).toUpperCase()}
+                      <DeliverableThumbnail
+                        deliverableId={deliverable._id}
+                        title={deliverable.title}
+                        exampleMediaIds={deliverable.exampleMediaIds}
                       />
                     </span>
                     <button
@@ -244,7 +245,7 @@ export function DeliverablesTab({
                             disabled={!rules.canChange}
                             onClick={() => onEdit(deliverable._id)}
                           >
-                            Edit
+                            Edit assignment
                           </DropdownMenuItem>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
@@ -256,7 +257,7 @@ export function DeliverablesTab({
                               setDeleting(deliverable);
                             }}
                           >
-                            Delete
+                            Delete assignment
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -333,7 +334,7 @@ function DeleteDeliverableDialog({
           onClose();
         }
       }}
-      title={`Delete “${shown?.title ?? ""}”?`}
+      title="Delete assignment?"
       finalFocus={finalFocus}
       // Nested dialogs skip the backdrop, so a shadow lifts it off the modal below.
       className="shadow-overlay sm:max-w-md"
@@ -351,8 +352,8 @@ function DeleteDeliverableDialog({
     >
       <div className="flex flex-col gap-3">
         <p className="text-body text-gray-700">
-          Creators won&apos;t see it, and it can&apos;t be restored. No creator has joined yet, so
-          nobody&apos;s work is affected.
+          “{shown?.title}” will be permanently deleted. No creator has joined yet, so nobody&apos;s
+          work is affected.
         </p>
         {error ? (
           <p role="alert" className="text-body-sm text-red-600">

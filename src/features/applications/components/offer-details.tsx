@@ -2,7 +2,7 @@
 
 import type { ApplicationDetail } from "@convex/models/applications";
 import { formatMoney } from "@/lib/money";
-import { formatCompensation } from "../lib/format";
+import { formatCompensation, formatOfferDeadline } from "../lib/format";
 import { formatFollowerRange } from "@/lib/follower-ranges";
 import { acceptByLine } from "../lib/offer";
 import { useCatalogLabels } from "../hooks/use-catalog-labels";
@@ -26,7 +26,10 @@ export function OfferSummary({ detail, now }: { detail: ApplicationDetail; now: 
   );
 }
 
-/** The first step of the offer modal: the brief a creator reads before accepting. */
+/**
+ * The first step of the application popup: the brief a creator reads before
+ * accepting an offer, then the note they applied with.
+ */
 export function OfferDetails({ detail, now }: { detail: ApplicationDetail; now: number }) {
   const { opportunity } = detail;
   const labels = useCatalogLabels();
@@ -56,6 +59,17 @@ export function OfferDetails({ detail, now }: { detail: ApplicationDetail; now: 
       </div>
 
       <TextSection label="Requirements" text={opportunity.contentRequirements} />
+
+      <Section label="Your application">
+        <p className="text-body-sm text-gray-500">
+          Applied {formatOfferDeadline(detail.submittedAt)}
+        </p>
+        {detail.note?.trim() ? (
+          <p className="whitespace-pre-line">{detail.note}</p>
+        ) : (
+          <p className="text-gray-500">No note</p>
+        )}
+      </Section>
     </div>
   );
 }

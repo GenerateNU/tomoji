@@ -50,6 +50,12 @@ export const payoutsTable = defineTable({
   ])
   .index("by_companyId_and_reviewRequestedAt", ["companyId", "reviewRequestedAt"])
   .index("by_companyId_and_transferredAt", ["companyId", "transferredAt"])
+  // Company Analytics filters successful transfer dates before applying its shared read bound.
+  .index("by_companyId_and_paymentStatus_and_transferredAt", [
+    "companyId",
+    "paymentStatus",
+    "transferredAt",
+  ])
   .index("by_companyId_and_approvalStatus_and_reviewRequestedAt", [
     "companyId",
     "approvalStatus",
@@ -67,11 +73,19 @@ export const payoutsTable = defineTable({
     "reviewRequestedAt",
   ])
   .index("by_campaignId_and_reviewRequestedAt", ["campaignId", "reviewRequestedAt"])
+  .index("by_campaignId_and_paymentStatus_and_transferredAt", [
+    "campaignId",
+    "paymentStatus",
+    "transferredAt",
+  ])
+  .index("by_postId_and_paymentStatus", ["postId", "paymentStatus"])
   .index("by_campaignId_and_approvalStatus_and_reviewRequestedAt", [
     "campaignId",
     "approvalStatus",
     "reviewRequestedAt",
   ])
+  // Campaign spend totals read only transferred payouts.
+  .index("by_campaignId_and_paymentStatus", ["campaignId", "paymentStatus"])
   .index("by_reviewRequestedAt", ["reviewRequestedAt"])
   .index("by_approvalStatus_and_reviewRequestedAt", ["approvalStatus", "reviewRequestedAt"])
   .index("by_assignmentId_and_sourceKey", ["assignmentId", "sourceKey"])

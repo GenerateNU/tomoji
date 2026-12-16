@@ -1,6 +1,12 @@
 import { describe, expect, test } from "vitest";
 import { parseForm } from "@/features/auth/lib/form";
-import { isAccountType, MAX_COMPANY_NAME, signUpRules } from "@/features/auth/lib/rules";
+import {
+  isAccountType,
+  MAX_COMPANY_NAME,
+  MIN_PASSWORD,
+  signUpEmailRules,
+  signUpRules,
+} from "@/features/auth/lib/rules";
 
 function form(values: Record<string, string>): FormData {
   const data = new FormData();
@@ -13,6 +19,7 @@ const base = {
   lastName: "Lovelace",
   email: "ada@example.com",
   password: "correct horse battery staple",
+  confirmPassword: "correct horse battery staple",
   accountType: "creator",
   companyName: "",
 };
@@ -40,6 +47,38 @@ describe("signUpRules", () => {
   test("never echoes the password back", () => {
     const parsed = parseForm(form({ ...base, accountType: "" }), signUpRules);
     expect(!parsed.ok && parsed.state.values.password).toBeUndefined();
+    expect(!parsed.ok && parsed.state.values.confirmPassword).toBeUndefined();
+  });
+
+  test(`rejects a password shorter than ${MIN_PASSWORD} characters`, () => {
+    const parsed = parseForm(
+      form({ ...base, password: "short", confirmPassword: "short" }),
+      signUpRules,
+    );
+    expect(!parsed.ok && parsed.state.fieldErrors.password).toBe(
+      "Password must be at least 8 characters",
+    );
+  });
+
+  test("rejects a confirmation that doesn't match the password", () => {
+    const parsed = parseForm(form({ ...base, confirmPassword: "something else" }), signUpRules);
+    expect(!parsed.ok && parsed.state.fieldErrors.confirmPassword).toBe("Passwords don't match");
+  });
+
+  test("compares the confirmation without trimming", () => {
+    const parsed = parseForm(form({ ...base, confirmPassword: `${base.password} ` }), signUpRules);
+    expect(!parsed.ok && parsed.state.fieldErrors.confirmPassword).toBe("Passwords don't match");
+  });
+});
+
+describe("signUpEmailRules", () => {
+  test("accepts an email on its own", () => {
+    expect(parseForm(form({ email: "ada@example.com" }), signUpEmailRules).ok).toBe(true);
+  });
+
+  test("requires a valid email", () => {
+    const parsed = parseForm(form({ email: "ada@" }), signUpEmailRules);
+    expect(!parsed.ok && parsed.state.fieldErrors.email).toBe("Enter a valid email address.");
   });
 });
 

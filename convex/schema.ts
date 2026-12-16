@@ -10,6 +10,7 @@ import { creatorLanguagesTable } from "./schemas/creatorLanguages.schema";
 import { creatorNichesTable } from "./schemas/creatorNiches.schema";
 import { creatorSkillsTable } from "./schemas/creatorSkills.schema";
 import { disputesTable } from "./schemas/disputes.schema";
+import { mediaTranscriptsTable } from "./schemas/mediaTranscripts.schema";
 import { mediaUploadsTable } from "./schemas/mediaUploads.schema";
 import { notificationsTable } from "./schemas/notifications.schema";
 import { opportunitiesTable } from "./schemas/opportunities.schema";
@@ -19,6 +20,7 @@ import { opportunityLanguagesTable } from "./schemas/opportunityLanguages.schema
 import { opportunityNichesTable } from "./schemas/opportunityNiches.schema";
 import { opportunitySkillsTable } from "./schemas/opportunitySkills.schema";
 import { postsTable } from "./schemas/posts.schema";
+import { postVerificationsTable } from "./schemas/postVerifications.schema";
 import { paymentsTable } from "./schemas/payments.schema";
 import { payoutsTable } from "./schemas/payouts.schema";
 import { stripeAccountCreationsTable, stripeAccountsTable } from "./schemas/stripeAccounts.schema";
@@ -32,8 +34,11 @@ import { deliverablesTable } from "./schemas/deliverables.schema";
 import { aiReviewAttemptsTable } from "./schemas/aiReviewAttempts.schema";
 import { deliverableEarningsTable } from "./schemas/deliverableEarnings.schema";
 import { postViewSnapshotsTable } from "./schemas/postViewSnapshots.schema";
+import { postMetricSnapshotsTable } from "./schemas/postMetricSnapshots.schema";
 import { earningCalculationsTable } from "./schemas/earningCalculations.schema";
 import { earningsSchedulesTable } from "./schemas/earningsSchedules.schema";
+import { analyticsDemoSeedsTable } from "./schemas/analyticsDemoSeeds.schema";
+import { showcaseSeedsTable } from "./schemas/showcaseSeeds.schema";
 
 export default defineSchema({
   users: usersTable,
@@ -45,6 +50,8 @@ export default defineSchema({
   companies: companiesTable,
   invites: invitesTable,
   campaigns: campaignsTable,
+  analyticsDemoSeeds: analyticsDemoSeedsTable,
+  showcaseSeeds: showcaseSeedsTable,
   opportunities: opportunitiesTable,
   opportunityNiches: opportunityNichesTable,
   opportunityLanguages: opportunityLanguagesTable,
@@ -54,6 +61,7 @@ export default defineSchema({
   deliverables: deliverablesTable,
   deliverableEarnings: deliverableEarningsTable,
   postViewSnapshots: postViewSnapshotsTable,
+  postMetricSnapshots: postMetricSnapshotsTable,
   earningCalculations: earningCalculationsTable,
   earningsSchedules: earningsSchedulesTable,
   applications: applicationsTable,
@@ -61,10 +69,12 @@ export default defineSchema({
   submissions: submissionsTable,
   aiReviewAttempts: aiReviewAttemptsTable,
   posts: postsTable,
+  postVerifications: postVerificationsTable,
   payouts: payoutsTable,
   payments: paymentsTable,
   disputes: disputesTable,
   mediaUploads: mediaUploadsTable,
+  mediaTranscripts: mediaTranscriptsTable,
   xAccounts: xAccountsTable,
   xAccountCredentials: xAccountCredentialsTable,
   xLinkAttempts: xLinkAttemptsTable,

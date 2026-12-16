@@ -122,7 +122,7 @@ function AvatarBase({
   );
 }
 
-/** `neutral` draws initials in gray, for lists of people where the brand tint would be noise. */
+/** `tone="neutral"` shows a person's initials gray on gray, for quieter lists. */
 function Avatar({ tone = "primary", ...props }: AvatarProps & { tone?: "primary" | "neutral" }) {
   return (
     <AvatarBase

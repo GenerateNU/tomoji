@@ -3,11 +3,14 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
 import {
+  campaignCounts,
+  campaignMetrics,
   campaignUpdate,
   closeCampaign,
-  closeExpiredCampaigns,
   continuePausingCampaignOpportunities,
+  countCampaigns,
   createCampaign,
+  getCampaignMetrics,
   listCampaigns,
   pauseCampaign,
   publishCampaign,
@@ -45,15 +48,35 @@ export const list = companyQuery({
   },
 });
 
+/** Counts the caller's company campaigns per status. */
+export const counts = companyQuery({
+  args: {},
+  returns: campaignCounts,
+  handler: async (ctx) => {
+    return await countCampaigns(ctx, ctx.membership.companyId);
+  },
+});
+
+/**
+ * A campaign's X views and transferred spend. Views refresh with the daily X sync.
+ *
+ * @throws `not_found` if the campaign is missing or belongs to another company.
+ */
+export const metrics = companyQuery({
+  args: { campaignId: v.id("campaigns") },
+  returns: campaignMetrics,
+  handler: async (ctx, args) => {
+    return await getCampaignMetrics(ctx, args.campaignId, ctx.membership.companyId);
+  },
+});
+
 /**
  * Updates the editable details of a campaign in the caller's company.
  * Open to any company member until the company-admin builder is available.
- * Omitted fields stay unchanged; `endsAt: null` removes the end date.
- * Supplied end dates must fall on exact :00/:30 UTC boundaries.
+ * Omitted fields stay unchanged.
  *
  * @throws `not_found` if the campaign is missing or belongs to another company.
- * @throws `invalid_state` if the campaign is closed, or for blank fields, an invalid budget or schedule,
- * or an end date before an existing opportunity deadline.
+ * @throws `invalid_state` if the campaign is closed, or for blank fields or an invalid budget.
  * @returns the updated campaign document.
  */
 export const update = companyAdminMutation({
@@ -83,11 +106,10 @@ export const remove = companyAdminMutation({
 
 /**
  * Publishes a valid draft in the caller's company.
- * Any end date must be a future :00/:30 UTC boundary.
  * Open to any company member until the company-admin builder is available.
  *
  * @throws `not_found` if the campaign is missing or belongs to another company.
- * @throws `invalid_state` if it is not a draft, has invalid details, or has expired.
+ * @throws `invalid_state` if it is not a draft or has invalid details.
  * @returns the updated campaign document.
  */
 export const publish = companyMutation({
@@ -123,11 +145,10 @@ export const pause = companyMutation({
 
 /**
  * Resumes a valid paused campaign without changing its opportunities or assignments.
- * Any end date must be a future :00/:30 UTC boundary.
  * Open to any company member until the company-admin builder is available.
  *
  * @throws `not_found` if the campaign is missing or belongs to another company.
- * @throws `invalid_state` if it is not paused, is still pausing opportunities, has invalid details, or has expired.
+ * @throws `invalid_state` if it is not paused, is still pausing opportunities, or has invalid details.
  * @returns the updated campaign document.
  */
 export const resume = companyMutation({
@@ -156,16 +177,24 @@ export const close = companyMutation({
 
 /**
  * Creates a draft or open campaign for the caller's company.
- * Optional end dates must fall on exact :00/:30 UTC boundaries.
  * Open to any company member until the company-admin builder is available.
  *
- * @throws `invalid_state` for blank brief fields or an invalid budget or schedule.
+ * @throws `invalid_state` for blank brief fields or an invalid budget.
  * @returns the new campaign's id.
  */
 export const create = companyAdminMutation({
   args: schema
     .doc("campaigns")
-    .omit("_id", "_creationTime", "companyId", "createdBy", "isPausingOpportunities")
+    .omit(
+      "_id",
+      "_creationTime",
+      "companyId",
+      "createdBy",
+      "isPausingOpportunities",
+      "closedAt",
+      "startsAt",
+      "endsAt",
+    )
     .extend({ status: v.union(v.literal("draft"), v.literal("open")) }).fields,
   returns: v.id("campaigns"),
   handler: async (ctx, args) => {
@@ -185,19 +214,6 @@ export const continuePausingOpportunities = internalMutation({
     const shouldContinue = await continuePausingCampaignOpportunities(ctx, args.campaignId);
     if (shouldContinue) {
       await ctx.scheduler.runAfter(0, internal.campaigns.continuePausingOpportunities, args);
-    }
-    return null;
-  },
-});
-
-/** Closes a bounded batch of expired campaigns and continues until the backlog is drained. */
-export const closeExpired = internalMutation({
-  args: {},
-  returns: v.null(),
-  handler: async (ctx): Promise<null> => {
-    const shouldContinue = await closeExpiredCampaigns(ctx);
-    if (shouldContinue) {
-      await ctx.scheduler.runAfter(0, internal.campaigns.closeExpired, {});
     }
     return null;
   },

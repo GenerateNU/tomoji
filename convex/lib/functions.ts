@@ -122,6 +122,20 @@ export async function requireCallerViewer(ctx: Ctx, user: Doc<"users">): Promise
 }
 
 /**
+ * Who may confirm someone else's published work. Creators are refused: a
+ * creator confirming their own post would be verifying their own payout.
+ *
+ * @throws `forbidden` with reason `reviewer_required`.
+ */
+export async function requireCallerReviewerViewer(
+  ctx: Ctx,
+  user: Doc<"users">,
+): Promise<ResourceViewer> {
+  if (user.role === "creator") throw apiError("forbidden", { reason: "reviewer_required" });
+  return await requireCallerViewer(ctx, user);
+}
+
+/**
  * Like `requireCallerViewer`, but a company caller must administer their
  * company. Use it for actions only an admin may take on a route that also
  * serves creators and operators, such as opening or resolving a dispute.
@@ -180,6 +194,13 @@ export const operatorMutation = customMutation(mutation, customCtx(operatorConte
  * builders run the check through an internal query first, then hand the
  * handler the same caller the query resolved.
  */
+export const authedAction = customAction(
+  action,
+  customCtx(async (ctx): Promise<{ user: Doc<"users"> }> => {
+    return { user: await ctx.runQuery(internal.authorize.user, {}) };
+  }),
+);
+
 export const operatorAction = customAction(
   action,
   // Annotated because this file and the generated api reference each other.
@@ -193,6 +214,17 @@ export const creatorAction = customAction(
   customCtx(async (ctx): Promise<{ user: Doc<"users">; creatorId: Id<"creators"> }> => {
     return await ctx.runQuery(internal.authorize.creator, {});
   }),
+);
+
+export const companyAction = customAction(
+  action,
+  customCtx(
+    async (
+      ctx,
+    ): Promise<{ user: Doc<"users">; membership: Doc<"companyUsers">; orgId: string }> => {
+      return await ctx.runQuery(internal.authorize.company, {});
+    },
+  ),
 );
 
 export const companyAdminAction = customAction(

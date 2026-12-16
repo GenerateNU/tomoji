@@ -3,7 +3,7 @@
 import { api } from "@convex/_generated/api";
 import { FOLLOWER_RANGES } from "@convex/models/followerRanges";
 import { RiCheckLine, RiInformationLine } from "@remixicon/react";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { Badge } from "@/components/ui/badge";
 import { matchTag } from "../lib/feed-status";
 import type { FeedOpportunity } from "../lib/types";

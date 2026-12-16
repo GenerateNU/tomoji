@@ -104,6 +104,10 @@ seed-clear:
 seed-more COUNT="30":
     @bunx convex run seed:more {{quote('{"count": ' + COUNT + '}')}}
 
+# Add inert creator posts with daily metric history and payouts for the /posts charts
+seed-posts POSTS="12":
+    @bunx convex run seed:more {{quote('{"posts": ' + POSTS + '}')}}
+
 # Fill a company's submission review queue, uploading VIDEOS as the submitted content
 seed-review EMAIL *VIDEOS:
     @bunx convex run seed:seedReviewQueue "$(bun scripts/seed-review-queue.ts {{quote(EMAIL)}} {{VIDEOS}})"
@@ -111,6 +115,26 @@ seed-review EMAIL *VIDEOS:
 # Delete that company's review-queue campaigns so it can be rebuilt
 seed-review-clear EMAIL:
     @bunx convex run seed:clearReviewQueue {{quote('{"companyAdminEmail": "' + EMAIL + '"}')}}
+
+# Build the showcase world (optional JSON: creatorEmail, companyAdminEmail)
+seed-showcase ARGS="{}":
+    @bunx convex run seedShowcase:run {{quote(ARGS)}}
+
+# Delete every row the showcase seed created, leaving real accounts alone
+seed-showcase-clear:
+    @bunx convex run seedShowcase:clear
+
+# Count the rows the showcase seed is holding, by table
+seed-showcase-status:
+    @bunx convex run seedShowcase:status
+
+# Fetch showcase logos, banners and clips into assets/showcase/ for review
+seed-showcase-assets *ARGS:
+    @bun scripts/fetch-showcase-assets.ts {{ARGS}}
+
+# Upload everything in assets/showcase/ and hang it on the seeded world
+seed-showcase-media *ARGS:
+    @bun scripts/upload-showcase-media.ts {{ARGS}}
 
 # Print the webhook URL to send a TL, who creates your WorkOS webhook
 webhook-url:

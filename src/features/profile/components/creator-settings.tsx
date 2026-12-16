@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { api } from "@convex/_generated/api";
 import Link from "next/link";
 import type { ReactNode } from "react";

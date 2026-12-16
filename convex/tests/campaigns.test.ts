@@ -1,8 +1,10 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { describe, expect, test, vi } from "vitest";
-import { api, internal } from "../_generated/api";
+import { api } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
+import { companyContext } from "../lib/functions";
+import { CAMPAIGN_COUNT_CAP, createCampaign } from "../models/campaigns";
 import { getCompanyByWorkosId } from "../models/companies";
 import { getCompanyUser } from "../models/companyUsers";
 import { getUserByWorkosId, upsertUser } from "../models/users";
@@ -11,7 +13,12 @@ import {
   expectApiError,
   campaignArgs,
   opportunityArgs,
+  seedAssignmentFixture,
+  seedCampaign,
   seedOperator,
+  seedPayout,
+  seedPost,
+  seedSavedCardForOrg,
   seedUser,
   workosIdentity,
   type TestConvex,
@@ -19,7 +26,6 @@ import {
 
 const modules = import.meta.glob("../**/*.ts");
 
-const HOUR = 60 * 60 * 1000;
 const firstPage = { paginationOpts: { cursor: null, numItems: 10 } };
 async function seedOrphanedCompanyUser(t: TestConvex, subject: string, orgId: string) {
   await t.run(async (ctx) => {
@@ -47,10 +53,7 @@ describe("campaigns.get", () => {
         subject: "cg-teammate",
         org: { id: "org_acme", role },
       });
-      const campaignId = await asAuthor.mutation(
-        api.campaigns.create,
-        campaignArgs({ endsAt: Math.floor(Date.now() / HOUR) * HOUR + 2 * HOUR }),
-      );
+      const campaignId = await asAuthor.mutation(api.campaigns.create, campaignArgs());
 
       const campaign = await asTeammate.query(api.campaigns.get, { campaignId });
       const stored = await t.run(async (ctx) => await ctx.db.get("campaigns", campaignId));
@@ -221,6 +224,142 @@ describe("campaigns.list", () => {
   });
 });
 
+describe("campaigns.counts", () => {
+  test.each(["admin", "member"] as const)(
+    "counts a company %s's campaigns by status, ignoring other companies",
+    async (role) => {
+      const t = convexTest(schema, modules);
+      const asAuthor = await seedUser(t, {
+        subject: "cc-author",
+        org: { id: "org_acme", role: "admin" },
+      });
+      const asTeammate = await seedUser(t, {
+        subject: "cc-teammate",
+        org: { id: "org_acme", role },
+      });
+      const asOther = await seedUser(t, {
+        subject: "cc-other",
+        org: { id: "org_other", role: "admin" },
+      });
+      await asAuthor.mutation(api.campaigns.create, campaignArgs());
+      await asAuthor.mutation(api.campaigns.create, campaignArgs({ status: "draft" }));
+      await asOther.mutation(api.campaigns.create, campaignArgs());
+
+      const counts = await asTeammate.query(api.campaigns.counts, {});
+
+      expect(counts).toEqual({
+        draft: { value: 1, capped: false },
+        open: { value: 1, capped: false },
+        closed: { value: 0, capped: false },
+      });
+    },
+  );
+
+  test("stops counting a status at the cap and says so", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "cc-cap",
+      org: { id: "org_acme", role: "admin" },
+    });
+    await asAdmin.run(async (ctx) => {
+      const { membership } = await companyContext(ctx);
+      for (let i = 0; i <= CAMPAIGN_COUNT_CAP; i++) {
+        await createCampaign(ctx, {
+          companyId: membership.companyId,
+          createdBy: membership._id,
+          ...campaignArgs({ status: "draft" }),
+        });
+      }
+    });
+
+    const counts = await asAdmin.query(api.campaigns.counts, {});
+
+    expect(counts.draft).toEqual({ value: CAMPAIGN_COUNT_CAP, capped: true });
+  });
+
+  test("rejects a creator", async () => {
+    const t = convexTest(schema, modules);
+    const asCreator = await seedUser(t, { subject: "cc-creator" });
+
+    await expectApiError(() => asCreator.query(api.campaigns.counts, {}), "forbidden");
+  });
+});
+
+describe("campaigns.metrics", () => {
+  test("totals verified active post views and transferred spend for one campaign", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const synced = await seedPost(t, fixture.assignmentId);
+    await seedPost(t, fixture.assignmentId); // Verified, not synced from X yet.
+    const unverified = await seedPost(t, fixture.assignmentId);
+    const replaced = await seedPost(t, fixture.assignmentId);
+    const campaignId = await t.run(async (ctx) => {
+      await ctx.db.patch("posts", synced, { views: 1_200 });
+      await ctx.db.patch("posts", unverified, { isVerified: false, views: 50_000 });
+      await ctx.db.patch("posts", replaced, { isActive: false, views: 50_000 });
+      return (await ctx.db.get("posts", synced))!.campaignId;
+    });
+    await seedPayout(t, fixture.assignmentId, {
+      postId: synced,
+      amount: 3_000,
+      paymentStatus: "transferred",
+    });
+    await seedPayout(t, fixture.assignmentId, { postId: synced, amount: 9_999 });
+
+    const metrics = await fixture.asCompany.query(api.campaigns.metrics, { campaignId });
+
+    expect(metrics).toEqual({
+      views: 1_200,
+      postsWithoutMetrics: 1,
+      spendCents: 3_000,
+      isPartial: false,
+    });
+  });
+
+  test("reports zeros for a campaign with no posts or payouts", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "cm-empty",
+      org: { id: "org_acme", role: "admin" },
+    });
+    const campaignId = await asAdmin.mutation(api.campaigns.create, campaignArgs());
+
+    expect(await asAdmin.query(api.campaigns.metrics, { campaignId })).toEqual({
+      views: 0,
+      postsWithoutMetrics: 0,
+      spendCents: 0,
+      isPartial: false,
+    });
+  });
+
+  test("rejects another company's campaign", async () => {
+    const t = convexTest(schema, modules);
+    const asOwner = await seedUser(t, {
+      subject: "cm-owner",
+      org: { id: "org_acme", role: "admin" },
+    });
+    const asOther = await seedUser(t, {
+      subject: "cm-other",
+      org: { id: "org_other", role: "admin" },
+    });
+    const campaignId = await asOwner.mutation(api.campaigns.create, campaignArgs());
+
+    await expectApiError(() => asOther.query(api.campaigns.metrics, { campaignId }), "not_found");
+  });
+
+  test("rejects a creator", async () => {
+    const t = convexTest(schema, modules);
+    const asOwner = await seedUser(t, {
+      subject: "cm-owner",
+      org: { id: "org_acme", role: "admin" },
+    });
+    const asCreator = await seedUser(t, { subject: "cm-creator" });
+    const campaignId = await asOwner.mutation(api.campaigns.create, campaignArgs());
+
+    await expectApiError(() => asCreator.query(api.campaigns.metrics, { campaignId }), "forbidden");
+  });
+});
+
 describe("campaigns.update", () => {
   test.each(["admin"] as const)("lets a company %s update a teammate's campaign", async (role) => {
     const t = convexTest(schema, modules);
@@ -295,44 +434,6 @@ describe("campaigns.update", () => {
       expect(await t.run(async (ctx) => await ctx.db.get("campaigns", campaignId))).toEqual(before);
     },
   );
-
-  test("accepts null to remove the optional end date", async () => {
-    const t = convexTest(schema, modules);
-    const asMember = await seedUser(t, {
-      subject: "cu-clear",
-      org: { id: "org_acme", role: "admin" },
-    });
-    const campaignId = await asMember.mutation(
-      api.campaigns.create,
-      campaignArgs({ endsAt: Math.floor(Date.now() / HOUR) * HOUR + 2 * HOUR }),
-    );
-
-    const result = await asMember.mutation(api.campaigns.update, { campaignId, endsAt: null });
-
-    const stored = await t.run(async (ctx) => await ctx.db.get("campaigns", campaignId));
-    expect(stored).not.toHaveProperty("endsAt");
-    expect(result).toStrictEqual(stored);
-  });
-
-  test("rejects an off-grid end date without applying other updates", async () => {
-    const t = convexTest(schema, modules);
-    const asMember = await seedUser(t, {
-      subject: "cu-end-time",
-      org: { id: "org_acme", role: "admin" },
-    });
-    const campaignId = await asMember.mutation(api.campaigns.create, campaignArgs());
-    const before = await t.run(async (ctx) => ctx.db.get("campaigns", campaignId));
-
-    await expect(
-      asMember.mutation(api.campaigns.update, {
-        campaignId,
-        title: "Changed",
-        endsAt: Math.floor(Date.now() / HOUR) * HOUR + 2 * HOUR + 1,
-      }),
-    ).rejects.toMatchObject({ data: { code: "invalid_state", reason: "invalid_end_time" } });
-
-    expect(await t.run(async (ctx) => ctx.db.get("campaigns", campaignId))).toEqual(before);
-  });
 
   test("rejects updates to a closed campaign without changing it", async () => {
     const t = convexTest(schema, modules);
@@ -688,6 +789,7 @@ describe("campaigns.pause", () => {
         subject: "cascade-other",
         org: { id: "org_other", role: "admin" },
       });
+      await seedSavedCardForOrg(t, "org_acme");
       const campaignId = await asOwner.mutation(api.campaigns.create, campaignArgs());
       const opportunityIds: Id<"opportunities">[] = [];
       for (let i = 0; i < 105; i++) {
@@ -843,6 +945,7 @@ describe("campaigns.pause", () => {
         subject: "cpa-teammate",
         org: { id: "org_acme", role },
       });
+      await seedSavedCardForOrg(t, "org_acme");
       const campaignId = await asAuthor.mutation(api.campaigns.create, campaignArgs());
       const opportunityIds: Id<"opportunities">[] = [];
       for (let i = 0; i < opportunityCount; i++) {
@@ -1103,6 +1206,22 @@ describe("campaigns.resume", () => {
 });
 
 describe("campaigns.close", () => {
+  test("clients cannot supply the server-owned close time on create or update", async () => {
+    const t = convexTest(schema, modules);
+    const asAdmin = await seedUser(t, {
+      subject: "closed-at-admin",
+      org: { id: "org_acme", role: "admin" },
+    });
+    const injected = { ...campaignArgs(), closedAt: Date.now() };
+    await expect(asAdmin.mutation(api.campaigns.create, injected)).rejects.toThrow();
+    const campaignId = await asAdmin.mutation(api.campaigns.create, campaignArgs());
+    await expect(
+      asAdmin.mutation(api.campaigns.update, { campaignId, closedAt: Date.now() } as never),
+    ).rejects.toThrow();
+    expect(await t.run((ctx) => ctx.db.get("campaigns", campaignId))).not.toHaveProperty(
+      "closedAt",
+    );
+  });
   test.each(["admin", "member"] as const)(
     "lets a company %s close a teammate's campaign and safely repeat the request",
     async (role) => {
@@ -1124,6 +1243,7 @@ describe("campaigns.close", () => {
       expect(stored).toEqual({
         ...before,
         status: "closed",
+        closedAt: expect.any(Number),
       });
       expect(result).toStrictEqual(stored);
       expect(repeated).toStrictEqual(stored);
@@ -1227,76 +1347,6 @@ describe("campaigns.close", () => {
   });
 });
 
-describe("campaigns.closeExpired", () => {
-  test("does not schedule more work when there are no expired campaigns", async () => {
-    const t = convexTest(schema, modules);
-
-    expect(await t.mutation(internal.campaigns.closeExpired, {})).toBeNull();
-
-    expect(
-      await t.run(async (ctx) => ctx.db.system.query("_scheduled_functions").collect()),
-    ).toEqual([]);
-  });
-
-  test("drains a backlog and rechecks dates changed before the next batch", async () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(1_800_000_000_000);
-    const t = convexTest(schema, modules);
-    try {
-      const asOwner = await seedUser(t, {
-        subject: "ce-owner",
-        org: { id: "org_acme", role: "admin" },
-      });
-      const campaignIds: Id<"campaigns">[] = [];
-      for (let i = 0; i < 105; i++) {
-        campaignIds.push(
-          await asOwner.mutation(
-            api.campaigns.create,
-            campaignArgs({ startsAt: 0, endsAt: Date.now() - HOUR / 2 }),
-          ),
-        );
-      }
-
-      expect(await t.mutation(internal.campaigns.closeExpired, {})).toBeNull();
-      const afterFirst = await t.run(async (ctx) =>
-        Promise.all(campaignIds.map((id) => ctx.db.get("campaigns", id))),
-      );
-      expect(afterFirst.filter((campaign) => campaign?.status === "closed")).toHaveLength(50);
-      expect(afterFirst.filter((campaign) => campaign?.status === "open")).toHaveLength(55);
-
-      const extendedId = campaignIds[103];
-      const clearedId = campaignIds[104];
-      await asOwner.mutation(api.campaigns.update, {
-        campaignId: extendedId,
-        endsAt: Date.now() + HOUR,
-      });
-      await asOwner.mutation(api.campaigns.update, { campaignId: clearedId, endsAt: null });
-      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
-
-      const after = await t.run(async (ctx) =>
-        Promise.all(campaignIds.map((id) => ctx.db.get("campaigns", id))),
-      );
-      expect(after.filter((campaign) => campaign?.status === "closed")).toHaveLength(103);
-      expect(after[103]).toMatchObject({ status: "open", endsAt: Date.now() + HOUR });
-      expect(after[104]).toHaveProperty("status", "open");
-      expect(after[104]).not.toHaveProperty("endsAt");
-      const jobs = await t.run(async (ctx) =>
-        ctx.db.system.query("_scheduled_functions").collect(),
-      );
-      expect(jobs).toHaveLength(2);
-      expect(jobs.every((job) => job.state.kind === "success")).toBe(true);
-
-      await t.mutation(internal.campaigns.closeExpired, {});
-      expect(
-        await t.run(async (ctx) => ctx.db.system.query("_scheduled_functions").collect()),
-      ).toEqual(jobs);
-    } finally {
-      await t.finishAllScheduledFunctions(() => vi.runAllTimers());
-      vi.useRealTimers();
-    }
-  });
-});
-
 describe("campaigns.create", () => {
   test.each([
     { role: "admin", status: "draft" },
@@ -1312,7 +1362,8 @@ describe("campaigns.create", () => {
     expect(stored?.title).toBe(args.title);
     expect(stored?.description).toBe(args.description);
     expect(stored?.budgetCents).toBe(args.budgetCents);
-    expect(stored?.startsAt).toBe(args.startsAt);
+    expect(stored?.startsAt).toBeUndefined();
+    expect(stored?.endsAt).toBeUndefined();
     expect(stored?.status).toBe(args.status);
   });
 
@@ -1376,34 +1427,6 @@ describe("campaigns.create", () => {
       expect(await t.run(async (ctx) => await ctx.db.query("campaigns").first())).toBeNull();
     },
   );
-
-  test.each([0, 30])("persists an optional campaign end time at :%i UTC", async (minute) => {
-    const t = convexTest(schema, modules);
-    const asMember = await seedUser(t, { subject: "cc4", org: { id: "org_acme", role: "admin" } });
-    const args = campaignArgs({
-      endsAt: Math.floor(Date.now() / HOUR) * HOUR + 2 * HOUR + minute * 60_000,
-    });
-
-    const id = await asMember.mutation(api.campaigns.create, args);
-    const stored = await t.run(async (ctx) => await ctx.db.get("campaigns", id));
-
-    expect(stored?.endsAt).toBe(args.endsAt);
-  });
-
-  test("rejects an off-grid end date without creating a campaign", async () => {
-    const t = convexTest(schema, modules);
-    const asMember = await seedUser(t, {
-      subject: "cc-end-time",
-      org: { id: "org_acme", role: "admin" },
-    });
-    const args = campaignArgs({ endsAt: Math.floor(Date.now() / HOUR) * HOUR + 2 * HOUR + 1 });
-
-    await expect(asMember.mutation(api.campaigns.create, args)).rejects.toMatchObject({
-      data: { code: "invalid_state", reason: "invalid_end_time" },
-    });
-
-    expect(await t.run(async (ctx) => ctx.db.query("campaigns").first())).toBeNull();
-  });
 
   test("rejects a fractional budget without creating a campaign", async () => {
     const t = convexTest(schema, modules);
@@ -1538,5 +1561,17 @@ describe("company admin gating", () => {
     });
     const page = await asMember.query(api.campaigns.list, firstPage);
     expect(page.page).toHaveLength(1);
+  });
+});
+
+describe("campaign dates are no longer editable", () => {
+  test.each(["startsAt", "endsAt"] as const)("rejects %s on create and update", async (field) => {
+    const t = convexTest(schema, modules);
+    const { campaignId, asCompany } = await seedCampaign(t, { subject: "owner", role: "admin" });
+    const date = Math.ceil(Date.now() / 1_800_000) * 1_800_000 + 86_400_000;
+    const createArgs = { ...campaignArgs(), [field]: date };
+    await expect(asCompany.mutation(api.campaigns.create, createArgs)).rejects.toThrow();
+    const updateArgs = { campaignId, [field]: date };
+    await expect(asCompany.mutation(api.campaigns.update, updateArgs)).rejects.toThrow();
   });
 });

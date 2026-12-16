@@ -96,19 +96,23 @@ export function OpportunityPreview({
             <Tags names={input.languages!} options={catalog.languages} />
           </Section>
         )}
-        <Section title="Requirements + guidelines">
-          <RichText markdown={input.contentRequirements} />
-        </Section>
-        <Section title="Deliverables">
-          <ol className="flex flex-col gap-2 text-body-sm text-gray-950">
-            {input.deliverables?.map((deliverable, index) => (
-              <li key={index}>
-                <p className="font-medium">{deliverable.title}</p>
-                <p className="whitespace-pre-line text-gray-700">{deliverable.description}</p>
-              </li>
-            ))}
-          </ol>
-        </Section>
+        {input.contentRequirements.trim() !== "" && (
+          <Section title="Requirements + guidelines">
+            <RichText markdown={input.contentRequirements} />
+          </Section>
+        )}
+        {!!input.deliverables?.length && (
+          <Section title="Assignments">
+            <ol className="flex flex-col gap-2 text-body-sm text-gray-950">
+              {input.deliverables.map((deliverable, index) => (
+                <li key={index}>
+                  <p className="font-medium">{deliverable.title}</p>
+                  <p className="whitespace-pre-line text-gray-700">{deliverable.description}</p>
+                </li>
+              ))}
+            </ol>
+          </Section>
+        )}
         <Section title="Policy guidelines">
           <RichText markdown={input.reviewPolicy} />
         </Section>

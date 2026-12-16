@@ -732,6 +732,38 @@ describe("applications.getMineDetail", () => {
     });
   });
 
+  test("returns a pending application with the note the creator applied with", async () => {
+    const t = convexTest(schema, modules);
+    const { asCreator, applicationId } = await seedApplication(t);
+
+    const detail = await asCreator.query(api.applications.getMineDetail, {
+      applicationId,
+    });
+
+    expect(detail).toMatchObject({
+      applicationId,
+      status: "pending",
+      note: "I film daily.",
+      canAccept: false,
+      canDecline: false,
+    });
+  });
+
+  test("leaves out the note when the creator applied without one", async () => {
+    const t = convexTest(schema, modules);
+    const { opportunityId } = await seedGatedOpportunity(t);
+    const asCreator = await seedUser(t, { subject: "creator_a" });
+    const applicationId = await asCreator.mutation(api.applications.create, {
+      opportunityId,
+    });
+
+    const detail = await asCreator.query(api.applications.getMineDetail, {
+      applicationId,
+    });
+
+    expect(detail).not.toHaveProperty("note");
+  });
+
   test("rejects a signed-out caller", async () => {
     const t = convexTest(schema, modules);
     const { applicationId } = await seedApplication(t);
@@ -784,5 +816,19 @@ describe("applications.getMineDetail", () => {
     ).rejects.toMatchObject({
       data: { code: "not_found", resource: "application" },
     });
+  });
+
+  // The ID can come from a link (`/applications?application=<id>`), so a bad one
+  // is an item that isn't there, not a failed request.
+  test("reports a malformed or other-table ID as not found", async () => {
+    const t = convexTest(schema, modules);
+    const { asCreator, opportunityId } = await seedApplication(t);
+
+    for (const applicationId of ["abc", opportunityId]) {
+      await expectApiError(
+        () => asCreator.query(api.applications.getMineDetail, { applicationId }),
+        "not_found",
+      );
+    }
   });
 });

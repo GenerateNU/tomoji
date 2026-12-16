@@ -8,9 +8,12 @@ import {
   authedQuery,
   creatorMutation,
   creatorContext,
-  operatorMutation,
+  creatorQuery,
   operatorAction,
+  authedMutation,
+  authedContext,
   requireCallerViewer,
+  requireCallerReviewerViewer,
 } from "./lib/functions";
 import {
   createPost,
@@ -26,16 +29,27 @@ import {
   postListFilters,
   postEngagement,
   postReplacement,
-  postVerification,
   postView,
+  publishedVerification,
+  startPostVerificationRead,
+  verifyPostFromX,
   toPostView,
   replacePost,
   requirePost,
   unverifyPost,
   updatePostEngagement,
   updatePostViews,
-  verifyPost,
 } from "./models/posts";
+import {
+  creatorPostDetail,
+  creatorPostList,
+  getCreatorPost,
+  getViewHistory,
+  listCreatorPosts,
+  viewHistory as viewHistoryResult,
+  viewHistoryArgs,
+} from "./models/creatorPosts";
+import { getPostSummary, postSummary, postSummaryRange } from "./models/postSummaries";
 import { requireCallerCreatorId } from "./models/users";
 import schema from "./schema";
 import { getXPostForCaptionCheck, getXPostText, normalizeCaption } from "./lib/xApi";
@@ -97,6 +111,68 @@ export const list = authedQuery({
 });
 
 /**
+ * The calling creator's active posts for the Posts page, newest first, with
+ * each post's brief, company, current X counts, and earnings so far. Earnings
+ * follow the deliverable, so a replacement post keeps what the one before it
+ * earned. Reads the creator's 50 most recent assignments per status and 2,000
+ * most recent payouts; `isPartial` says more exist.
+ */
+export const listMine = creatorQuery({
+  args: {},
+  returns: creatorPostList,
+  handler: async (ctx) => {
+    return await listCreatorPosts(ctx, await requireCallerCreatorId(ctx, ctx.user));
+  },
+});
+
+/**
+ * One of the calling creator's active posts, with the assignment's agreed
+ * terms and each payout it has earned, oldest first.
+ *
+ * @throws `not_found` if the post doesn't exist, was replaced, or isn't the caller's.
+ */
+export const getMine = creatorQuery({
+  // A string, not v.id: the ID can come from a link, and a malformed one is not_found.
+  args: { postId: v.string() },
+  returns: creatorPostDetail,
+  handler: async (ctx, args) => {
+    const postId = ctx.db.normalizeId("posts", args.postId);
+    if (postId === null) throw apiError("not_found", { resource: "post" });
+    return await getCreatorPost(ctx, await requireCallerCreatorId(ctx, ctx.user), postId);
+  },
+});
+
+/**
+ * How the calling creator's views (or `metric`) grew since `from` (null for all
+ * time), across all their active posts or just `postId`, from each X refresh's
+ * saved counts. Reads at most 4,000 counts; `isPartial` says more exist.
+ *
+ * @throws `not_found` if `postId` doesn't exist, was replaced, or isn't the caller's.
+ */
+export const viewHistory = creatorQuery({
+  args: viewHistoryArgs.fields,
+  returns: viewHistoryResult,
+  handler: async (ctx, args) => {
+    return await getViewHistory(ctx, await requireCallerCreatorId(ctx, ctx.user), args);
+  },
+});
+
+/**
+ * The calling creator's average views and likes per verified post that went
+ * live since `from`, for Home's posts card. With `previousFrom`, also the
+ * averages for posts from then until `from`, for the percentage change. What
+ * posts earned comes from `payouts.summary`.
+ *
+ * @throws `invalid_state` with `summary_range_invalid` if `previousFrom` isn't before `from`.
+ */
+export const summary = creatorQuery({
+  args: postSummaryRange.fields,
+  returns: postSummary,
+  handler: async (ctx, args) =>
+    await getPostSummary(ctx, await requireCallerCreatorId(ctx, ctx.user), args),
+});
+
+/**
  * Replaces the caller's unverified post with a new one for a new link. The old
  * post stays as an inactive record for disputes, reachable through `get`.
  *
@@ -115,19 +191,58 @@ export const replace = creatorMutation({
   },
 });
 
-/**
- * Marks a post verified after an operator checks it against the approved
- * submission, with `postedAt` read off the post on X.
- *
- * @throws `not_found` if the post doesn't exist.
- * @throws `invalid_state` if the assignment isn't active, the post is already
- * verified, or `postedAt` isn't a past Unix time in whole milliseconds.
- */
-export const verify = operatorMutation({
-  args: { postId: v.id("posts"), ...postVerification.fields },
+/** Authorizes the reviewer and names the post to read, before any paid X lookup. */
+export const beginVerify = internalQuery({
+  args: { postId: v.id("posts") },
+  returns: v.object({ xPostId: v.string() }),
+  handler: async (ctx, { postId }) => {
+    const { user } = await authedContext(ctx);
+    const viewer = await requireCallerReviewerViewer(ctx, user);
+    return await startPostVerificationRead(ctx, viewer, postId);
+  },
+});
+
+/** Applies a reading of the live post to the same post the reviewer was authorized for. */
+export const applyVerify = internalMutation({
+  args: { postId: v.id("posts"), published: publishedVerification },
   returns: postView,
-  handler: async (ctx, { postId, ...verification }) => {
-    return toPostView(await verifyPost(ctx, postId, verification));
+  handler: async (ctx, { postId, published }) => {
+    const { user } = await authedContext(ctx);
+    const viewer = await requireCallerReviewerViewer(ctx, user);
+    return toPostView(await verifyPostFromX(ctx, postId, published, viewer));
+  },
+});
+
+/**
+ * Marks a post verified after a reviewer checks it against the approved
+ * submission. Operators and company users may both verify; a company user only
+ * reaches their own company's posts. `postedAt` and the day-zero counts come
+ * from X, so nobody types them.
+ *
+ * @throws `forbidden` if the caller is a creator, who would be confirming
+ * their own payout.
+ * @throws `not_found` if the post doesn't exist or the caller may not see it.
+ * @throws `invalid_state` if the assignment isn't active or the post is
+ * already verified.
+ * @throws `misconfigured` if the X bearer token isn't set.
+ */
+export const verify = action({
+  args: { postId: v.id("posts") },
+  returns: postView,
+  handler: async (ctx, { postId }): Promise<Infer<typeof postView>> => {
+    await requireIdentity(ctx);
+    const { xPostId } = await ctx.runQuery(internal.posts.beginVerify, { postId });
+    const token = env.X_BEARER_TOKEN?.trim();
+    if (!token) throw apiError("misconfigured", { reason: "x_bearer_token_missing" });
+    const published = await getXPostForCaptionCheck(token, xPostId);
+    return await ctx.runMutation(internal.posts.applyVerify, {
+      postId,
+      published: {
+        postedAt: published.postedAt,
+        views: published.views,
+        engagement: published.engagement,
+      },
+    });
   },
 });
 
@@ -135,14 +250,16 @@ export const verify = operatorMutation({
  * Marks a verified post unverified, for example when it doesn't match the
  * approved submission. The creator can then fix the link.
  *
- * @throws `not_found` if the post doesn't exist.
+ * @throws `forbidden` if the caller is a creator.
+ * @throws `not_found` if the post doesn't exist or the caller may not see it.
  * @throws `invalid_state` if the assignment isn't active or the post isn't verified.
  */
-export const unverify = operatorMutation({
+export const unverify = authedMutation({
   args: { postId: v.id("posts") },
   returns: postView,
   handler: async (ctx, args) => {
-    return toPostView(await unverifyPost(ctx, args.postId));
+    const viewer = await requireCallerReviewerViewer(ctx, ctx.user);
+    return toPostView(await unverifyPost(ctx, args.postId, viewer));
   },
 });
 
@@ -189,6 +306,18 @@ export const checkCaption = operatorAction({
   },
 });
 
+/** What one X read tells us about the live version of a creator's published post. */
+const publishedPost = v.object({
+  text: v.string(),
+  authorId: v.string(),
+  postedAt: v.number(),
+  latestEditId: v.string(),
+  hasExtraContent: v.boolean(),
+  video: v.optional(v.object({ durationMs: v.number(), url: v.string() })),
+  views: v.optional(v.number()),
+  engagement: v.optional(postEngagement),
+});
+
 /** Reserves a lookup after proving the caller owns the current active post. */
 export const beginCaptionCheck = internalMutation({
   args: { postId: v.id("posts") },
@@ -204,14 +333,7 @@ export const saveCaptionCheck = internalMutation({
   args: {
     postId: v.id("posts"),
     startedAt: v.number(),
-    published: v.object({
-      text: v.string(),
-      authorId: v.string(),
-      postedAt: v.number(),
-      hasExtraContent: v.boolean(),
-      views: v.optional(v.number()),
-      engagement: v.optional(postEngagement),
-    }),
+    published: publishedPost,
   },
   returns: creatorCaptionCheck,
   handler: async (ctx, { postId, startedAt, published }) => {

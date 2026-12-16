@@ -50,12 +50,11 @@ export const update = companyMutation({
 });
 
 /**
- * Deletes a deliverable. A published opportunity must keep at least one.
+ * Deletes a deliverable.
  *
  * @throws `not_found` if the deliverable doesn't exist or isn't the company's.
  * @throws `invalid_state` if the opportunity or its campaign is closed, or a
- * creator has been assigned (as in `update`), or it's the last one on a
- * published opportunity (`last_deliverable`).
+ * creator has been assigned (as in `update`).
  */
 export const remove = companyMutation({
   args: { deliverableId: v.id("deliverables") },

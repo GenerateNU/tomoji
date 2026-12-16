@@ -1,7 +1,7 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { usePaginatedQuery } from "convex/react";
+import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
 import type { ReactNode } from "react";
 import { Modal } from "@/components/modal";
 import { CompanyAvatar, getInitials } from "@/components/ui/avatar";

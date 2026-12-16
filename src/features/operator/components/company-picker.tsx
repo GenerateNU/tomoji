@@ -3,7 +3,7 @@
 import { Combobox } from "@base-ui/react/combobox";
 import { api } from "@convex/_generated/api";
 import { RiSearchLine } from "@remixicon/react";
-import { usePaginatedQuery } from "convex/react";
+import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
 import { useId, useRef, useState } from "react";
 import {
   ComboboxContent,
@@ -36,7 +36,7 @@ export function CompanyPicker({
   const { results } = usePaginatedQuery(
     api.companies.list,
     { isActive: true, search: debounced },
-    { initialNumItems: 20 },
+    { initialNumItems: 20, customPagination: true },
   );
 
   return (

@@ -3,17 +3,15 @@ import { v } from "convex/values";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { aiReviewFailureReason } from "./schemas/aiReviewAttempts.schema";
 import schema from "./schema";
-import { aiReviewResult, completedTranscription } from "./lib/ai/validation";
+import { aiReviewResult } from "./lib/ai/validation";
 import {
   expireAiReview,
   completeAiReviewWorkflow,
   claimAiReviewAttempt,
-  recordAiTranscriptionJob,
-  saveAiTranscription,
+  adoptMediaTranscript,
+  ensureAttemptTranscript,
   getAiReviewInput,
   markAiReviewForManualReview,
-  reserveAiTranscription,
-  getAiReviewVideo,
 } from "./models/aiReviewAttempts";
 
 import { finishAiReview } from "./models/submissions";
@@ -32,26 +30,18 @@ export const input = internalQuery({
   returns: schema.doc("aiReviewAttempts"),
   handler: async (ctx, { attemptId }) => await getAiReviewInput(ctx, attemptId),
 });
-/** Authorizes and reserves the sole billed transcription dispatch. */
-export const reserve = internalMutation({
+/** Starts or joins the shared transcription for this attempt's video. */
+export const ensureTranscript = internalMutation({
   args: attemptArgs,
-  returns: v.boolean(),
-  handler: async (ctx, { attemptId }) => await reserveAiTranscription(ctx, attemptId),
-});
-/** Retains the job before any polling step. */
-export const recordJob = internalMutation({
-  args: { ...attemptArgs, jobId: v.string() },
-  returns: v.null(),
-  handler: async (ctx, { attemptId, jobId }) => {
-    await recordAiTranscriptionJob(ctx, attemptId, jobId);
-  },
+  returns: v.id("mediaTranscripts"),
+  handler: async (ctx, { attemptId }) => await ensureAttemptTranscript(ctx, attemptId),
 });
 /** Retains transcript evidence before evaluation. */
-export const saveTranscript = internalMutation({
-  args: { ...attemptArgs, transcription: completedTranscription },
+export const adoptTranscript = internalMutation({
+  args: { ...attemptArgs, transcriptId: v.id("mediaTranscripts") },
   returns: v.null(),
-  handler: async (ctx, { attemptId, transcription }) => {
-    await saveAiTranscription(ctx, attemptId, transcription);
+  handler: async (ctx, { attemptId, transcriptId }) => {
+    await adoptMediaTranscript(ctx, attemptId, transcriptId);
   },
 });
 /** Applies a validated AI result and any business decision atomically. */
@@ -85,11 +75,4 @@ export const onComplete = internalMutation({
   handler: async (ctx, { workflowId, context }) => {
     await completeAiReviewWorkflow(ctx, context.attemptId, workflowId);
   },
-});
-
-/** Resolves a worker's S3 key after lifecycle and media ownership checks. */
-export const video = internalQuery({
-  args: attemptArgs,
-  returns: v.object({ key: v.string() }),
-  handler: async (ctx, { attemptId }) => await getAiReviewVideo(ctx, attemptId),
 });

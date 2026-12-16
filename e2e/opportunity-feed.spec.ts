@@ -18,12 +18,15 @@ test.afterAll(() => {
   if (fixtureDirectory) rmSync(fixtureDirectory, { recursive: true, force: true });
 });
 
-/** Renders the creator feed with fixture briefs; labelled a fixture preview, not live data. */
-async function openFeed(page: Page, query = "") {
+/** Serves the creator feed with fixture briefs; labelled a fixture preview, not live data. */
+async function serveFeed(page: Page, query = "") {
   await page.route("http://opportunity-feed.test/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/fixture.js")
-      await route.fulfill({ contentType: "application/javascript", body: bundle });
+      await route.fulfill({
+        contentType: "application/javascript",
+        body: bundle,
+      });
     else if (path === "/fixture.css") await route.fulfill({ contentType: "text/css", body: css });
     else if (path.startsWith("/icons/"))
       await route.fulfill({
@@ -37,6 +40,10 @@ async function openFeed(page: Page, query = "") {
       });
   });
   await page.goto(`http://opportunity-feed.test/${query}`);
+}
+
+async function openFeed(page: Page, query = "") {
+  await serveFeed(page, query);
   await expect(page.getByRole("heading", { name: "Opportunities", level: 1 })).toBeVisible();
 }
 
@@ -50,6 +57,24 @@ test("cards show the creator's progress and the next action", async ({ page }) =
   await expect(page.getByRole("button", { name: "View opportunity: v0 by Vercel" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Apply: Copilot Workspace" })).toBeVisible();
   await expect(page.getByText("Claimed spot")).toBeVisible();
+});
+
+test("View application opens the creator's own application with their note", async ({ page }) => {
+  await openFeed(page);
+  const trigger = page.getByRole("button", { name: "View application: Claude Opus 5.5" });
+  await trigger.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "Claude Opus 5.5" })).toBeVisible();
+  await expect(dialog.getByText("Your application", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Applied September 28", { exact: true })).toBeVisible();
+  await expect(
+    dialog.getByText("I post weekly Claude walkthroughs to 40k followers.", { exact: true }),
+  ).toBeVisible();
+  // A pending application has nothing to accept.
+  await expect(dialog.getByRole("button", { name: "Accept", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
 });
 
 test("switches between grid and list views", async ({ page }) => {
@@ -124,4 +149,20 @@ test("a failed star stays readable inside a narrow card", async ({ page }) => {
   const errorBox = await error.boundingBox();
   expect(errorBox!.x + errorBox!.width).toBeLessThanOrEqual(cardBox!.x + cardBox!.width - 24);
   await expect.poll(async () => (await star.locator("img").boundingBox())?.width).toBe(18);
+});
+
+test("a link with an opportunity ID opens that opportunity", async ({ page }) => {
+  await serveFeed(page, "?opportunity=opportunity2");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: /Bard AI/ })).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Opportunities", level: 1 })).toBeVisible();
+});
+
+test("a link to a missing opportunity says it's unavailable", async ({ page }) => {
+  await serveFeed(page, "?opportunity=gone");
+  const dialog = page.getByRole("dialog", { name: "Opportunity unavailable" });
+  await expect(dialog.getByText("This opportunity is no longer available.")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Try again" })).toHaveCount(0);
 });

@@ -27,7 +27,7 @@ const result = await build({
           path: resolve("e2e/fixtures/next-image.tsx"),
         }));
         builder.onResolve({ filter: /^next\/navigation$/ }, () => ({
-          path: resolve("e2e/fixtures/settings-navigation.ts"),
+          path: resolve("e2e/fixtures/next-navigation.ts"),
         }));
         builder.onResolve({ filter: /^@\/app\/auth\/actions$/ }, () => ({
           path: resolve("e2e/fixtures/settings-auth.ts"),

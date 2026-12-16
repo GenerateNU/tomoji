@@ -8,7 +8,7 @@ import {
 } from "convex/values";
 import { userRole } from "./users.schema";
 
-// Each side has its own reasons; operators may give any of them.
+// Each side has its own reasons.
 export const companyDisputeReasons = [
   "missingDisclosure",
   "publishedWithoutApproval",
@@ -37,18 +37,17 @@ export const disputeReason = v.union(
   v.literal("other"),
 );
 
-// TODO(disputes): more states (e.g. awaiting response) as the flow grows.
 export const disputeStatus = v.union(v.literal("open"), v.literal("resolved"));
 
-/** How a dispute ended. "approved" means in the opener's favor. */
+/**
+ * How the reviewer ended a dispute. "approved" is in the opener's favor;
+ * "closed" means the two sides settled it over email with no ruling.
+ */
 export const disputeOutcome = v.union(
   v.literal("approved"),
   v.literal("denied"),
-  v.literal("withdrawn"),
+  v.literal("closed"),
 );
-
-/** What Tomoji can rule when overriding; withdrawing is the opener's choice. */
-export const operatorDisputeOutcome = v.union(v.literal("approved"), v.literal("denied"));
 
 const disputeFields = {
   assignmentId: v.id("assignments"),
@@ -70,40 +69,36 @@ const disputeFields = {
 type UserIdValidator = Validator<Id<"users"> | undefined, OptionalProperty, string>;
 
 /**
- * Both shapes a dispute can take, shared by the table and the read view. User
- * IDs are separate type parameters so TypeScript keeps their exact types.
+ * Both shapes a dispute can take, shared by the table and the read view. An
+ * open dispute may have a reviewer: the Tomoji admin who claimed it. Only that
+ * reviewer can resolve it, so a resolved dispute's `resolvedBy` is its reviewer.
+ * The user ID validator is a parameter so the view can hide IDs from creators.
  */
-export function disputeShapes<
-  OpenedBy extends UserIdValidator,
-  ResolvedBy extends UserIdValidator,
-  Extra extends PropertyValidators,
->(openedBy: OpenedBy, resolvedBy: ResolvedBy, extraFields: Extra) {
-  const base = { ...disputeFields, openedBy, ...extraFields };
-  const resolution = {
-    resolvedBy,
-    // Lets creators see which side closed it without seeing who.
-    resolvedByRole: userRole,
-    resolvedAt: v.number(), // Unix milliseconds.
-    outcome: disputeOutcome,
-    note: v.optional(v.string()),
-  };
+export function disputeShapes<UserId extends UserIdValidator, Extra extends PropertyValidators>(
+  userId: UserId,
+  extraFields: Extra,
+) {
+  const base = { ...disputeFields, openedBy: userId, ...extraFields };
   return [
-    v.object({ ...base, status: v.literal("open") }),
+    v.object({
+      ...base,
+      status: v.literal("open"),
+      reviewerId: v.optional(v.id("users")),
+    }),
     v.object({
       ...base,
       status: v.literal("resolved"),
-      ...resolution,
-      // The opener's result, kept when Tomoji overrides it.
-      overriddenResolution: v.optional(v.object(resolution)),
+      resolvedBy: userId,
+      resolvedAt: v.number(), // Unix milliseconds.
+      outcome: disputeOutcome,
+      note: v.optional(v.string()),
     }),
   ] as const;
 }
 
 // List indexes end in `resolvedAt` so resolved disputes sort by closing time;
 // open ones have none and fall back to `_creationTime`.
-export const disputesTable = defineTable(
-  v.union(...disputeShapes(v.id("users"), v.id("users"), {})),
-)
+export const disputesTable = defineTable(v.union(...disputeShapes(v.id("users"), {})))
   .index("by_assignmentId", ["assignmentId"])
   .index("by_assignmentId_and_status", ["assignmentId", "status"])
   .index("by_postId", ["postId"])
@@ -122,6 +117,4 @@ export const disputesTable = defineTable(
     "resolvedAt",
   ])
   .index("by_status_and_resolvedAt", ["status", "resolvedAt"])
-  .index("by_status_and_openedByRole_and_resolvedAt", ["status", "openedByRole", "resolvedAt"])
-  .index("by_openedBy", ["openedBy"])
-  .index("by_resolvedBy", ["resolvedBy"]);
+  .index("by_status_and_openedByRole_and_resolvedAt", ["status", "openedByRole", "resolvedAt"]);

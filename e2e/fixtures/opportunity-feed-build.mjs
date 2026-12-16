@@ -14,11 +14,20 @@ const result = await build({
     {
       name: "opportunity-feed-service-double",
       setup(builder) {
-        builder.onResolve({ filter: /^convex(-helpers)?\/react$/ }, () => ({
-          path: resolve("e2e/fixtures/opportunity-feed-convex.ts"),
+        builder.onResolve(
+          { filter: /^(convex(-helpers)?\/react|convex-helpers\/react\/cache\/hooks)$/ },
+          () => ({
+            path: resolve("e2e/fixtures/opportunity-feed-convex.ts"),
+          }),
+        );
+        builder.onResolve({ filter: /^next\/navigation$/ }, () => ({
+          path: resolve("e2e/fixtures/next-navigation.ts"),
         }));
         builder.onResolve({ filter: /^next\/image$/ }, () => ({
           path: resolve("e2e/fixtures/next-image.tsx"),
+        }));
+        builder.onResolve({ filter: /^next\/navigation$/ }, () => ({
+          path: resolve("e2e/fixtures/next-navigation.ts"),
         }));
       },
     },

@@ -2,11 +2,15 @@
 
 import { api } from "@convex/_generated/api";
 import { RiSearchLine } from "@remixicon/react";
+// Uncached on purpose: the cache would keep a failed read subscribed, so the
+// boundary's Try again would only show the same error. Nothing else reads this
+// query with these args through the cache, so remounting re-runs it.
+// eslint-disable-next-line no-restricted-imports
 import { useQuery } from "convex/react";
 import { useDeferredValue, useState } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { TextField } from "@/components/text-field";
-import { CompanyAvatar } from "@/components/ui/avatar";
+import { VideoThumbnail } from "@/features/assignments/components/video-thumbnail";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PaginationControl } from "@/components/ui/pagination";
@@ -209,7 +213,12 @@ function SubmissionQueue() {
                     <TableRow key={row.submissionId}>
                       <TableCell
                         className="max-md:[&_span]:whitespace-normal"
-                        avatar={<CompanyAvatar size={32} />}
+                        avatar={
+                          <VideoThumbnail
+                            mediaId={row.mediaId ?? null}
+                            className="aspect-video w-12 shrink-0 rounded"
+                          />
+                        }
                         secondary={
                           <>
                             {row.creatorName}

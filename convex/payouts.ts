@@ -8,6 +8,7 @@ import {
   authedQuery,
   companyAdminMutation,
   companyContext,
+  companyQuery,
   creatorQuery,
   requireCallerViewer,
 } from "./lib/functions";
@@ -24,6 +25,15 @@ import {
   type PayoutApprovalContinuation,
   type PayoutViewer,
 } from "./models/payouts";
+import {
+  approveManyPayouts,
+  approveManyResult,
+  companyPayoutArgs,
+  companyPayoutRow,
+  companyPayoutTotals,
+  getCompanyPayoutTotals,
+  listCompanyPayouts,
+} from "./models/companyPayouts";
 import {
   getPayoutSummary,
   listPayoutPeriods,
@@ -57,15 +67,56 @@ export const create = internalMutation({
 /**
  * Approves a payout belonging to the caller's company. Company admins only.
  * An open assignment dispute blocks new approval. Repeated approval preserves
- * the original actor and time. Approval does not start a payment.
+ * the original actor and time. Approval does not start a payment, but needs a
+ * card the payment can be charged to.
  *
  * @throws `not_found` for a missing or foreign payout.
  * @throws `invalid_state` with `payout_disputed` while an assignment dispute is open.
+ * @throws `invalid_state` with `payment_method_required` when the company has
+ * no saved card or it has expired.
  */
 export const approve = companyAdminMutation({
   args: { payoutId: v.id("payouts") },
   returns: payoutView,
   handler: async (ctx, { payoutId }) => await approvePayout(ctx, ctx.membership, payoutId),
+});
+
+/**
+ * Pay All: approves up to 50 of the caller's company's payouts at once.
+ * Company admins only. Disputed, already approved, and missing or foreign
+ * payouts are skipped and reported rather than failing the batch.
+ *
+ * @throws `invalid_state` with `too_many_payouts` for more than 50 ids.
+ * @throws `invalid_state` with `payment_method_required` without a usable card.
+ */
+export const approveMany = companyAdminMutation({
+  args: { payoutIds: v.array(v.id("payouts")) },
+  returns: approveManyResult,
+  handler: async (ctx, { payoutIds }) => await approveManyPayouts(ctx, ctx.membership, payoutIds),
+});
+
+/**
+ * The company's payouts for the Pay out page: `pending` (All tab) newest
+ * review request first, or `approved` (Past Payments) newest approval first.
+ * Each row adds the campaign title, the assignment's CPM rate and fixed fee,
+ * and the CPM / fixed-fee split when a calculation records it. Company members
+ * and admins can read it; `review.canApprove` is true only for admins.
+ */
+export const listForCompany = companyQuery({
+  args: companyPayoutArgs.fields,
+  returns: paginationResultValidator(companyPayoutRow),
+  handler: async (ctx, args) => await listCompanyPayouts(ctx, ctx.membership, args),
+});
+
+/**
+ * Total Paid Out (transferred to creators) and Total Owed (everything not yet
+ * transferred), per currency. Reads at most 2,000 payouts per payment status;
+ * `isPartial` says more exist.
+ */
+export const companyTotals = companyQuery({
+  args: {},
+  returns: companyPayoutTotals,
+  handler: async (ctx) => await getCompanyPayoutTotals(ctx, ctx.membership.companyId),
 });
 
 /**

@@ -15,6 +15,8 @@ import { cn } from "@/lib/utils";
 type MultiSelectFieldProps = {
   /** Gray label above the trigger; darkens while the field is focused. */
   label?: ReactNode;
+  /** Accessible name when there's no visible label. */
+  "aria-label"?: string;
   /** Adds a red asterisk after the label. */
   required?: boolean;
   /** A note under the trigger. Replaced by `error` when there is one. */
@@ -45,6 +47,7 @@ const noValues: string[] = [];
  */
 export function MultiSelectField({
   label,
+  "aria-label": ariaLabel,
   required,
   helper,
   error,
@@ -145,6 +148,7 @@ export function MultiSelectField({
           role="combobox"
           aria-expanded={open}
           aria-labelledby={label ? labelId : undefined}
+          aria-label={label ? undefined : ariaLabel}
           aria-describedby={message ? messageId : undefined}
           aria-invalid={error ? true : undefined}
           aria-disabled={disabled || undefined}
@@ -253,7 +257,7 @@ export function MultiSelectField({
           >
             <Popover.Popup
               initialFocus={searchRef}
-              aria-label={typeof label === "string" ? label : "Options"}
+              aria-label={typeof label === "string" ? label : (ariaLabel ?? "Options")}
               className="flex w-(--anchor-width) min-w-60 flex-col gap-0.5 rounded-lg border border-gray-100 bg-background p-1.5 text-gray-950 shadow-overlay outline-none"
             >
               <label className="flex items-center gap-2 p-2">
@@ -273,7 +277,7 @@ export function MultiSelectField({
               </div>
               <div
                 role="group"
-                aria-label={typeof label === "string" ? label : "Options"}
+                aria-label={typeof label === "string" ? label : (ariaLabel ?? "Options")}
                 className="flex max-h-60 flex-col gap-0.5 overflow-y-auto"
               >
                 {visible.length === 0 ? (

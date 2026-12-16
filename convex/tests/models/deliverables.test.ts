@@ -230,20 +230,18 @@ describe("createOpportunity with deliverables", () => {
     expect(opportunity).not.toHaveProperty("deliverables");
   });
 
-  test("refuses to open an opportunity without deliverables", async () => {
+  test("opens an opportunity without deliverables", async () => {
     const t = convexTest(schema, modules);
     const { membership, campaignId } = await seedCampaign(t, {
       subject: "brief_empty",
     });
     for (const deliverables of [undefined, []]) {
-      await expectApiError(
-        () =>
-          t.run((ctx) =>
-            createOpportunity(ctx, membership, opportunityArgs(campaignId, { deliverables })),
-          ),
-        "invalid_state",
-        "deliverables_required",
+      const opportunityId = await t.run((ctx) =>
+        createOpportunity(ctx, membership, opportunityArgs(campaignId, { deliverables })),
       );
+      const opportunity = await t.run((ctx) => ctx.db.get("opportunities", opportunityId));
+      expect(opportunity?.status).toBe("open");
+      expect(await storedDeliverables(t, opportunityId)).toEqual([]);
     }
   });
 
@@ -300,21 +298,12 @@ describe("createOpportunity with deliverables", () => {
 });
 
 describe("publishOpportunity", () => {
-  test("refuses a draft with no deliverables until one is added", async () => {
+  test("publishes a draft with no deliverables", async () => {
     const t = convexTest(schema, modules);
     const owner = await seedOpportunity(
       t,
       { subject: "publish_empty" },
       { status: "draft", deliverables: undefined },
-    );
-    await expectApiError(
-      () => t.run((ctx) => publishOpportunity(ctx, owner.membership, owner.opportunityId)),
-      "invalid_state",
-      "deliverables_required",
-    );
-
-    await t.run((ctx) =>
-      createDeliverable(ctx, owner.membership, owner.opportunityId, deliverableArgs()),
     );
     const published = await t.run((ctx) =>
       publishOpportunity(ctx, owner.membership, owner.opportunityId),
@@ -523,15 +512,12 @@ describe("removeDeliverable", () => {
     expect(await storedDeliverables(t, owner.opportunityId)).toEqual([second]);
   });
 
-  test("keeps the last deliverable of a published opportunity", async () => {
+  test("lets a published opportunity drop its last deliverable", async () => {
     const t = convexTest(schema, modules);
     const owner = await seedOpportunity(t, { subject: "remove_last" });
     const [deliverable] = await storedDeliverables(t, owner.opportunityId);
-    await expectApiError(
-      () => t.run((ctx) => removeDeliverable(ctx, owner.membership, deliverable._id)),
-      "invalid_state",
-      "last_deliverable",
-    );
+    await t.run((ctx) => removeDeliverable(ctx, owner.membership, deliverable._id));
+    expect(await storedDeliverables(t, owner.opportunityId)).toEqual([]);
   });
 
   test("lets a draft drop its last deliverable", async () => {

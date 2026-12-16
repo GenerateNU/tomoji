@@ -3,7 +3,7 @@
 import { useState, type ComponentProps, type KeyboardEvent } from "react";
 import { cn } from "@/lib/utils";
 import { ChartTooltip, defaultFormat, tooltipAlign } from "./chart-tooltip";
-import { heatStep, positiveMax } from "./paths";
+import { heatStep, positiveMax, thresholdStep, type HeatThresholds } from "./paths";
 
 // Step 0 is empty; 1–3 are blue at 15, 35 and 60%; 4 is full blue.
 const SCALE = [
@@ -19,8 +19,8 @@ type HeatmapProps = Omit<ComponentProps<"figure">, "children"> & {
   rows: string[];
   /** Column labels; "" leaves one blank. */
   columns: string[];
-  /** values[row][column]. */
-  values: number[][];
+  /** values[row][column]. `null` is a cell with nothing recorded, not a zero. */
+  values: (number | null)[][];
   /** Full column names for the tooltip and table. */
   columnNames?: string[];
   /** Measure name in the tooltip and table. */
@@ -29,6 +29,20 @@ type HeatmapProps = Omit<ComponentProps<"figure">, "children"> & {
   format?: (value: number) => string;
   /** Domain top. Defaults to the largest value. */
   max?: number;
+  /**
+   * Three ascending cut points for the four shaded steps, from
+   * `quartileThresholds`. Without them the scale is quarters of the maximum,
+   * which one exceptional cell flattens.
+   */
+  thresholds?: HeatThresholds;
+  /** What a `null` cell reads as in the tooltip and the table. */
+  emptyLabel?: string;
+  /**
+   * Names one cell for its tooltip. Defaults to its row and column labels,
+   * which is enough for a grid whose axes already identify it; a calendar grid
+   * whose columns are weeks needs the day itself.
+   */
+  cellName?: (row: number, column: number) => string;
 };
 
 const MOVES: Record<string, [number, number]> = {
@@ -51,19 +65,28 @@ export function Heatmap({
   seriesLabel = "Value",
   format = defaultFormat,
   max,
+  thresholds,
+  emptyLabel = "No data",
+  cellName,
   className,
   "aria-label": ariaLabel,
   ...props
 }: HeatmapProps) {
-  const top = max ?? positiveMax(values.flat());
+  const recorded = values.flat().filter((value): value is number => value !== null);
+  const top = max ?? positiveMax(recorded);
+  const step = (value: number) =>
+    thresholds ? thresholdStep(value, thresholds) : heatStep(value, top);
   const [active, setActive] = useState<[number, number] | null>(null);
-  const cellAt = (row: number, column: number): number | undefined => values[row]?.[column];
+  const cellAt = (row: number, column: number): number | null | undefined => values[row]?.[column];
+  const cellText = (value: number | null) => (value === null ? emptyLabel : format(value));
   const isEmpty = rows.length === 0 || columns.length === 0 || values.length === 0;
   const columnName = (index: number) => columnNames?.[index] || columns[index] || `#${index + 1}`;
   const axisText = "text-body-xs font-normal text-gray-400";
   const template = {
     gridTemplateColumns: `repeat(${columns.length}, minmax(0, 1fr))`,
   };
+
+  const opensBelow = active !== null && active[0] < rows.length / 2;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (isEmpty) return;
@@ -118,7 +141,7 @@ export function Heatmap({
                 onPointerEnter={() => setActive([rowIndex, columnIndex])}
                 className={cn(
                   "aspect-square rounded-xs outline-2 outline-offset-1 transition-[outline-color]",
-                  SCALE[heatStep(value, top)],
+                  SCALE[value === null ? 0 : step(value)],
                   active?.[0] === rowIndex && active[1] === columnIndex
                     ? "outline-gray-950"
                     : "outline-transparent",
@@ -128,16 +151,23 @@ export function Heatmap({
           )}
           {active && cellAt(active[0], active[1]) !== undefined && (
             <ChartTooltip
-              title={`${rows[active[0]]}, ${columnName(active[1])}`}
+              title={
+                cellName?.(active[0], active[1]) ?? `${rows[active[0]]}, ${columnName(active[1])}`
+              }
               rows={[
                 {
                   label: seriesLabel,
-                  value: format(cellAt(active[0], active[1]) as number),
+                  value: cellText(cellAt(active[0], active[1]) as number | null),
                 },
               ]}
               left={`${((active[1] + 0.5) / columns.length) * 100}%`}
-              top={`${(active[0] / rows.length) * 100}%`}
+              // A grid is only a few tooltips tall, so the top rows have no room
+              // above them and open downward instead, anchored to the cell's
+              // lower edge. Without this they land outside the grid, where a
+              // scrolling container clips them.
+              top={`${((opensBelow ? active[0] + 1 : active[0]) / rows.length) * 100}%`}
               align={tooltipAlign((active[1] + 0.5) / columns.length)}
+              placement={opensBelow ? "below" : "above"}
             />
           )}
         </div>
@@ -159,29 +189,32 @@ export function Heatmap({
           More
         </div>
       </div>
-      <table className="sr-only">
-        <caption>{ariaLabel}</caption>
-        <thead>
-          <tr>
-            <th scope="col" />
-            {columns.map((_, index) => (
-              <th key={index} scope="col">
-                {columnName(index)}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {values.map((row, rowIndex) => (
-            <tr key={rowIndex}>
-              <th scope="row">{rows[rowIndex]}</th>
-              {row.map((value, columnIndex) => (
-                <td key={columnIndex}>{format(value)}</td>
+      {/* Wrapped, not sr-only itself: a table grows past a 1px width. */}
+      <div className="sr-only">
+        <table>
+          <caption>{ariaLabel}</caption>
+          <thead>
+            <tr>
+              <th scope="col" />
+              {columns.map((_, index) => (
+                <th key={index} scope="col">
+                  {columnName(index)}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {values.map((row, rowIndex) => (
+              <tr key={rowIndex}>
+                <th scope="row">{rows[rowIndex]}</th>
+                {row.map((value, columnIndex) => (
+                  <td key={columnIndex}>{cellText(value)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </figure>
   );
 }

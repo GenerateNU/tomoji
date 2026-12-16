@@ -2,6 +2,7 @@ import { paginationOptsValidator, paginationResultValidator } from "convex/serve
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalMutation } from "./_generated/server";
+import { apiError } from "./lib/errors";
 import {
   authedQuery,
   requireCallerViewer,
@@ -74,21 +75,21 @@ export const searchMine = creatorQuery({
 });
 
 /**
- * Gets one of the calling creator's applications with its opportunity brief and
- * what they can do with it, for the offer details.
+ * Gets one of the calling creator's applications with its note, opportunity
+ * brief and what they can do with it, for the application popup.
  *
  * @throws `not_found` if the application does not exist, is not the caller's,
  * or its opportunity was deleted.
  */
 export const getMineDetail = creatorQuery({
-  args: { applicationId: v.id("applications") },
+  // A string, not v.id: the ID can come from a link, and a malformed one is not_found.
+  args: { applicationId: v.string() },
   returns: applicationDetail,
   handler: async (ctx, args) => {
-    return await requireApplicationDetail(
-      ctx,
-      await requireCallerCreatorId(ctx, ctx.user),
-      args.applicationId,
-    );
+    const creatorId = await requireCallerCreatorId(ctx, ctx.user);
+    const applicationId = ctx.db.normalizeId("applications", args.applicationId);
+    if (applicationId === null) throw apiError("not_found", { resource: "application" });
+    return await requireApplicationDetail(ctx, creatorId, applicationId);
   },
 });
 

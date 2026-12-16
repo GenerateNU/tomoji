@@ -153,8 +153,8 @@ export function ApplicationSortSelect({
 }
 
 /**
- * Applications as stacked cards, for screens narrower than the table needs. On
- * the Offers and Accepted tabs a card opens the offer, from its title or from a click on the card.
+ * Applications as stacked cards, for screens narrower than the table needs. With
+ * `onOpen`, a card opens the application, from its title or from a click on the card.
  */
 export function ApplicationCardList({
   rows,

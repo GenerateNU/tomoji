@@ -19,3 +19,52 @@ export function toCompanyRole(slug: unknown): Infer<typeof companyRole> {
   if (slug === "admin" || slug === "member") return slug;
   throw apiError("misconfigured", { reason: "unknown_company_role" });
 }
+
+/**
+ * What a WorkOS organization membership carries, whether it arrives in a
+ * webhook or as an API response. It has no organization name because WorkOS
+ * does not send one.
+ */
+export type WorkosMembership = {
+  id: string;
+  userId: string;
+  organizationId: string;
+  role: { slug: string };
+  status: string;
+  updatedAt: string;
+};
+
+/**
+ * Which membership an event is about and when WorkOS last changed it. Needs no
+ * role, so a deletion carrying a role slug the app does not know still works.
+ * An unparseable `updatedAt` is logged and left out rather than thrown, which
+ * would make WorkOS retry a delivery that can never succeed.
+ */
+export function membershipRefFrom(data: {
+  id: string;
+  userId: string;
+  organizationId: string;
+  updatedAt: string;
+}) {
+  const updatedAt = Date.parse(data.updatedAt);
+  if (Number.isNaN(updatedAt)) {
+    console.warn("ignoring unparseable membership updatedAt", {
+      membershipId: data.id,
+      updatedAt: data.updatedAt,
+    });
+  }
+  return {
+    workosUserId: data.userId,
+    organizationId: data.organizationId,
+    workosMembershipId: data.id,
+    workosUpdatedAt: Number.isNaN(updatedAt) ? undefined : updatedAt,
+  };
+}
+
+export function membershipFrom(data: WorkosMembership) {
+  return {
+    ...membershipRefFrom(data),
+    role: toCompanyRole(data.role.slug),
+    status: data.status,
+  };
+}

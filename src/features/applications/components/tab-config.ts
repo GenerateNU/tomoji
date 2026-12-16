@@ -11,8 +11,6 @@ export type TabConfig = {
   tableTitle: string;
   /** Every tab is named by its tab, so the table keeps its title for screen readers only. */
   hideTitle: boolean;
-  /** Whether a row opens the offer. */
-  opensModal: boolean;
   columns: TableColumn[];
 };
 
@@ -33,7 +31,6 @@ export const TAB_CONFIG: Record<ApplicationTab, TabConfig> = {
     noun: "applications",
     tableTitle: "Applications",
     hideTitle: true,
-    opensModal: false,
     columns: [
       { ...NAME_COLUMN, className: "w-[40%]" },
       { ...COMPANY_COLUMN, className: "w-[15%]" },
@@ -47,7 +44,6 @@ export const TAB_CONFIG: Record<ApplicationTab, TabConfig> = {
     noun: "offers",
     tableTitle: "Offers",
     hideTitle: true,
-    opensModal: true,
     columns: [
       { ...NAME_COLUMN, className: "w-[40%]" },
       { ...COMPANY_COLUMN, className: "w-[15%]" },
@@ -60,7 +56,6 @@ export const TAB_CONFIG: Record<ApplicationTab, TabConfig> = {
     noun: "accepted offers",
     tableTitle: "Accepted offers",
     hideTitle: true,
-    opensModal: true,
     columns: [
       { ...NAME_COLUMN, className: "w-[40%]" },
       { ...COMPANY_COLUMN, className: "w-[20%]" },

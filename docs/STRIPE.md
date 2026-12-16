@@ -303,7 +303,7 @@ redelivers.
 
 ## Charging approved payouts
 
-A cron (`charge approved payouts`, every minute) runs `internal.charging.chargeDue`. It claims
+A cron (`charge approved payouts`, every 15 minutes) runs `internal.charging.chargeDue`. It claims
 up to 25 approved payouts with `paymentStatus: "notStarted"`, oldest approval first, marks them
 `queued`, and schedules `internal.charging.collect` for each. Claiming and scheduling share one
 transaction, so a payout is never charged by two runs. Without `STRIPE_SECRET_KEY` it claims
@@ -354,8 +354,8 @@ Standard accounts.
 There's no committed way to create a payout yet. To test on your dev deployment, add a
 temporary internal mutation that builds a campaign, opportunity, assignment, approved
 submission, verified post, and payout through the models (`createCampaign`,
-`createOpportunity`, `createPayout`), then approve the payout. **Don't commit it.** Within a
-minute the cron charges the company's saved card on the creator's account. Verified in the
+`createOpportunity`, `createPayout`), then approve the payout. **Don't commit it.** Within 15
+minutes the cron charges the company's saved card on the creator's account. Verified in the
 sandbox:
 
 - a US$5.00 payout to a Canadian test account → `transferred`, fee CA$0.70, net CA$6.44;
@@ -374,7 +374,7 @@ new charge. What retries it depends on who can fix the problem, read from the la
 | The creator's Stripe account | `creator_not_ready`                                                                                                                                      | Their account becomes `ready` (any account update)           | `payoutStripeSetupNeeded` to the creator                     |
 | A dispute                    | `payout_disputed`                                                                                                                                        | The sweep finds the dispute closed                           | None (disputes notify on their own)                          |
 
-Retrying sets the payout back to `notStarted`, and the next charging run (within a minute)
+Retrying sets the payout back to `notStarted`, and the next charging run (within 15 minutes)
 claims it. A company admin can also retry one of their payouts with
 `payments.retry({ payoutId })` (`not_found` for another company's payout,
 `invalid_state` / `payout_not_retryable` unless it needs attention and no attempt has charged

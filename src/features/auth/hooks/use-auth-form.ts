@@ -3,7 +3,7 @@
 import { useAuth } from "@workos-inc/authkit-nextjs/components";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useRef, useState, type SubmitEvent } from "react";
-import { parseForm, validateField, type FormState, type Rules } from "../lib/form";
+import { fieldReader, parseForm, validateField, type FormState, type Rules } from "../lib/form";
 
 /**
  * Wires an auth form to its server action. The same `rules` the action checks
@@ -37,9 +37,16 @@ export function useAuthForm<Field extends string, State extends FormState<Field>
     void getAuth().finally(() => router.replace(redirectTo));
   }, [redirectTo, getAuth, router]);
 
-  function check(name: Field, value: string) {
-    const error = validateField(name, value, rules[name]);
+  function check(name: Field, input: HTMLInputElement) {
+    const other = fieldReader(input.form ? new FormData(input.form) : null);
+    const error = validateField(name, input.value, rules[name], other);
     setErrors((current) => ({ ...current, [name]: error ?? undefined }));
+  }
+
+  /** Re-checks a field already showing an error, e.g. a confirmation after the password changes. */
+  function recheck(name: Field, form: HTMLFormElement | null) {
+    const input = form?.elements.namedItem(name);
+    if (errors[name] && input instanceof HTMLInputElement) check(name, input);
   }
 
   function field(name: Field) {
@@ -50,10 +57,10 @@ export function useAuthForm<Field extends string, State extends FormState<Field>
       onChange: (event: { currentTarget: HTMLInputElement }) => {
         edited.current.add(name);
         // Clear an error as soon as the input fixes it.
-        if (errors[name]) check(name, event.currentTarget.value);
+        if (errors[name]) check(name, event.currentTarget);
       },
       onBlur: (event: { currentTarget: HTMLInputElement }) => {
-        if (edited.current.has(name)) check(name, event.currentTarget.value);
+        if (edited.current.has(name)) check(name, event.currentTarget);
       },
     };
   }
@@ -72,6 +79,7 @@ export function useAuthForm<Field extends string, State extends FormState<Field>
     state,
     errors,
     field,
+    recheck,
     formProps: { action: formAction, onSubmit, noValidate: true },
     // Stays busy after success until the navigation home happens.
     busy: pending || Boolean(redirectTo),

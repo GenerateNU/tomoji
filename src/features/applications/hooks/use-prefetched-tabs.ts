@@ -1,7 +1,7 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { defaultArgsForTab } from "./use-applications-table";
 
 const APPLICATIONS_ARGS = defaultArgsForTab("applications");

@@ -6,6 +6,11 @@ export const postViewSnapshotsTable = defineTable({
   postId: v.id("posts"),
   observedAt: v.number(),
   views: v.number(),
+  // Engagement read in the same refresh, so every metric has history. Older rows lack them.
+  likes: v.optional(v.number()),
+  comments: v.optional(v.number()),
+  reposts: v.optional(v.number()),
+  quotes: v.optional(v.number()),
   sourceKey: v.string(),
   receivedAt: v.number(),
 })

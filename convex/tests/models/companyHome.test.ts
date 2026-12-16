@@ -41,6 +41,7 @@ describe("getCompanyOverview", () => {
       views: 0,
       history: [],
       postsWithoutMetrics: 0,
+      historyExcludedPosts: 0,
       isPartial: false,
     });
   });
@@ -125,6 +126,7 @@ describe("getCompanyOverview", () => {
     expect(performance).toEqual({
       views: 300,
       postsWithoutMetrics: 0,
+      historyExcludedPosts: 0,
       isPartial: false,
       history: [
         { at: from, views: 100 },
@@ -153,10 +155,46 @@ describe("getCompanyOverview", () => {
 
     expect(performance.views).toBeNull();
     expect(performance.postsWithoutMetrics).toBe(1);
+    // Nothing was measured before the period, so there is no trajectory to draw.
+    expect(performance.history).toEqual([]);
+    expect(performance.historyExcludedPosts).toBe(1);
+  });
+
+  test("charts posts measured before the period, so a late arrival cannot blank the series", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const tracked = await seedPost(t, fixture.assignmentId);
+    const late = await seedPost(t, fixture.assignmentId);
+    await t.run(async (ctx) => {
+      await ctx.db.patch("posts", tracked, { views: 300 });
+      await ctx.db.patch("posts", late, { views: 50 });
+      for (const [postId, observedAt, views] of [
+        [tracked, from - DAY, 100],
+        [tracked, from + DAY, 200],
+        [tracked, from + 2 * DAY, 300],
+        [late, from + DAY, 40],
+      ] as const) {
+        await ctx.db.insert("postViewSnapshots", {
+          postId,
+          observedAt,
+          views,
+          sourceKey: `${postId}-${observedAt}`,
+          receivedAt: observedAt,
+        });
+      }
+    });
+
+    const { performance } = await t.run((ctx) =>
+      getCompanyOverview(ctx, fixture.membership.companyId, range),
+    );
+
     expect(performance.history).toEqual([
-      { at: from, views: null },
-      { at: from + DAY, views: 20 },
+      { at: from, views: 100 },
+      { at: from + DAY, views: 200 },
+      { at: from + 2 * DAY, views: 300 },
     ]);
+    expect(performance.historyExcludedPosts).toBe(1);
+    expect(performance.views).toBe(350);
   });
 
   test("adds observations across posts without double counting earlier observations", async () => {
@@ -235,7 +273,7 @@ describe("getCompanyOverview", () => {
 });
 
 describe("getCompanyOffers", () => {
-  test("counts only the company's unexpired offers and returns the five soonest expiries", async () => {
+  test("counts only the company's unexpired offers and returns offers by soonest expiry", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t);
     const foreign = await seedCampaign(t, { subject: "foreign", orgId: "org_foreign" });
@@ -269,7 +307,7 @@ describe("getCompanyOffers", () => {
 
     expect(offers.count).toBe(7);
     expect(offers.rows.map((row) => row.expiresAt)).toEqual(
-      [1, 2, 3, 4, 5].map((n) => now + n * DAY),
+      [1, 2, 3, 4, 5, 6, 7].map((n) => now + n * DAY),
     );
     expect(offers.isPartial).toBe(false);
   });
@@ -291,7 +329,7 @@ describe("getCompanyOffers", () => {
     });
     const offers = await t.run((ctx) => getCompanyOffers(ctx, fixture.membership.companyId, from));
     expect(offers).toMatchObject({ count: 100, isPartial: true });
-    expect(offers.rows).toHaveLength(5);
+    expect(offers.rows).toHaveLength(100);
     expect(
       (await t.run((ctx) => getCompanyOffers(ctx, fixture.membership.companyId, range.to))).count,
     ).toBe(0);

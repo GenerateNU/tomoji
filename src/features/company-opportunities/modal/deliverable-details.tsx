@@ -11,7 +11,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-/** One assignment's requirements, read-only. Editing happens in DeliverableForm. */
+/** One assignment's requirements, read-only. Editing happens in DeliverableFormModal. */
 export function DeliverableDetails({
   deliverable,
   deadline,
@@ -27,7 +27,7 @@ export function DeliverableDetails({
   return (
     <div className="flex flex-col gap-6">
       {notice}
-      <Section title="Content requirements">
+      <Section title="Description">
         <p className="text-body whitespace-pre-line text-gray-950">{deliverable.description}</p>
       </Section>
       <Section title="Review criteria">

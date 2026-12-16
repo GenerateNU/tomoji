@@ -138,13 +138,6 @@ export async function removeDeliverable(
 ): Promise<void> {
   const { opportunity } = await requireEditableDeliverable(ctx, membership, deliverableId);
   await requireNoAssignments(ctx, opportunity._id);
-  // Publishing needs a deliverable, so a published opportunity always keeps one.
-  if (opportunity.status !== "draft") {
-    const remaining = await listOpportunityDeliverables(ctx, opportunity._id);
-    if (remaining.length <= 1) {
-      throw apiError("invalid_state", { reason: "last_deliverable" });
-    }
-  }
   await ctx.db.delete("deliverables", deliverableId);
 }
 

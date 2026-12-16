@@ -17,9 +17,10 @@ export const campaignsTable = defineTable({
   // Server-managed while a campaign pause is still updating its opportunities.
   isPausingOpportunities: v.optional(v.boolean()),
   budgetCents: v.number(), // Nonnegative integer minor units; enforced by the model.
-  startsAt: v.number(), // Unix timestamp in milliseconds.
-  endsAt: v.optional(v.number()), // Unix milliseconds at :00/:30 UTC; enforced by the model.
+  // Retained only for compatibility with existing documents; never used for lifecycle decisions.
+  startsAt: v.optional(v.number()),
+  endsAt: v.optional(v.number()),
+  closedAt: v.optional(v.number()), // Server-controlled effective close time; absent on legacy rows.
 })
   .index("by_companyId", ["companyId"])
-  .index("by_companyId_and_status", ["companyId", "status"])
-  .index("by_status_and_endsAt", ["status", "endsAt"]);
+  .index("by_companyId_and_status", ["companyId", "status"]);

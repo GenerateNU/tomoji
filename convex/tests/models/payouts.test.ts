@@ -12,13 +12,13 @@ import {
   type PayoutViewer,
 } from "../../models/payouts";
 import { createPost } from "../../models/posts";
-import { resolveDispute } from "../../models/disputes";
 import schema from "../../schema";
 import {
   expectApiError,
   seedAssignment,
   seedAssignmentFixture,
   seedCreatorId,
+  resolveAsTomoji,
   seedDispute,
   seedOpportunity,
   seedPayout,
@@ -32,7 +32,11 @@ const firstPage = { numItems: 10, cursor: null };
 
 afterEach(() => vi.useRealTimers());
 
-const finalizedEarning = { sourceKey: "fixed-fee", amount: 10_000, currency: "usd" };
+const finalizedEarning = {
+  sourceKey: "fixed-fee",
+  amount: 10_000,
+  currency: "usd",
+};
 
 describe("payout approval", () => {
   test("company approval records its actor and leaves the amount, deadline, and payment status intact", async () => {
@@ -70,8 +74,12 @@ describe("payout approval", () => {
   test("all open assignment disputes hold every pending payout until resolved without changing deadlines", async () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t, {}, "admin");
-    const firstId = await seedPayout(t, fixture.assignmentId, { approvalDueAt: Date.now() - 1000 });
-    const secondId = await seedPayout(t, fixture.assignmentId, { approvalDueAt: Date.now() - 500 });
+    const firstId = await seedPayout(t, fixture.assignmentId, {
+      approvalDueAt: Date.now() - 1000,
+    });
+    const secondId = await seedPayout(t, fixture.assignmentId, {
+      approvalDueAt: Date.now() - 500,
+    });
     const before = await t.run(async (ctx) => await ctx.db.query("payouts").take(3));
     const disputes = [await seedDispute(t, fixture), await seedDispute(t, fixture)];
     await expectApiError(
@@ -82,19 +90,7 @@ describe("payout approval", () => {
     expect(await t.run(async (ctx) => await autoApprovePayouts(ctx))).toBeNull();
     expect(await t.run(async (ctx) => await ctx.db.query("payouts").take(3))).toEqual(before);
 
-    await t.run(
-      async (ctx) =>
-        await resolveDispute(
-          ctx,
-          {
-            role: "creator",
-            creatorId: fixture.creatorId,
-          },
-          fixture.creatorUserId,
-          disputes[0],
-          { outcome: "withdrawn" },
-        ),
-    );
+    await resolveAsTomoji(t, disputes[0]);
     await t.run(async (ctx) => await autoApprovePayouts(ctx));
     await expectApiError(
       () => t.run(async (ctx) => await approvePayout(ctx, fixture.membership, secondId)),
@@ -103,19 +99,7 @@ describe("payout approval", () => {
     );
     expect(await t.run(async (ctx) => await ctx.db.query("payouts").take(3))).toEqual(before);
 
-    await t.run(
-      async (ctx) =>
-        await resolveDispute(
-          ctx,
-          {
-            role: "creator",
-            creatorId: fixture.creatorId,
-          },
-          fixture.creatorUserId,
-          disputes[1],
-          { outcome: "withdrawn" },
-        ),
-    );
+    await resolveAsTomoji(t, disputes[1]);
     await t.run(async (ctx) => await autoApprovePayouts(ctx));
     for (const original of before) {
       expect(await t.run(async (ctx) => await ctx.db.get("payouts", original._id))).toMatchObject({
@@ -134,7 +118,9 @@ describe("payout approval", () => {
       const t = convexTest(schema, modules);
       const fixture = await seedAssignmentFixture(t);
       const dueAt = Date.now() + 1000;
-      const payoutId = await seedPayout(t, fixture.assignmentId, { approvalDueAt: dueAt });
+      const payoutId = await seedPayout(t, fixture.assignmentId, {
+        approvalDueAt: dueAt,
+      });
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(dueAt + offset);
       expect(await t.run(async (ctx) => await autoApprovePayouts(ctx))).toBeNull();
@@ -154,21 +140,11 @@ describe("payout approval", () => {
     const t = convexTest(schema, modules);
     const fixture = await seedAssignmentFixture(t);
     const dueAt = Date.now() + 10_000;
-    const payoutId = await seedPayout(t, fixture.assignmentId, { approvalDueAt: dueAt });
+    const payoutId = await seedPayout(t, fixture.assignmentId, {
+      approvalDueAt: dueAt,
+    });
     const disputeId = await seedDispute(t, fixture);
-    await t.run(
-      async (ctx) =>
-        await resolveDispute(
-          ctx,
-          {
-            role: "creator",
-            creatorId: fixture.creatorId,
-          },
-          fixture.creatorUserId,
-          disputeId,
-          { outcome: "withdrawn" },
-        ),
-    );
+    await resolveAsTomoji(t, disputeId);
 
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(dueAt - 1);
@@ -191,7 +167,9 @@ describe("payout approval", () => {
     async (source) => {
       const t = convexTest(schema, modules);
       const fixture = await seedAssignmentFixture(t, {}, "admin");
-      const payoutId = await seedPayout(t, fixture.assignmentId, { approvalDueAt: Date.now() - 1 });
+      const payoutId = await seedPayout(t, fixture.assignmentId, {
+        approvalDueAt: Date.now() - 1,
+      });
       await t.run(async (ctx) =>
         source === "company"
           ? await approvePayout(ctx, fixture.membership, payoutId)
@@ -453,7 +431,11 @@ test("retries reconcile after assignment deletion without resetting approval or 
   const t = convexTest(schema, modules);
   const fixture = await seedAssignmentFixture(t);
   const postId = await seedPost(t, fixture.assignmentId);
-  const args = { ...finalizedEarning, assignmentId: fixture.assignmentId, postId };
+  const args = {
+    ...finalizedEarning,
+    assignmentId: fixture.assignmentId,
+    postId,
+  };
   const first = await t.run(async (ctx) => await createPayout(ctx, args));
   const progressed = await t.run(async (ctx) => {
     await ctx.db.patch("payouts", first._id, {
@@ -528,7 +510,11 @@ test("post context is immutable and identical retries work after the post disapp
         url: "https://x.com/creator/status/1234",
       }),
   );
-  const args = { ...finalizedEarning, assignmentId: fixture.assignmentId, postId };
+  const args = {
+    ...finalizedEarning,
+    assignmentId: fixture.assignmentId,
+    postId,
+  };
   const first = await t.run(async (ctx) => await createPayout(ctx, args));
   const otherPostId = await seedPost(t, fixture.assignmentId);
   await expectApiError(
@@ -546,8 +532,12 @@ test("creation still records finalized earnings for completed work after a campa
   const postId = await seedPost(t, fixture.assignmentId);
   await t.run(async (ctx) => {
     const assignment = (await ctx.db.get("assignments", fixture.assignmentId))!;
-    await ctx.db.patch("campaigns", assignment.campaignId, { status: "closed" });
-    await ctx.db.patch("opportunities", assignment.opportunityId, { status: "closed" });
+    await ctx.db.patch("campaigns", assignment.campaignId, {
+      status: "closed",
+    });
+    await ctx.db.patch("opportunities", assignment.opportunityId, {
+      status: "closed",
+    });
   });
   const payout = await t.run(
     async (ctx) =>
@@ -601,8 +591,12 @@ async function seedReadScenario(t: TestConvex) {
     reviewRequestedAt: 3000,
     approvalStatus: "approved",
   });
-  const creatorPeer = await seedPayout(t, creatorPeerAssignmentId, { reviewRequestedAt: 1000 });
-  const companyPeer = await seedPayout(t, companyPeerAssignmentId, { reviewRequestedAt: 2000 });
+  const creatorPeer = await seedPayout(t, creatorPeerAssignmentId, {
+    reviewRequestedAt: 1000,
+  });
+  const companyPeer = await seedPayout(t, companyPeerAssignmentId, {
+    reviewRequestedAt: 2000,
+  });
   const foreign = await seedPayout(t, foreignAssignmentId, {
     reviewRequestedAt: 4000,
     approvalStatus: "approved",
@@ -632,7 +626,10 @@ test("payout history exposes stored deliverable identity without changing the ob
     deliverableId: fixture.deliverableId,
   });
   const before = await t.run((ctx) => ctx.db.get("payouts", payoutId));
-  const viewer: ResourceViewer = { role: "creator", creatorId: fixture.creatorId };
+  const viewer: ResourceViewer = {
+    role: "creator",
+    creatorId: fixture.creatorId,
+  };
   const payout = await t.run((ctx) => requirePayout(ctx, viewer, payoutId));
   const page = await t.run((ctx) => listPayouts(ctx, viewer, { paginationOpts: firstPage }));
   expect(payout).toHaveProperty("deliverableId", fixture.deliverableId);
@@ -764,8 +761,12 @@ test("lists mixed approval states by review time rather than insertion time or s
     reviewRequestedAt: 3000,
     approvalStatus: "approved",
   });
-  const oldest = await seedPayout(t, fixture.assignmentId, { reviewRequestedAt: 1000 });
-  const middle = await seedPayout(t, fixture.assignmentId, { reviewRequestedAt: 2000 });
+  const oldest = await seedPayout(t, fixture.assignmentId, {
+    reviewRequestedAt: 1000,
+  });
+  const middle = await seedPayout(t, fixture.assignmentId, {
+    reviewRequestedAt: 2000,
+  });
 
   const result = await t.run(
     async (ctx) =>
@@ -975,7 +976,10 @@ test.each(["creator", "company", "operator"] as const)(
       await ctx.db.delete("campaigns", scenario.assignment.campaignId);
     });
     for (const { filters, expected } of [
-      { filters: { assignmentId: scenario.fixture.assignmentId }, expected: [scenario.own] },
+      {
+        filters: { assignmentId: scenario.fixture.assignmentId },
+        expected: [scenario.own],
+      },
       {
         filters: { campaignId: scenario.assignment.campaignId },
         expected: role === "creator" ? [scenario.own] : [scenario.own, scenario.companyPeer],

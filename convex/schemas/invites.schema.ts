@@ -10,9 +10,11 @@ export const inviteKind = v.union(
 );
 
 /**
- * An invitation WorkOS has sent and nobody has accepted yet. Written only by
- * the `invitation.*` webhooks, so it cannot drift from WorkOS: accepting,
- * revoking, or expiring removes the row.
+ * An invitation WorkOS has sent and nobody has accepted yet. Written by the
+ * `invitation.*` webhooks, and by write-through when an action replaces or
+ * closes an invite itself. Accepting or revoking removes the row; expiring does
+ * not (WorkOS sends no event), so an expired row stays until it is revoked or
+ * replaced with a new invitation.
  */
 export const invitesTable = defineTable({
   workosId: v.string(),

@@ -5,7 +5,11 @@ import type { Doc, Id } from "@convex/_generated/dataModel";
 /** A local reactive service double for the operator dashboard: no deployment, no live writes. */
 
 type User = Doc<"users"> & {
-  company?: { companyId: Id<"companies">; name: string; role: "admin" | "member" };
+  company?: {
+    companyId: Id<"companies">;
+    name: string;
+    role: "admin" | "member";
+  };
 };
 
 const ACME = "company-acme" as Id<"companies">;
@@ -25,8 +29,18 @@ function user(
 }
 
 let users: User[] = [
-  user(0, { firstName: "Ada", lastName: "Lovelace", email: "ada@example.com", role: "creator" }),
-  user(1, { firstName: "Grace", lastName: "Hopper", email: "grace@example.com", role: "creator" }),
+  user(0, {
+    firstName: "Ada",
+    lastName: "Lovelace",
+    email: "ada@example.com",
+    role: "creator",
+  }),
+  user(1, {
+    firstName: "Grace",
+    lastName: "Hopper",
+    email: "grace@example.com",
+    role: "creator",
+  }),
   user(2, {
     firstName: "Alan",
     lastName: "Turing",
@@ -48,7 +62,12 @@ let users: User[] = [
     role: "company",
     company: { companyId: LUMEN, name: "Lumen Labs", role: "member" },
   }),
-  user(5, { firstName: "Robin", lastName: "Shaw", email: "robin@ohani.com", role: "operator" }),
+  user(5, {
+    firstName: "Robin",
+    lastName: "Shaw",
+    email: "robin@ohani.com",
+    role: "operator",
+  }),
 ];
 
 type Company = Omit<Doc<"companies">, "workosId">;
@@ -84,8 +103,10 @@ type Dispute = {
   _id: Id<"disputes">;
   _creationTime: number;
   status: "open" | "resolved";
-  outcome?: "approved" | "denied" | "withdrawn";
-  resolvedByRole?: "creator" | "company" | "operator";
+  outcome?: "approved" | "denied" | "closed";
+  reviewerEmail?: string;
+  // True for the operator only while they review it.
+  actionNeeded: boolean;
   reason: string;
   customReason?: string;
   description: string;
@@ -103,6 +124,7 @@ let disputes: Dispute[] = [
     description: "The payout shows the base fee without the view bonus.",
     companyName: "Acme Robotics",
     openedByRole: "creator",
+    actionNeeded: false,
   },
   {
     _id: "dispute-1" as Id<"disputes">,
@@ -112,13 +134,17 @@ let disputes: Dispute[] = [
     description: "The published post is missing the #ad tag the brief requires.",
     companyName: "Lumen Labs",
     openedByRole: "company",
+    // Another admin is reviewing it.
+    reviewerEmail: "morgan@ohani.com",
+    actionNeeded: false,
   },
   {
     _id: "dispute-2" as Id<"disputes">,
     _creationTime: Date.parse("2026-09-21T12:00:00Z"),
     status: "resolved",
     outcome: "denied",
-    resolvedByRole: "company",
+    reviewerEmail: "morgan@ohani.com",
+    actionNeeded: false,
     reason: "unfairReview",
     description: "The brief allows the deploy log the review asked me to cut.",
     companyName: "Acme Robotics",
@@ -134,6 +160,33 @@ const overview = {
   openDisputes: { value: 2, capped: false },
   openOpportunities: { value: 14, capped: false },
   activeAssignments: { value: 9, capped: false },
+};
+
+/** Twelve weeks of signups, counted back from the window the page asks for. */
+const signupWeeks = [
+  [4, 1],
+  [6, 2],
+  [5, 2],
+  [9, 3],
+  [8, 3],
+  [12, 4],
+  [11, 5],
+  [15, 4],
+  [14, 6],
+  [19, 7],
+  [17, 6],
+  [22, 9],
+];
+
+const companyActivity = {
+  companies: [
+    { companyId: "company-1" as Id<"companies">, name: "Northstar Studio", activeAssignments: 18 },
+    { companyId: "company-2" as Id<"companies">, name: "Lumen Labs", activeAssignments: 14 },
+    { companyId: "company-3" as Id<"companies">, name: "Parallel Systems", activeAssignments: 11 },
+    { companyId: "company-4" as Id<"companies">, name: "Birch & Co", activeAssignments: 7 },
+    { companyId: "company-5" as Id<"companies">, name: "Terrace Analytics", activeAssignments: 4 },
+  ],
+  isCapped: false,
 };
 
 let version = 0;
@@ -191,6 +244,23 @@ export function useQuery(reference: FunctionReference<"query">, args: unknown) {
   if (name === "operators:overview") {
     return fixture.mode === "loading" ? undefined : overview;
   }
+  if (name === "operators:signups") {
+    if (fixture.mode === "loading") return undefined;
+    const { from } = args as { from: number };
+    return {
+      weeks: signupWeeks.map(([creators, companyUsers], index) => ({
+        startsAt: from + index * 7 * 86_400_000,
+        creators,
+        companyUsers,
+      })),
+      isCapped: false,
+    };
+  }
+  if (name === "operators:companiesByActivity") {
+    if (fixture.mode === "loading") return undefined;
+    const { limit } = args as { limit: number };
+    return { ...companyActivity, companies: companyActivity.companies.slice(0, limit) };
+  }
   if (name === "disputes:get") {
     const { disputeId } = args as { disputeId: string };
     return disputes.find((row) => row._id === disputeId);
@@ -227,7 +297,10 @@ export function usePaginatedQuery(reference: FunctionReference<"query">, args: u
     );
   }
   if (name === "companies:list") {
-    const { search, isActive } = args as { search?: string; isActive?: boolean };
+    const { search, isActive } = args as {
+      search?: string;
+      isActive?: boolean;
+    };
     const term = search?.trim().toLowerCase();
     return exhausted(
       companies.filter(
@@ -257,14 +330,21 @@ function record(name: string) {
         row._id === args.userId ? { ...row, isActive: args.isActive === true } : row,
       );
     }
-    if (name === "disputes:resolve" || name === "disputes:override") {
+    if (name === "disputes:claim") {
+      disputes = disputes.map((row) =>
+        row._id === args.disputeId
+          ? { ...row, reviewerEmail: "operator@ohani.com", actionNeeded: true }
+          : row,
+      );
+    }
+    if (name === "disputes:resolve") {
       disputes = disputes.map((row) =>
         row._id === args.disputeId
           ? {
               ...row,
               status: "resolved",
               outcome: args.outcome as Dispute["outcome"],
-              resolvedByRole: "operator",
+              actionNeeded: false,
               note: args.note as string | undefined,
             }
           : row,

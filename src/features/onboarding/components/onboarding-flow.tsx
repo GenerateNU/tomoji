@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 import { api } from "@convex/_generated/api";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { Spinner } from "@/components/spinner";
 import { SignedOutNotice } from "@/features/auth/components/signed-out-notice";
 import { useMe } from "@/features/users/hooks/use-me";
@@ -72,6 +72,7 @@ export function OnboardingFlow({ slug }: { slug: OnboardingSlug }) {
         languages: profile.languages,
         niches: profile.niches,
         skills: profile.skills,
+        followerRange: profile.followerRange ?? "",
         githubLink: profile.githubLink ?? "",
         linkedinLink: profile.linkedinLink ?? "",
         additionalLinks: profile.additionalLinks,

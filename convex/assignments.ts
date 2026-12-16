@@ -18,6 +18,8 @@ import {
   assignmentListFilters,
   cancelPendingAssignment,
   claimAssignment,
+  companyAssignmentOption,
+  companyAssignmentSearch,
   completeAssignment,
   creatorAssignment,
   creatorAssignmentListFilters,
@@ -29,6 +31,7 @@ import {
   listCreatorAssignments,
   markAssignmentProductAccessDelivered,
   requireAssignment,
+  searchCompanyAssignments,
   searchCreatorAssignments,
   toCreatorAssignment,
 } from "./models/assignments";
@@ -41,6 +44,10 @@ import {
   getCreatorAssignmentDetails,
   listCreatorAssignmentSummaries,
 } from "./models/creatorAssignments";
+import {
+  campaignCreators,
+  listCampaignCreators as listCampaignCreatorsModel,
+} from "./models/campaignCreators";
 import { requireCallerCreatorId } from "./models/users";
 import schema from "./schema";
 
@@ -151,8 +158,9 @@ export const getMineDetails = creatorQuery({
 });
 
 /**
- * Searches the caller's assignments, in any status, by company name (substring,
- * ignoring case; blank lists all). Returns up to 20, newest first, from their
+ * Searches the caller's assignments, in any status, by company name or
+ * opportunity title (substring, ignoring case; blank lists all), optionally
+ * within one company. Returns up to 20, newest first, from their
  * newest 200.
  */
 export const searchMine = creatorQuery({
@@ -160,7 +168,20 @@ export const searchMine = creatorQuery({
   returns: v.array(creatorAssignmentOption),
   handler: async (ctx, args) => {
     const creatorId = await requireCallerCreatorId(ctx, ctx.user);
-    return await searchCreatorAssignments(ctx, creatorId, args.companyName);
+    return await searchCreatorAssignments(ctx, creatorId, args);
+  },
+});
+
+/**
+ * Searches the caller's company's assignments, in any status, by creator name
+ * (substring, ignoring case; blank lists all). Returns up to 20, newest first,
+ * from the company's newest 200. Used to pick what a dispute is about.
+ */
+export const searchForCompany = companyQuery({
+  args: companyAssignmentSearch.fields,
+  returns: v.array(companyAssignmentOption),
+  handler: async (ctx, args) => {
+    return await searchCompanyAssignments(ctx, ctx.membership.companyId, args.creatorName);
   },
 });
 
@@ -260,5 +281,22 @@ export const complete = internalMutation({
   returns: assignment,
   handler: async (ctx, args) => {
     return await completeAssignment(ctx, args.assignmentId);
+  },
+});
+
+/**
+ * Lists a campaign's creators for its Creators page: one row per creator with an
+ * accepted assignment (active, completed, or cancelled), with the creator's
+ * name, a per-opportunity breakdown, live post count, total earnings in cents,
+ * and average likes per synced post, highest earner first. Separate from `list`
+ * because it returns joined roster rows, not assignment documents.
+ *
+ * @throws `not_found` if the campaign does not exist or belongs to another company.
+ */
+export const listCampaignCreators = companyQuery({
+  args: { campaignId: v.id("campaigns") },
+  returns: campaignCreators,
+  handler: async (ctx, args) => {
+    return await listCampaignCreatorsModel(ctx, ctx.membership.companyId, args.campaignId);
   },
 });

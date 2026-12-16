@@ -47,7 +47,9 @@ function DialogContent({
 }) {
   return (
     <DialogPortal>
-      <DialogOverlay className={overlayClassName} />
+      {/* Base UI skips the backdrop of a nested dialog by default; force it so a
+          dialog opened from another dialog (e.g. a confirm) still dims what's behind. */}
+      <DialogOverlay forceRender className={overlayClassName} />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(

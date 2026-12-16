@@ -25,3 +25,17 @@ export function ageFromBirthdate(dateOfBirth: number | undefined, now: number): 
   }
   return age < 0 ? null : age;
 }
+
+const joinedMonth = new Intl.DateTimeFormat("en-US", {
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/**
+ * "November 2026", for when an account was created. Read in UTC so the month
+ * shown is the same for everyone, rather than shifting by the reader's clock.
+ */
+export function formatJoinedMonth(joinedAt: number): string {
+  return joinedMonth.format(new Date(joinedAt));
+}

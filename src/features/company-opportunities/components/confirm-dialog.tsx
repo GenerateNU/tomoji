@@ -14,7 +14,9 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel = "Yes",
+  cancelLabel = "Cancel",
   confirmVariant = "primary",
+  cancelVariant = "secondary-ghost",
   pending,
   error,
   onConfirm,
@@ -24,7 +26,9 @@ export function ConfirmDialog({
   title: string;
   description: string;
   confirmLabel?: string;
+  cancelLabel?: string;
   confirmVariant?: ComponentProps<typeof Button>["variant"];
+  cancelVariant?: ComponentProps<typeof Button>["variant"];
   pending: boolean;
   error: string | null;
   onConfirm: () => void;
@@ -39,8 +43,8 @@ export function ConfirmDialog({
       className="sm:max-w-md"
       footer={
         <>
-          <Button variant="secondary-ghost" onClick={() => onOpenChange(false)} disabled={pending}>
-            Cancel
+          <Button variant={cancelVariant} onClick={() => onOpenChange(false)} disabled={pending}>
+            {cancelLabel}
           </Button>
           <Button variant={confirmVariant} onClick={onConfirm} disabled={pending}>
             {pending ? "Saving…" : confirmLabel}

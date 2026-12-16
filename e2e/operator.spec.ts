@@ -25,7 +25,10 @@ async function open(page: Page, view: View) {
   await page.route("http://operator.test/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/app.js")
-      await route.fulfill({ contentType: "application/javascript", body: bundle });
+      await route.fulfill({
+        contentType: "application/javascript",
+        body: bundle,
+      });
     else if (path === "/app.css") await route.fulfill({ contentType: "text/css", body: css });
     else
       await route.fulfill({
@@ -140,53 +143,61 @@ test("inviting a company requires a name and an email before it sends", async ({
   expect(await page.evaluate(() => window.operatorFixture.calls)).toEqual([
     {
       name: "invites:inviteCompany",
-      args: { companyName: "Parallel Systems", email: "owner@parallel.example.com" },
+      args: {
+        companyName: "Parallel Systems",
+        email: "owner@parallel.example.com",
+      },
     },
   ]);
 });
 
-test("an open dispute can be closed and a settled one overridden with a required reason", async ({
-  page,
-}) => {
+test("an admin claims an open dispute, then resolves it as its reviewer", async ({ page }) => {
   await open(page, "disputes");
 
   await page.getByRole("button", { name: "Incorrect payout amount" }).click();
-  let modal = page.getByRole("dialog");
-  await expect(modal.getByRole("heading", { name: "Close this dispute" })).toBeVisible();
-  // A note is optional when closing, so this sends without one.
-  await modal.getByRole("button", { name: "Close dispute" }).click();
+  const modal = page.getByRole("dialog");
+  await expect(modal.getByText("Unclaimed")).toBeVisible();
+  // Only the reviewer can resolve, so the first step is claiming it.
+  await expect(modal.getByRole("button", { name: "Resolve dispute" })).toBeHidden();
+  await modal.getByRole("button", { name: "Claim dispute" }).click();
+  await expect(modal.getByText("operator@ohani.com")).toBeVisible();
+
+  await expect(modal.getByRole("heading", { name: "Resolve this dispute" })).toBeVisible();
+  // A note is optional, so this sends without one.
+  await modal.getByRole("button", { name: "Resolve dispute" }).click();
   expect(await page.evaluate(() => window.operatorFixture.calls)).toEqual([
-    { name: "disputes:resolve", args: { disputeId: "dispute-0", outcome: "approved" } },
+    { name: "disputes:claim", args: { disputeId: "dispute-0" } },
+    {
+      name: "disputes:resolve",
+      args: { disputeId: "dispute-0", outcome: "approved" },
+    },
   ]);
+});
+
+test("an admin can take over a dispute another admin is reviewing", async ({ page }) => {
+  await open(page, "disputes");
+
+  await page.getByRole("button", { name: "Missing disclosure" }).click();
+  const modal = page.getByRole("dialog");
+  await expect(modal.getByText("morgan@ohani.com is reviewing this.")).toBeVisible();
+  await modal.getByRole("button", { name: "Take over" }).click();
+  expect(await page.evaluate(() => window.operatorFixture.calls)).toEqual([
+    { name: "disputes:claim", args: { disputeId: "dispute-1" } },
+  ]);
+  await expect(modal.getByRole("heading", { name: "Resolve this dispute" })).toBeVisible();
+});
+
+test("a resolved dispute offers no further action", async ({ page }) => {
+  await open(page, "disputes");
 
   await page.getByRole("tab", { name: "Resolved" }).click();
   await page.getByRole("button", { name: "Unfair submission review" }).click();
-  modal = page.getByRole("dialog");
-  await expect(modal.getByRole("heading", { name: "Override the result" })).toBeVisible();
-  await modal.getByRole("button", { name: "Override result" }).click();
-  await expect(modal.getByText("Say why you're changing the result.")).toBeVisible();
-  expect(await page.evaluate(() => window.operatorFixture.calls.length)).toBe(1);
-
-  await modal.getByLabel("Note").fill("The brief did allow the deploy log.");
-  await modal.getByRole("button", { name: "Override result" }).click();
-  expect(await page.evaluate(() => window.operatorFixture.calls.at(-1))).toEqual({
-    name: "disputes:override",
-    args: {
-      disputeId: "dispute-2",
-      outcome: "approved",
-      note: "The brief did allow the deploy log.",
-    },
-  });
-});
-
-test("a dispute Ohani already ruled on offers no further ruling", async ({ page }) => {
-  await open(page, "disputes");
-
-  await page.getByRole("button", { name: "Incorrect payout amount" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Close dispute" }).click();
-  await page.getByRole("tab", { name: "Resolved" }).click();
-  await page.getByRole("button", { name: "Incorrect payout amount" }).click();
 
   const modal = page.getByRole("dialog");
-  await expect(modal.getByRole("button", { name: /Close dispute|Override result/ })).toBeHidden();
+  await expect(modal.getByText("The brief was updated before the draft was filmed.")).toBeVisible();
+  await expect(
+    modal.getByRole("button", {
+      name: /Claim dispute|Take over|Resolve dispute/,
+    }),
+  ).toBeHidden();
 });

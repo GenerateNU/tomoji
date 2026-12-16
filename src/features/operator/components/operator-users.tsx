@@ -2,7 +2,7 @@
 
 import { api } from "@convex/_generated/api";
 import { RiAddLine } from "@remixicon/react";
-import { usePaginatedQuery } from "convex/react";
+import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
 import { useState } from "react";
 import { Avatar, getInitials } from "@/components/ui/avatar";
 import { Tag } from "@/components/ui/badge";
@@ -134,7 +134,7 @@ function UsersTable({
   const query = usePaginatedQuery(
     api.users.list,
     { role, search: search || undefined, includeInactive: includeInactive || undefined },
-    { initialNumItems: PAGE_SIZE },
+    { initialNumItems: PAGE_SIZE, customPagination: true },
   );
   const page = useTablePage(query, PAGE_SIZE, `${role}:${search}:${includeInactive}`);
   const showCompany = role === "company";

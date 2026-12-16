@@ -15,9 +15,12 @@ const result = await build({
     {
       name: "notifications-convex-fixture",
       setup(builder) {
-        builder.onResolve({ filter: /^convex\/react$/ }, () => ({
-          path: resolve("e2e/fixtures/notifications-convex.ts"),
-        }));
+        builder.onResolve(
+          { filter: /^(convex\/react|convex-helpers\/react\/cache\/hooks)$/ },
+          () => ({
+            path: resolve("e2e/fixtures/notifications-convex.ts"),
+          }),
+        );
         builder.onResolve({ filter: /^next\/link$/ }, () => ({
           path: resolve("e2e/fixtures/next-link.tsx"),
         }));

@@ -2,13 +2,17 @@
 
 import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
+// Uncached on purpose: the cache would keep a failed read subscribed, so the
+// boundary's Try again would only show the same error. Nothing else reads this
+// query with these args through the cache, so remounting re-runs it.
+// eslint-disable-next-line no-restricted-imports
 import { useMutation, usePaginatedQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useEffect, useRef, useState } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Modal } from "@/components/modal";
 import { TextAreaField } from "@/components/text-area-field";
-import { Avatar, getInitials } from "@/components/ui/avatar";
+import { CreatorAvatar } from "@/components/creator-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -24,12 +28,16 @@ type Draft = FunctionReturnType<typeof api.submissions.list>["page"][number];
 const noteLimit = 200;
 const historyPageSize = 8;
 
-/** Lets company reviewers inspect the content and make a decision for the current round. */
+/**
+ * Lets company reviewers inspect the content and make a decision for the current round.
+ * `row` is undefined while a linked submission is still loading: the modal opens at
+ * once in a loading state and fills in, rather than appearing after the page does.
+ */
 export function SubmissionReviewModal({
   row,
   onClose,
 }: {
-  row: SubmissionQueueRow;
+  row: SubmissionQueueRow | undefined;
   onClose: () => void;
 }) {
   const [attempt, setAttempt] = useState(0);
@@ -39,8 +47,14 @@ export function SubmissionReviewModal({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      eyebrow={<p className="text-body font-normal text-gray-600">{row.campaignTitle}</p>}
-      title={row.title}
+      eyebrow={
+        row ? (
+          <p className="text-body font-normal text-gray-600">{row.campaignTitle}</p>
+        ) : (
+          <Skeleton className="h-6 w-40" />
+        )
+      }
+      title={row ? row.title : <span className="sr-only">Loading submission</span>}
       titleSize="xl"
       className="max-w-[1120px] shadow-overlay"
     >
@@ -55,7 +69,11 @@ export function SubmissionReviewModal({
           </div>
         )}
       >
-        <SubmissionRounds row={row} />
+        {row ? (
+          <SubmissionRounds row={row} />
+        ) : (
+          <Skeleton className="aspect-video w-full" role="status" aria-label="Loading submission" />
+        )}
       </ErrorBoundary>
     </Modal>
   );
@@ -127,6 +145,7 @@ function SubmissionRounds({ row }: { row: SubmissionQueueRow }) {
         <DraftReview
           draft={active}
           creatorName={row.creatorName}
+          creatorPictureId={row.creatorPictureId}
           isCurrent={active._id === latest._id}
           now={now}
         />
@@ -139,11 +158,13 @@ function SubmissionRounds({ row }: { row: SubmissionQueueRow }) {
 function DraftReview({
   draft,
   creatorName,
+  creatorPictureId,
   isCurrent,
   now,
 }: {
   draft: Draft;
   creatorName: string;
+  creatorPictureId?: Id<"mediaUploads">;
   isCurrent: boolean;
   now: number;
 }) {
@@ -153,7 +174,7 @@ function DraftReview({
     <div className="grid gap-5 lg:grid-cols-[2fr_1fr]">
       <div className="min-w-0 space-y-4 rounded-lg bg-gray-0 p-4 shadow-raised">
         <div className="flex items-center gap-3">
-          <Avatar size={40} initials={getInitials(creatorName)} />
+          <CreatorAvatar size={40} name={creatorName} mediaId={creatorPictureId} />
           <div className="min-w-0">
             <p className="text-body font-medium wrap-anywhere">{creatorName}</p>
             <p className="text-body-sm font-normal text-gray-500">
@@ -167,7 +188,7 @@ function DraftReview({
         {draft.caption && (
           <p className="text-body font-normal whitespace-pre-wrap wrap-anywhere">{draft.caption}</p>
         )}
-        {draft.mediaId && <SubmittedVideo mediaId={draft.mediaId} eager />}
+        {draft.mediaId && <SubmittedVideo mediaId={draft.mediaId} />}
       </div>
       <div className="min-w-0 space-y-3 self-start rounded-lg border border-gray-100 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">

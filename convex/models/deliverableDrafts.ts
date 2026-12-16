@@ -54,17 +54,6 @@ export async function listOpportunityDeliverables(
     .take(MAX_DELIVERABLES);
 }
 
-export async function hasDeliverables(
-  ctx: QueryCtx | MutationCtx,
-  opportunityId: Id<"opportunities">,
-): Promise<boolean> {
-  const first = await ctx.db
-    .query("deliverables")
-    .withIndex("by_opportunityId", (q) => q.eq("opportunityId", opportunityId))
-    .first();
-  return first !== null;
-}
-
 /**
  * Validates and inserts deliverables after the opportunity's `existingCount`.
  * Callers check ownership and whether the deliverables may still change.

@@ -16,9 +16,12 @@ const result = await build({
     {
       name: "onboarding-fixture",
       setup(builder) {
-        builder.onResolve({ filter: /^convex\/react$/ }, () => ({
-          path: resolve("e2e/fixtures/onboarding-convex.ts"),
-        }));
+        builder.onResolve(
+          { filter: /^(convex\/react|convex-helpers\/react\/cache\/hooks)$/ },
+          () => ({
+            path: resolve("e2e/fixtures/onboarding-convex.ts"),
+          }),
+        );
         builder.onResolve({ filter: /^next\/navigation$/ }, () => ({
           path: resolve("e2e/fixtures/onboarding-navigation.ts"),
         }));

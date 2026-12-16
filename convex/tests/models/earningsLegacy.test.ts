@@ -23,6 +23,7 @@ async function legacyPost(t: TestConvex) {
     return await ctx.db.insert("posts", {
       submissionId,
       campaignId: assignment.campaignId,
+      creatorId: assignment.creatorId,
       url: "https://x.com/creator/status/1843000000000000001",
       xPostId: "1843000000000000001",
       isActive: true,

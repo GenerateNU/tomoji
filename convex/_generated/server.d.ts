@@ -39,7 +39,9 @@ type Env = {
   readonly STRIPE_SECRET_KEY: string | undefined;
   readonly STRIPE_WEBHOOK_SECRET: string | undefined;
   readonly TOMOJI_DEV_SEED: string | undefined;
+  readonly TOMOJI_SHOWCASE_SEED: string | undefined;
   readonly TYPESAFE_API_KEY: string | undefined;
+  readonly VIDEO_FINGERPRINT_ENABLED: string | undefined;
   readonly WORKOS_API_KEY: string | undefined;
   readonly WORKOS_OPERATOR_ORG_ID: string | undefined;
   readonly X_BEARER_TOKEN: string | undefined;

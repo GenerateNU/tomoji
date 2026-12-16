@@ -496,6 +496,8 @@ export const applicationDetail = v.object({
   applicationId: v.id("applications"),
   status: applicationStatus,
   submittedAt: v.number(),
+  // What the creator wrote when applying; absent when they applied without one.
+  note: v.optional(v.string()),
   offerExpiresAt: v.optional(v.number()),
   offerAcceptedAt: v.optional(v.number()),
   opportunity: creatorOpportunity,
@@ -535,8 +537,8 @@ function offerAcceptBlockedReason(
 }
 
 /**
- * Returns one of the creator's applications with its opportunity brief, for the
- * offer details. Works for any status, and for closed, paused or inactive-company
+ * Returns one of the creator's applications with its note and opportunity brief,
+ * for the application popup. Works for any status, and for closed, paused or inactive-company
  * opportunities, because the creator already holds the application.
  *
  * `canAccept` and `canDecline` leave the clock out on purpose: queries must not
@@ -564,6 +566,7 @@ export async function requireApplicationDetail(
     applicationId: application._id,
     status: application.status,
     submittedAt: application._creationTime,
+    ...(application.note === undefined ? {} : { note: application.note }),
     ...(application.offerExpiresAt === undefined
       ? {}
       : { offerExpiresAt: application.offerExpiresAt }),

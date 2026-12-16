@@ -586,7 +586,7 @@ describe("assignments.searchMine", () => {
     await seedAssignment(t, { opportunityId: vercel.opportunityId, creatorId });
 
     const result = await asCreator.query(api.assignments.searchMine, {
-      companyName: " CL ",
+      search: " CL ",
     });
 
     expect(result).toStrictEqual([
@@ -595,6 +595,7 @@ describe("assignments.searchMine", () => {
         companyId: cloudflare.membership.companyId,
         companyName: "Cloudflare",
         opportunityTitle: "Edge deploy demo",
+        deliverableTitle: "Launch video",
         status: "active",
       },
       {
@@ -602,9 +603,65 @@ describe("assignments.searchMine", () => {
         companyId: clerk.membership.companyId,
         companyName: "Clerk",
         opportunityTitle: "Auth walkthrough",
+        deliverableTitle: "Launch video",
         status: "completed",
       },
     ]);
+  });
+
+  test("also finds assignments by opportunity title", async () => {
+    const t = convexTest(schema, modules);
+    const asCreator = await seedUser(t, { subject: "creator" });
+    const creatorId = await seedCreatorId(t, "creator");
+    const clerk = await seedNamedOpportunity(t, "Clerk", "Auth walkthrough");
+    const vercel = await seedNamedOpportunity(t, "Vercel", "Edge deploy demo");
+    await seedAssignment(t, { opportunityId: clerk.opportunityId, creatorId });
+    const vercelId = await seedAssignment(t, { opportunityId: vercel.opportunityId, creatorId });
+
+    const result = await asCreator.query(api.assignments.searchMine, { search: "deploy" });
+
+    expect(result.map((option) => option.assignmentId)).toEqual([vercelId]);
+  });
+
+  test("includes the company's logo when it has one", async () => {
+    const t = convexTest(schema, modules);
+    const { owner, asCreator } = await seedDeal(t);
+    const companyId = owner.membership.companyId;
+    const logoId = await t.run(async (ctx) => {
+      const mediaId = await ctx.db.insert("mediaUploads", {
+        ownerUserId: owner.membership.userId,
+        companyId,
+        kind: "company-profile-picture",
+        status: "complete",
+        contentType: "image/png",
+        stagingKey: "staging/company-profile-picture/test",
+        permanentKey: "media/company-profile-picture/test",
+        sizeBytes: 1024,
+        grantExpiresAt: Date.now() + 60_000,
+      });
+      await ctx.db.patch("companies", companyId, { profilePictureMediaId: mediaId });
+      return mediaId;
+    });
+
+    const [option] = await asCreator.query(api.assignments.searchMine, {});
+
+    expect(option?.companyLogoMediaId).toBe(logoId);
+  });
+
+  test("narrows to one company", async () => {
+    const t = convexTest(schema, modules);
+    const asCreator = await seedUser(t, { subject: "creator" });
+    const creatorId = await seedCreatorId(t, "creator");
+    const clerk = await seedNamedOpportunity(t, "Clerk", "Auth walkthrough");
+    const vercel = await seedNamedOpportunity(t, "Vercel", "Clerk integration demo");
+    const clerkId = await seedAssignment(t, { opportunityId: clerk.opportunityId, creatorId });
+    await seedAssignment(t, { opportunityId: vercel.opportunityId, creatorId });
+
+    const result = await asCreator.query(api.assignments.searchMine, {
+      companyId: clerk.membership.companyId,
+    });
+
+    expect(result.map((option) => option.assignmentId)).toEqual([clerkId]);
   });
 
   test("lists every assignment when the search is omitted or blank", async () => {
@@ -617,7 +674,7 @@ describe("assignments.searchMine", () => {
       status: "cancelled",
     });
 
-    for (const args of [{}, { companyName: "   " }]) {
+    for (const args of [{}, { search: "   " }]) {
       const result = await asCreator.query(api.assignments.searchMine, args);
       expect(result.map((option) => option.assignmentId)).toEqual([cancelledId, assignmentId]);
     }
@@ -657,6 +714,102 @@ describe("assignments.searchMine", () => {
     const t = convexTest(schema, modules);
     const { owner } = await seedDeal(t);
     await expectApiError(() => owner.asCompany.query(api.assignments.searchMine, {}), "forbidden");
+  });
+});
+
+describe("assignments.searchForCompany", () => {
+  /** Seeds a creator with a full name. */
+  async function seedNamedCreator(t: TestConvex, subject: string, first: string, last: string) {
+    const creatorId = await seedCreatorId(t, subject);
+    await t.run(async (ctx) => {
+      const creator = await ctx.db.get("creators", creatorId);
+      await ctx.db.patch("users", creator!.userId, { firstName: first, lastName: last });
+    });
+    return creatorId;
+  }
+
+  test("finds the company's assignments by creator name, newest first", async () => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, { subject: "owner" }, { title: "Edge deploy demo" });
+    const linda = await seedNamedCreator(t, "linda", "Linda", "Alvarez");
+    const marcus = await seedNamedCreator(t, "marcus", "Marcus", "Lee");
+    const completedId = await seedAssignment(t, {
+      opportunityId: owner.opportunityId,
+      creatorId: linda,
+      status: "completed",
+    });
+    vi.advanceTimersByTime(1000);
+    const activeId = await seedAssignment(t, {
+      opportunityId: owner.opportunityId,
+      creatorId: linda,
+      status: "active",
+    });
+    await seedAssignment(t, { opportunityId: owner.opportunityId, creatorId: marcus });
+
+    const result = await owner.asCompany.query(api.assignments.searchForCompany, {
+      creatorName: " alv ",
+    });
+
+    expect(result).toStrictEqual([
+      {
+        assignmentId: activeId,
+        creatorId: linda,
+        creatorName: "Linda Alvarez",
+        opportunityTitle: "Edge deploy demo",
+        status: "active",
+      },
+      {
+        assignmentId: completedId,
+        creatorId: linda,
+        creatorName: "Linda Alvarez",
+        opportunityTitle: "Edge deploy demo",
+        status: "completed",
+      },
+    ]);
+  });
+
+  test("lists every assignment when the search is omitted or blank", async () => {
+    const t = convexTest(schema, modules);
+    const { owner, creatorId, assignmentId } = await seedDeal(t);
+    vi.advanceTimersByTime(1000);
+    const cancelledId = await seedAssignment(t, {
+      opportunityId: owner.opportunityId,
+      creatorId,
+      status: "cancelled",
+    });
+
+    for (const args of [{}, { creatorName: "   " }]) {
+      const result = await owner.asCompany.query(api.assignments.searchForCompany, args);
+      expect(result.map((option) => option.assignmentId)).toEqual([cancelledId, assignmentId]);
+    }
+  });
+
+  test("leaves out other companies' assignments", async () => {
+    const t = convexTest(schema, modules);
+    await seedDeal(t);
+    const other = await seedOpportunity(t, { subject: "other_owner", orgId: "org_other" });
+
+    const result = await other.asCompany.query(api.assignments.searchForCompany, {});
+
+    expect(result).toEqual([]);
+  });
+
+  test("returns at most 20 matches", async () => {
+    const t = convexTest(schema, modules);
+    const { owner, creatorId } = await seedDeal(t);
+    for (let i = 0; i < 20; i++) {
+      await seedAssignment(t, { opportunityId: owner.opportunityId, creatorId });
+    }
+
+    const result = await owner.asCompany.query(api.assignments.searchForCompany, {});
+
+    expect(result).toHaveLength(20);
+  });
+
+  test("rejects a creator", async () => {
+    const t = convexTest(schema, modules);
+    const { asCreator } = await seedDeal(t);
+    await expectApiError(() => asCreator.query(api.assignments.searchForCompany, {}), "forbidden");
   });
 });
 
@@ -1063,6 +1216,12 @@ describe("creator assignment workspace", () => {
         title: expect.any(String),
       }),
     ]);
+    const filtered = await asCreator.query(api.assignments.listMineSummaries, {
+      phase: "past",
+      opportunityIds: [owner.opportunityId],
+      paginationOpts: { numItems: 12, cursor: null },
+    });
+    expect(filtered.page.map((row) => row._id)).toEqual([assignmentId]);
     expect(details).toMatchObject({
       assignment: { _id: assignmentId, status: "completed" },
       brief: { description: expect.any(String) },

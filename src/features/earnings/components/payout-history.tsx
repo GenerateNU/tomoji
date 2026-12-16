@@ -25,10 +25,17 @@ import { cn } from "@/lib/utils";
 import { formatDate, formatPeriod } from "../lib/earnings-format";
 import { PayoutReceipt, type PayoutPeriod } from "./payout-receipt";
 
-type SortKey = "period" | "amount";
+type SortKey = "period" | "amount" | "approved";
 type Sort = { key: SortKey; direction: "ascending" | "descending" };
 
 const startOf = (period: PayoutPeriod) => period.earningPeriod?.startsAt ?? period.earnedAt;
+// Periods still awaiting approval sort as the newest.
+const approvedOf = (period: PayoutPeriod) => period.approvedAt ?? Number.MAX_SAFE_INTEGER;
+const SORT_VALUES: Record<SortKey, (period: PayoutPeriod) => number> = {
+  period: startOf,
+  amount: (period) => period.amount,
+  approved: approvedOf,
+};
 
 /** The creator's payouts by earning period, newest first, each with its receipt. */
 export function PayoutHistory() {
@@ -37,7 +44,7 @@ export function PayoutHistory() {
   const [receipt, setReceipt] = useState<PayoutPeriod | null>(null);
 
   const periods = result?.periods.toSorted((a, b) => {
-    const diff = sort.key === "amount" ? a.amount - b.amount : startOf(a) - startOf(b);
+    const diff = SORT_VALUES[sort.key](a) - SORT_VALUES[sort.key](b);
     return sort.direction === "ascending" ? diff : -diff;
   });
   const sortBy = (key: SortKey) =>
@@ -65,7 +72,9 @@ export function PayoutHistory() {
             <TableHead sort={sortOf("amount")} onSort={() => sortBy("amount")}>
               Amount Earned
             </TableHead>
-            <TableHead>Date Approved</TableHead>
+            <TableHead sort={sortOf("approved")} onSort={() => sortBy("approved")}>
+              Date Approved
+            </TableHead>
             <TableHead className="w-10">
               <span className="sr-only">Actions</span>
             </TableHead>

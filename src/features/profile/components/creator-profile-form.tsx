@@ -15,11 +15,17 @@ import { SelectField } from "@/components/select-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { errorMessage } from "@/lib/errors";
+import { errorMessage, errorReason } from "@/lib/errors";
+import { FOLLOWER_RANGE_OPTIONS, toFollowerRange, type FollowerRange } from "@/lib/follower-range";
 import { parseBirthdate, toDateInputValue } from "../lib/birthdate";
 import { parseGithubLink } from "../lib/github-link";
-import { parseAdditionalLinks, parseLinkedinLink } from "../lib/links";
-import { PREVIEW_CONTENT_TYPES } from "../lib/profile-preview";
+import {
+  DUPLICATE_LINK_ERROR,
+  duplicateLinks,
+  parseAdditionalLinks,
+  parseLinkedinLink,
+  withHttps,
+} from "../lib/links";
 import { useProfilePhotoDraft } from "../hooks/use-profile-photo-draft";
 import { CreatorProfileHeader } from "./creator-profile-header";
 import { BirthdateField } from "./birthdate-field";
@@ -29,33 +35,43 @@ function sameValues(left: string[], right: string[]) {
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
+/** Why this date of birth can't be saved, or null if it can. Leaving the field and Save share it. */
+function birthdateProblem(value: string, saved: number | undefined): string | null {
+  const result = parseBirthdate(value);
+  if (!result.ok) return result.error;
+  if (result.value === null && saved !== undefined)
+    return "Your date of birth can't be removed, only corrected.";
+  return null;
+}
+
 export function CreatorProfileForm({
   profile,
-  previewContentTypes,
   onCancel,
   onSaved,
   onPendingChange,
 }: {
   profile: FunctionReturnType<typeof api.creators.me>;
-  previewContentTypes: string[];
   onCancel: () => void;
-  onSaved: (contentTypes: string[], persisted: boolean) => void;
+  onSaved: (persisted: boolean) => void;
   onPendingChange?: (pending: boolean) => void;
 }) {
   const id = useId();
   // A subscription update must not replace an in-progress draft or its comparison baseline.
   const [initial] = useState(profile);
-  const [contentTypes, setContentTypes] = useState(previewContentTypes);
   const [birthdate, setBirthdate] = useState(() => toDateInputValue(profile.dateOfBirth));
   const [country, setCountry] = useState(profile.countryOfResidence ?? "");
   const [languages, setLanguages] = useState(profile.languages);
   const [niches, setNiches] = useState(profile.niches);
   const [skills, setSkills] = useState(profile.skills);
+  const [followerRange, setFollowerRange] = useState<FollowerRange | "">(
+    profile.followerRange ?? "",
+  );
   const [github, setGithub] = useState(profile.githubLink ?? "");
   const [linkedin, setLinkedin] = useState(profile.linkedinLink ?? "");
   const [links, setLinks] = useState(profile.additionalLinks);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [saveError, setSaveError] = useState("");
+  const [showDuplicates, setShowDuplicates] = useState(false);
   const [pending, setPending] = useState(false);
   const submitting = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -75,32 +91,59 @@ export function CreatorProfileForm({
     sameValues(languages, initial.languages) &&
     sameValues(niches, initial.niches) &&
     sameValues(skills, initial.skills) &&
+    followerRange === (initial.followerRange ?? "") &&
     github === (initial.githubLink ?? "") &&
     linkedin === (initial.linkedinLink ?? "") &&
     sameValues(links, initial.additionalLinks);
-  const unchanged =
-    profileUnchanged && sameValues(contentTypes, previewContentTypes) && !photo.dirty;
+  const unchanged = profileUnchanged && !photo.dirty;
+
+  // Duplicates are computed every render but only shown once a link field loses
+  // focus or a save is attempted, so typing a URL that briefly matches another
+  // doesn't flash an error. Editing any link hides them again until the next blur.
+  // Parsed once per render and reused by save(), which runs with these same values.
+  const githubResult = parseGithubLink(github);
+  const linkedinResult = parseLinkedinLink(linkedin);
+  const otherLinks = [
+    githubResult.ok ? githubResult.value : null,
+    linkedinResult.ok ? linkedinResult.value : null,
+  ];
+  // Only the later copy is marked: a row that repeats an earlier row, GitHub or LinkedIn.
+  const duplicates = duplicateLinks(links, otherLinks);
+  function linkError(index: number): string {
+    return (
+      errors[`link-${index}`] ||
+      (showDuplicates && duplicates.includes(index) ? DUPLICATE_LINK_ERROR : "")
+    );
+  }
 
   function clearError(field: string) {
     setErrors((current) => ({ ...current, [field]: "" }));
     setSaveError("");
   }
 
+  /** A duplicate error depends on every row, so editing one clears them all. */
+  function clearLinkErrors() {
+    setErrors((current) =>
+      Object.fromEntries(
+        Object.entries(current).map(([key, value]) => [key, key.startsWith("link-") ? "" : value]),
+      ),
+    );
+    setSaveError("");
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current || photo.validating || unchanged) return;
+    setShowDuplicates(true);
     if (profileUnchanged && !photo.dirty) {
-      onSaved(contentTypes, false);
+      onSaved(false);
       return;
     }
     const birthdateResult = parseBirthdate(birthdate);
-    const githubResult = parseGithubLink(github);
-    const linkedinResult = parseLinkedinLink(linkedin);
-    const linksResult = parseAdditionalLinks(links);
+    const linksResult = parseAdditionalLinks(links, otherLinks);
     const invalid: Record<string, string> = {};
-    if (!birthdateResult.ok) invalid.dateOfBirth = birthdateResult.error;
-    else if (birthdateResult.value === null && initial.dateOfBirth !== undefined)
-      invalid.dateOfBirth = "Your date of birth can't be removed, only corrected.";
+    const birthdateIssue = birthdateProblem(birthdate, initial.dateOfBirth);
+    if (birthdateIssue) invalid.dateOfBirth = birthdateIssue;
     if (!githubResult.ok) invalid.github = githubResult.error;
     if (!linkedinResult.ok) invalid.linkedin = linkedinResult.error;
     if (!linksResult.ok) invalid[`link-${linksResult.index ?? 0}`] = linksResult.error;
@@ -123,6 +166,8 @@ export function CreatorProfileForm({
     if (!sameValues(languages, initial.languages)) changes.languages = languages;
     if (!sameValues(niches, initial.niches)) changes.niches = niches;
     if (!sameValues(skills, initial.skills)) changes.skills = skills;
+    if (followerRange !== (initial.followerRange ?? ""))
+      changes.followerRange = followerRange || null;
     if (github !== (initial.githubLink ?? "")) changes.githubLink = githubResult.value;
     if (linkedin !== (initial.linkedinLink ?? "")) changes.linkedinLink = linkedinResult.value;
     if (!sameValues(links, initial.additionalLinks)) changes.additionalLinks = linksResult.value;
@@ -140,15 +185,21 @@ export function CreatorProfileForm({
         photoSaved = true;
       }
       if (!profileUnchanged) await update(changes);
-      onSaved(contentTypes, true);
+      onSaved(true);
     } catch (error) {
       setSaveError(
         savingPhoto
           ? "We couldn't confirm your photo was saved. Try saving again."
           : photoSaved
             ? "Your photo was saved, but your other changes weren't. Try saving again."
-            : errorMessage(error, { invalid_state: "Check your profile details and try again." }),
+            : errorReason(error) === "duplicate_link"
+              ? DUPLICATE_LINK_ERROR
+              : errorMessage(error, {
+                  invalid_state: "Check your profile details and try again.",
+                }),
       );
+      if (!savingPhoto && !photoSaved && errorReason(error) === "duplicate_link")
+        setShowDuplicates(true);
     } finally {
       submitting.current = false;
       setPending(false);
@@ -198,6 +249,11 @@ export function CreatorProfileForm({
               onValueChange={(value) => {
                 setBirthdate(value);
                 clearError("dateOfBirth");
+              }}
+              // Say what's wrong as soon as the creator moves on, not only on Save.
+              onBlur={() => {
+                const issue = birthdateProblem(birthdate, initial.dateOfBirth);
+                if (issue) setErrors((current) => ({ ...current, dateOfBirth: issue }));
               }}
             />
             <SelectField
@@ -266,13 +322,16 @@ export function CreatorProfileForm({
                 setSaveError("");
               }}
             />
-            <MultiSelectField
-              label="Content type"
-              value={contentTypes}
-              options={[...PREVIEW_CONTENT_TYPES]}
-              placeholder="Select content types"
+            <SelectField
+              label="Follower range"
+              value={followerRange}
+              options={[{ value: "", label: "Not selected" }, ...FOLLOWER_RANGE_OPTIONS]}
+              placeholder="Select follower range"
               disabled={pending}
-              onValueChange={setContentTypes}
+              onValueChange={(value) => {
+                setFollowerRange(toFollowerRange(value));
+                setSaveError("");
+              }}
             />
           </div>
         </section>
@@ -296,9 +355,15 @@ export function CreatorProfileForm({
                 placeholder="https://github.com/username"
                 aria-invalid={!!errors.github}
                 aria-describedby={errors.github ? `${id}-github-error` : undefined}
+                onBlur={() => {
+                  setGithub(withHttps);
+                  setShowDuplicates(true);
+                }}
                 onChange={(event) => {
                   setGithub(event.target.value);
+                  setShowDuplicates(false);
                   clearError("github");
+                  clearLinkErrors();
                 }}
               />
               {errors.github && (
@@ -318,9 +383,15 @@ export function CreatorProfileForm({
                 placeholder="https://linkedin.com/in/username"
                 aria-invalid={!!errors.linkedin}
                 aria-describedby={errors.linkedin ? `${id}-linkedin-error` : undefined}
+                onBlur={() => {
+                  setLinkedin(withHttps);
+                  setShowDuplicates(true);
+                }}
                 onChange={(event) => {
                   setLinkedin(event.target.value);
+                  setShowDuplicates(false);
                   clearError("linkedin");
+                  clearLinkErrors();
                 }}
               />
               {errors.linkedin && (
@@ -341,15 +412,20 @@ export function CreatorProfileForm({
                   value={value}
                   disabled={pending}
                   placeholder="https://example.com"
-                  aria-invalid={!!errors[`link-${index}`]}
-                  aria-describedby={
-                    errors[`link-${index}`] ? `${id}-link-${index}-error` : undefined
-                  }
+                  aria-invalid={!!linkError(index)}
+                  aria-describedby={linkError(index) ? `${id}-link-${index}-error` : undefined}
+                  onBlur={() => {
+                    setLinks((current) =>
+                      current.map((link, item) => (item === index ? withHttps(link) : link)),
+                    );
+                    setShowDuplicates(true);
+                  }}
                   onChange={(event) => {
                     setLinks((current) =>
                       current.map((link, item) => (item === index ? event.target.value : link)),
                     );
-                    clearError(`link-${index}`);
+                    setShowDuplicates(false);
+                    clearLinkErrors();
                   }}
                 />
                 <Button
@@ -366,13 +442,13 @@ export function CreatorProfileForm({
                   }}
                 />
               </div>
-              {errors[`link-${index}`] && (
+              {linkError(index) && (
                 <p
                   id={`${id}-link-${index}-error`}
                   role="alert"
                   className="text-body-sm text-red-700"
                 >
-                  {errors[`link-${index}`]}
+                  {linkError(index)}
                 </p>
               )}
             </div>

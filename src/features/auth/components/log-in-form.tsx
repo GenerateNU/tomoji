@@ -4,6 +4,7 @@ import { logInAction } from "@/app/auth/actions";
 import { useAuthForm } from "../hooks/use-auth-form";
 import type { FormState } from "../lib/form";
 import { withNext } from "../lib/access";
+import { GOOGLE_SIGN_IN_ENABLED } from "../lib/google-sign-in";
 import { logInRules, type LogInField } from "../lib/rules";
 import { OrDivider } from "./or-divider";
 import { FormAlert } from "./form-alert";
@@ -32,8 +33,12 @@ export function LogInForm({
 
   return (
     <>
-      <GoogleButton next={next} />
-      <OrDivider />
+      {GOOGLE_SIGN_IN_ENABLED && (
+        <>
+          <GoogleButton next={next} />
+          <OrDivider />
+        </>
+      )}
       <form {...formProps} className="grid gap-4">
         <input type="hidden" name="next" value={next} />
         <FormAlert message={state.formError} />

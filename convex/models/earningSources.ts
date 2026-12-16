@@ -3,6 +3,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { v, type Infer } from "convex/values";
 import { EARNING_WINDOW_MS } from "../lib/earningsCalculator";
 import { apiError } from "../lib/errors";
+import { isPostCollectingAnalytics } from "../lib/metricCollection";
 import { requireNonBlank } from "../lib/validation";
 import type { earningsVariableHoldReason } from "../schemas/deliverableEarnings.schema";
 import { MAX_DELIVERABLES } from "./deliverableDrafts";
@@ -122,6 +123,11 @@ export async function holdPostEarnings(
   const { post, submission, assignment } = await requirePostContext(ctx, postId);
   const earnings = await getDeliverableEarnings(ctx, assignment._id, submission.deliverableId);
   if (earnings !== null) {
+    // Revoking verification must not erase the original clock used by campaign
+    // closure. Recover only from the immutable agreement, never from publication.
+    if (post.firstVerifiedAt === undefined) {
+      await ctx.db.patch("posts", postId, { firstVerifiedAt: earnings.startedAt });
+    }
     // A counter correction must not hide the stronger content-attribution problem.
     const variableHoldReason =
       earnings.variableHoldReason === "post_replaced" ||
@@ -139,6 +145,10 @@ export const postViewObservation = v.object({
   postId: v.id("posts"),
   observedAt: v.number(),
   views: v.number(),
+  likes: v.optional(v.number()),
+  comments: v.optional(v.number()),
+  reposts: v.optional(v.number()),
+  quotes: v.optional(v.number()),
   sourceKey: v.string(),
 });
 
@@ -260,7 +270,10 @@ export async function recordPostViewSnapshot(
     args.observedAt < 0 ||
     args.observedAt > now ||
     !Number.isSafeInteger(args.views) ||
-    args.views < 0
+    args.views < 0 ||
+    [args.likes, args.comments, args.reposts, args.quotes].some(
+      (count) => count !== undefined && (!Number.isSafeInteger(count) || count < 0),
+    )
   ) {
     throw apiError("invalid_state", { reason: "view_snapshot_invalid" });
   }
@@ -282,16 +295,115 @@ export async function recordPostViewSnapshot(
     sourceKey,
     receivedAt: now,
   });
-  if (post.viewsUpdatedAt === undefined || args.observedAt >= post.viewsUpdatedAt) {
+  const submission = await ctx.db.get("submissions", post.submissionId);
+  const assignment = submission ? await ctx.db.get("assignments", submission.assignmentId) : null;
+  const campaign = await ctx.db.get("campaigns", post.campaignId);
+  // Financial evidence outlives campaign Analytics. Never refresh frozen public totals
+  // merely because the earnings collector needs a later boundary observation.
+  if (
+    isPostCollectingAnalytics(post, assignment, campaign, now) &&
+    isPostCollectingAnalytics(post, assignment, campaign, args.observedAt) &&
+    (post.viewsUpdatedAt === undefined || args.observedAt >= post.viewsUpdatedAt)
+  ) {
     await ctx.db.patch("posts", post._id, { views: args.views, viewsUpdatedAt: args.observedAt });
   }
   return (await ctx.db.get("postViewSnapshots", snapshotId))!;
+}
+
+/**
+ * A post X reports as gone on this many consecutive daily reads is treated as
+ * removed. One absence is not evidence: X leaves posts out of a response for
+ * reasons that resolve on their own, and recording a removal stops a creator's
+ * earnings, so the bar is deliberately several days of agreement.
+ */
+export const REMOVAL_CONFIRMING_READS = 3;
+
+/**
+ * How far apart two reads must be for the second to count as another day's
+ * absence. The sync reads each post once a day, but the pre-cutoff reads hit
+ * the same post minutes apart, and three reads in one day are one day's
+ * evidence, not three.
+ */
+const ABSENCE_READ_GAP_MS = 20 * 60 * 60 * 1000;
+
+/** Why one requested post came back without counts, as the X client reports it. */
+export const postReadMiss = v.object({
+  postId: v.id("posts"),
+  reason: v.union(
+    v.literal("invalid_id"),
+    v.literal("not_found"),
+    v.literal("not_authorized"),
+    v.literal("not_returned"),
+    v.literal("malformed"),
+  ),
+});
+
+export const postReadOutcomes = v.object({
+  observedAt: v.number(),
+  found: v.array(v.id("posts")),
+  missing: v.array(postReadMiss),
+});
+
+export const confirmedRemoval = v.object({
+  postId: v.id("posts"),
+  removedAt: v.number(),
+});
+
+/**
+ * Tracks how long each post has been absent from X and names the ones that have
+ * been gone long enough to be treated as removed. The caller records those
+ * removals one at a time, so one failure cannot roll back the whole page.
+ */
+export async function recordPostReadOutcomes(
+  ctx: MutationCtx,
+  { observedAt, found, missing }: Infer<typeof postReadOutcomes>,
+): Promise<Infer<typeof confirmedRemoval>[]> {
+  const clear = {
+    missingSinceAt: undefined,
+    missingReadCount: undefined,
+    missingLastReadAt: undefined,
+  };
+  for (const postId of found) {
+    const post = await ctx.db.get("posts", postId);
+    if (post?.missingSinceAt !== undefined) await ctx.db.patch("posts", postId, clear);
+  }
+  const removals: Infer<typeof confirmedRemoval>[] = [];
+  for (const { postId, reason } of missing) {
+    const post = await ctx.db.get("posts", postId);
+    if (!post || post.removedAt !== undefined) continue;
+    // X knows the post but will not show it to us, so it is not gone.
+    if (reason === "not_authorized") {
+      if (post.missingSinceAt !== undefined) await ctx.db.patch("posts", postId, clear);
+      continue;
+    }
+    // Every other reason is our own bad request or an unexplained omission,
+    // neither of which says anything about whether the post still exists.
+    if (reason !== "not_found") continue;
+    const lastRead = post.missingLastReadAt;
+    if (lastRead !== undefined && observedAt - lastRead < ABSENCE_READ_GAP_MS) continue;
+    const missingSinceAt = post.missingSinceAt ?? observedAt;
+    const missingReadCount = (post.missingReadCount ?? 0) + 1;
+    await ctx.db.patch("posts", postId, {
+      missingSinceAt,
+      missingReadCount,
+      missingLastReadAt: observedAt,
+    });
+    if (missingReadCount >= REMOVAL_CONFIRMING_READS)
+      removals.push({ postId, removedAt: missingSinceAt });
+  }
+  return removals;
 }
 
 export const postRemovalEvidence = v.object({
   postId: v.id("posts"),
   removedAt: v.number(),
   sourceKey: v.string(),
+  /**
+   * Only record the removal while the post is still absent from this time on.
+   * Callers that decided in an earlier mutation pass it, so a read that found
+   * the post in between cancels the removal instead of being overruled by it.
+   */
+  requireAbsenceSinceAt: v.optional(v.number()),
 });
 
 /** Records an established removal time, never inferred merely from a failed X request. */
@@ -301,6 +413,12 @@ export async function recordPostRemoval(
 ): Promise<Doc<"posts">> {
   const { post, submission, assignment } = await requirePostContext(ctx, args.postId);
   const sourceKey = requireNonBlank(args.sourceKey, "sourceKey", 512);
+  if (post.removedAt === undefined && args.requireAbsenceSinceAt !== undefined) {
+    const stillAbsent =
+      post.missingSinceAt === args.requireAbsenceSinceAt &&
+      (post.missingReadCount ?? 0) >= REMOVAL_CONFIRMING_READS;
+    if (!stillAbsent) return post;
+  }
   if (post.removedAt !== undefined) {
     if (post.removedAt !== args.removedAt || post.removalSourceKey !== sourceKey) {
       throw apiError("conflict", { reason: "post_removal_conflict" });

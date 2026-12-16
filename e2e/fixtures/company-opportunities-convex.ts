@@ -49,6 +49,8 @@ export const OPPORTUNITIES = [
     _id: "opportunity1",
     _creationTime: now - 28 * DAY,
     title: "Opus 5.5 - Web Dev",
+    // Claimed directly, so it has no applicants to count.
+    isGated: false,
     description: "Build a functional web app using Claude and share the process on X.",
     status: "open",
     maxSlots: 10,
@@ -138,6 +140,68 @@ export function usePaginatedQuery(reference: FunctionReference<"query">, args: u
   return { results: [], status: "Exhausted", loadMore() {} };
 }
 
+// Assignments (deliverables) and their latest drafts for the opportunity modal.
+const DAY_MS = 86_400_000;
+const DELIVERABLES = [
+  {
+    _id: "deliverable1",
+    _creationTime: Date.now() - 16 * DAY_MS,
+    createdBy: "user1",
+    opportunityId: "x",
+    title: "Debugging with Opus",
+    description: "Debug a real bug on screen.",
+  },
+  {
+    _id: "deliverable2",
+    _creationTime: Date.now() - 20 * DAY_MS,
+    createdBy: "user1",
+    opportunityId: "x",
+    title: "First impressions of Opus 5.5",
+    description: "Your honest first take.",
+  },
+];
+const SUBMISSIONS = [
+  {
+    submissionId: "s1",
+    assignmentId: "a1",
+    deliverableId: "deliverable1",
+    title: "Debugging with Opus",
+    creatorName: "Linda Alvarez",
+    campaignId: "campaign1",
+    campaignTitle: "Opus 5.5",
+    round: 1,
+    roundIsCapped: false,
+    submittedAt: Date.now() - 2 * DAY_MS,
+    status: "pending",
+  },
+  {
+    submissionId: "s2",
+    assignmentId: "a2",
+    deliverableId: "deliverable2",
+    title: "First impressions of Opus 5.5",
+    creatorName: "Priya Raman",
+    campaignId: "campaign1",
+    campaignTitle: "Opus 5.5",
+    round: 2,
+    roundIsCapped: false,
+    submittedAt: Date.now() - 3 * DAY_MS,
+    status: "changesRequested",
+  },
+  {
+    submissionId: "s3",
+    assignmentId: "a2",
+    deliverableId: "deliverable1",
+    title: "Debugging with Opus",
+    creatorName: "Priya Raman",
+    campaignId: "campaign1",
+    campaignTitle: "Opus 5.5",
+    round: 1,
+    roundIsCapped: false,
+    submittedAt: Date.now() - 8 * DAY_MS,
+    status: "approved",
+  },
+];
+
 export function useQuery(reference: FunctionReference<"query">, args?: unknown) {
   if (args === "skip") return undefined;
   const name = getFunctionName(reference);
@@ -149,8 +213,33 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
         throw new ConvexError({ code: "not_found", reason: "campaign" });
       }
       return params().has("loading") ? undefined : CAMPAIGN;
+    case "opportunities:counts": {
+      if (params().has("loading")) return undefined;
+      const count = (status: string) => ({
+        value: params().has("empty") ? 0 : OPPORTUNITIES.filter((o) => o.status === status).length,
+        capped: false,
+      });
+      return {
+        draft: count("draft"),
+        open: count("open"),
+        paused: count("paused"),
+        closed: count("closed"),
+      };
+    }
+    case "opportunities:applicantCount": {
+      if (params().has("loading")) return undefined;
+      const index = OPPORTUNITIES.findIndex(
+        (o) => o._id === (args as { opportunityId: string }).opportunityId,
+      );
+      return { value: [4, 0, 0, 0, 0][index] ?? 0, capped: false };
+    }
     case "opportunities:get":
       return OPPORTUNITIES.find((o) => o._id === (args as { opportunityId: string }).opportunityId);
+    case "deliverables:list":
+      return DELIVERABLES;
+    case "submissions:listCompanyQueue":
+    case "submissions:listOpportunityQueue":
+      return { rows: SUBMISSIONS, isCapped: false };
     default:
       return name in CATALOG ? CATALOG[name as keyof typeof CATALOG] : undefined;
   }

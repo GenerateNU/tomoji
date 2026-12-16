@@ -1,11 +1,9 @@
+import type { api } from "@convex/_generated/api";
+import type { FunctionReturnType } from "convex/server";
+
 /**
- * DEMO ONLY: made-up campaign and opportunity performance numbers.
- *
- * Views and posts will come from the X metrics sync, and spend from payouts;
- * neither is queryable yet, and the demo mustn't call the X API. Every chart
- * and stat reads through `mockAnalytics`, so replacing this one function with
- * a real query swaps the whole UI over. Numbers are derived from the ID, so
- * a card shows the same figures on every render.
+ * DEMO ONLY: made-up campaign and opportunity performance numbers. Numbers
+ * are derived from the ID, so a card shows the same figures on every render.
  */
 export type Analytics = {
   creators: number;
@@ -50,6 +48,15 @@ export function mockAnalytics(id: string): Analytics {
     weeklyViews,
     weekLabels,
   };
+}
+
+/**
+ * DEMO ONLY: mock numbers in the shape `campaigns.metrics` returns, so the
+ * campaign card can switch to the real query without other changes.
+ */
+export function mockCampaignMetrics(id: string): FunctionReturnType<typeof api.campaigns.metrics> {
+  const { views, spendCents } = mockAnalytics(id);
+  return { views, postsWithoutMetrics: 0, spendCents, isPartial: false };
 }
 
 /** `200k`, `1.2M`. */

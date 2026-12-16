@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRef } from "react";
+import type { ReactNode } from "react";
 import {
   RiAuctionFill,
   RiAuctionLine,
@@ -85,7 +86,13 @@ export const creatorNavItems = [
     activeIcon: RiCheckboxMultipleFill,
     href: "/assignments",
   },
-  { id: "posts", label: "Posts", icon: RiPlayLargeLine, activeIcon: RiPlayLargeFill },
+  {
+    id: "posts",
+    label: "Posts",
+    icon: RiPlayLargeLine,
+    activeIcon: RiPlayLargeFill,
+    href: "/posts",
+  },
   {
     id: "earnings",
     label: "Earnings",
@@ -125,9 +132,27 @@ export const companyNavItems = [
     activeIcon: RiPlayLargeFill,
     href: "/submissions",
   },
-  { id: "analytics", label: "Analytics", icon: RiLineChartLine, activeIcon: RiLineChartFill },
-  { id: "payout", label: "Pay out", icon: RiWallet3Line, activeIcon: RiWallet3Fill },
-  { id: "disputes", label: "Disputes", icon: RiAuctionLine, activeIcon: RiAuctionFill },
+  {
+    id: "analytics",
+    label: "Analytics",
+    icon: RiLineChartLine,
+    activeIcon: RiLineChartFill,
+    href: "/analytics",
+  },
+  {
+    id: "payout",
+    label: "Pay out",
+    icon: RiWallet3Line,
+    activeIcon: RiWallet3Fill,
+    href: "/payouts",
+  },
+  {
+    id: "disputes",
+    label: "Disputes",
+    icon: RiAuctionLine,
+    activeIcon: RiAuctionFill,
+    href: "/disputes",
+  },
 ] as const satisfies readonly NavEntry<string>[];
 
 export const operatorNavItems = [
@@ -288,6 +313,7 @@ export function AppSidebar<Id extends string>({
   onNavigate,
   showToggle = true,
   logoHref,
+  brand,
   className,
 }: {
   items: readonly NavEntry<Id>[];
@@ -301,19 +327,21 @@ export function AppSidebar<Id extends string>({
   showToggle?: boolean;
   /** Makes the logo a link home. */
   logoHref?: string;
+  /** Optional company branding; other account types retain the Ohani logo. */
+  brand?: ReactNode;
   className?: string;
 }) {
-  const logo = <SpellingLogo collapsed={collapsed} size={16} />;
+  const logo = brand ?? <SpellingLogo collapsed={collapsed} size={16} />;
   return (
     <Sidebar collapsed={collapsed} className={className}>
-      <SidebarContent>
-        <SidebarHeader>
+      <SidebarContent className={brand ? "gap-4" : undefined}>
+        <SidebarHeader className={brand ? "px-2" : undefined}>
           {logoHref ? (
             <Link
               href={logoHref}
-              aria-label="ohani home"
+              aria-label={brand ? "Company home" : "ohani home"}
               onClick={() => onNavigate?.()}
-              className={cn("rounded-xs", focusRing)}
+              className={cn("min-w-0 rounded-xs", focusRing)}
             >
               {logo}
             </Link>

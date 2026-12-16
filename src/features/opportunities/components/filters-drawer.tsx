@@ -2,7 +2,7 @@
 
 import { api } from "@convex/_generated/api";
 import { RiCheckboxCircleLine, RiListCheck2, RiStarLine } from "@remixicon/react";
-import { useQuery } from "convex/react";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 import { useState } from "react";
 import { FilterChip } from "@/components/filter-chip";
 import { MultiSelectField } from "@/components/multi-select-field";

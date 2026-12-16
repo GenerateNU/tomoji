@@ -15,6 +15,8 @@ import { requireCountry } from "./countries";
 import { requireAdultBirthdate } from "../lib/birthdate";
 import schema from "../schema";
 import { followerRange, MAX_ADDITIONAL_LINKS } from "../schemas/creators.schema";
+import { measureProfileCompletion, ProfileCompletion } from "./profileCompletion";
+import { findDuplicateLinks } from "../lib/links";
 
 /**
  * What anyone who may see a creator gets, companies included. Private fields
@@ -208,6 +210,18 @@ export async function requireCreatorProfile(
   return await getOwnCreatorProfile(ctx, user, await requireCreatorRow(ctx, user));
 }
 
+/** Returns how complete a creator's own profile is, counting X only while it's connected. */
+export async function requireCreatorProfileCompletion(
+  ctx: QueryCtx | MutationCtx,
+  user: Doc<"users">,
+): Promise<ProfileCompletion> {
+  const profile = await requireCreatorProfile(ctx, user);
+  const account = await getXAccountByCreatorId(ctx, profile.creatorId);
+  return measureProfileCompletion(profile, {
+    xConnected: account?.status === "connected",
+  });
+}
+
 /** Returns one cursor-paginated page of active creator profiles. */
 export async function listCreators(
   ctx: QueryCtx,
@@ -231,13 +245,19 @@ export async function listCreators(
 /**
  * Trims and checks the free-form links on a profile.
  *
+ * Repeats are checked in `updateCreatorProfile`, against the GitHub and
+ * LinkedIn links too.
+ *
  * @throws `invalid_state` with `too_many_links` above the cap, or
  * `invalid_link` if one is not an https URL.
  */
 export function requireAdditionalLinks(links: string[]): string[] {
   const trimmed = links.map((link) => link.trim()).filter((link) => link !== "");
   if (trimmed.length > MAX_ADDITIONAL_LINKS) {
-    throw apiError("invalid_state", { reason: "too_many_links", max: MAX_ADDITIONAL_LINKS });
+    throw apiError("invalid_state", {
+      reason: "too_many_links",
+      max: MAX_ADDITIONAL_LINKS,
+    });
   }
   return trimmed.map((link) => requireUrl(link, { reason: "invalid_link" }));
 }
@@ -283,7 +303,10 @@ export async function completeCreatorOnboarding(
     ...(skills.length === 0 ? ["skills"] : []),
   ];
   if (missing.length > 0) {
-    throw apiError("invalid_state", { reason: "onboarding_incomplete", missing });
+    throw apiError("invalid_state", {
+      reason: "onboarding_incomplete",
+      missing,
+    });
   }
   const onboardingCompletedAt = Date.now();
   await ctx.db.patch("creators", creator._id, { onboardingCompletedAt });
@@ -294,7 +317,12 @@ export async function completeCreatorOnboarding(
   );
 }
 
-/** Updates the editable fields in a creator's own profile and returns the complete profile. */
+/**
+ * Updates the editable fields in a creator's own profile and returns the complete profile.
+ *
+ * @throws `invalid_state` with `duplicate_link` when an extra link repeats
+ * another extra link or the GitHub or LinkedIn link.
+ */
 export async function updateCreatorProfile(
   ctx: MutationCtx,
   user: Doc<"users">,
@@ -324,6 +352,20 @@ export async function updateCreatorProfile(
       reason: "invalid_linkedin_link",
       hosts: ["linkedin.com"],
     });
+  }
+  if (
+    updates.additionalLinks !== undefined ||
+    "githubLink" in updates ||
+    "linkedinLink" in updates
+  ) {
+    // Fields left out of the update keep their saved values, so compare against those.
+    const final = { ...creator, ...patch };
+    if (
+      findDuplicateLinks(final.additionalLinks ?? [], [final.githubLink, final.linkedinLink])
+        .length > 0
+    ) {
+      throw apiError("invalid_state", { reason: "duplicate_link" });
+    }
   }
   if ("countryOfResidence" in updates) {
     patch.countryOfResidence =
@@ -363,6 +405,18 @@ export async function requireCreatorProfileById(
   ctx: QueryCtx | MutationCtx,
   creatorId: Id<"creators">,
 ): Promise<CreatorProfile> {
+  const { user, creator } = await requireVisibleCreator(ctx, creatorId);
+  return await getCreatorProfile(ctx, user, creator);
+}
+
+/**
+ * The rows behind a creator id, or `not_found` when nothing about them should
+ * be visible. Deliberately indistinguishable from a creator who never existed.
+ */
+async function requireVisibleCreator(
+  ctx: QueryCtx | MutationCtx,
+  creatorId: Id<"creators">,
+): Promise<{ user: Doc<"users">; creator: Doc<"creators"> }> {
   const creator = await ctx.db.get("creators", creatorId);
   if (creator === null) {
     throw apiError("not_found", { resource: "creator" });
@@ -372,5 +426,62 @@ export async function requireCreatorProfileById(
   if (user === null || !user.isActive || user.role !== "creator") {
     throw apiError("not_found", { resource: "creator" });
   }
-  return await getCreatorProfile(ctx, user, creator);
+  return { user, creator };
+}
+
+/**
+ * What a creator's published work adds up to. `averageLikes` is null when no
+ * counted post has a like count yet, which is different from an average of
+ * zero: the X sync may simply not have read them.
+ */
+export const creatorStats = v.object({
+  posts: v.number(),
+  averageLikes: v.union(v.number(), v.null()),
+});
+export type CreatorStats = Infer<typeof creatorStats>;
+
+// A creator's own posts, so this is small in practice. The cap only stops one
+// unexpected account from reading the table without bound.
+const MAX_COUNTED_POSTS = 1_000;
+
+/**
+ * Counts a creator's verified, still-active posts and averages the likes
+ * across those that have a like count.
+ *
+ * Posts with no recorded likes are left out of the average rather than counted
+ * as zero, so an unsynced post can't drag it down. They still count in `posts`,
+ * which answers "how much have they published", not "how much did we measure".
+ */
+export async function getCreatorStats(
+  ctx: QueryCtx,
+  creatorId: Id<"creators">,
+): Promise<CreatorStats> {
+  const posts = await ctx.db
+    .query("posts")
+    .withIndex("by_creatorId_and_isActive_and_postedAt", (q) =>
+      q.eq("creatorId", creatorId).eq("isActive", true),
+    )
+    .take(MAX_COUNTED_POSTS);
+  const verified = posts.filter((post) => post.isVerified);
+  const measured = verified.filter((post) => post.likes !== undefined);
+  const totalLikes = measured.reduce((sum, post) => sum + (post.likes ?? 0), 0);
+  return {
+    posts: verified.length,
+    averageLikes: measured.length === 0 ? null : Math.round(totalLikes / measured.length),
+  };
+}
+
+/**
+ * The same figures for someone else's profile, gated on the creator being
+ * visible. Routes go through this rather than `getCreatorStats` so a company
+ * can't probe for a deactivated creator by their post count.
+ *
+ * @throws `not_found` if the creator does not exist or is not active.
+ */
+export async function getVisibleCreatorStats(
+  ctx: QueryCtx,
+  creatorId: Id<"creators">,
+): Promise<CreatorStats> {
+  await requireVisibleCreator(ctx, creatorId);
+  return await getCreatorStats(ctx, creatorId);
 }

@@ -3,12 +3,14 @@ import { convexTest } from "convex-test";
 import { describe, expect, test, vi } from "vitest";
 import { api } from "../_generated/api";
 import { getCreatorByUserId, updateCreatorProfile } from "../models/creators";
-import { getUserByWorkosId } from "../models/users";
+import { deactivateUser, getUserByWorkosId } from "../models/users";
 import schema from "../schema";
 import {
   expectApiError,
   seedCreatorId,
   seedOperator,
+  seedAssignmentFixture,
+  seedPost,
   seedProfilePictureUpload,
   seedUser,
   seedXAccount,
@@ -303,7 +305,150 @@ describe("creators.get", () => {
   });
 });
 
+describe("creators.myStats", () => {
+  test("serves the signed-in creator their own figures", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const postId = await seedPost(t, fixture.assignmentId);
+    await t.run(async (ctx) => await ctx.db.patch("posts", postId, { likes: 1_200 }));
+
+    expect(await fixture.asCreator.query(api.creators.myStats, {})).toEqual({
+      posts: 1,
+      averageLikes: 1_200,
+    });
+  });
+
+  test("rejects a signed-out caller", async () => {
+    const t = convexTest(schema, modules);
+
+    await expectApiError(() => t.query(api.creators.myStats, {}), "not_authenticated");
+  });
+
+  test("rejects a company caller, who has no creator profile of their own", async () => {
+    const t = convexTest(schema, modules);
+    const asCompany = await seedUser(t, {
+      subject: "my_stats_company",
+      org: { id: "org_my_stats" },
+    });
+
+    await expectApiError(() => asCompany.query(api.creators.myStats, {}), "forbidden");
+  });
+});
+
+describe("creators.myViewActivity", () => {
+  const DAY = 86_400_000;
+  const from = Date.UTC(2026, 11, 1);
+  const range = { from, to: from + 7 * DAY, timeZone: "UTC" };
+
+  test("serves the signed-in creator their own daily accrual", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const postId = await seedPost(t, fixture.assignmentId);
+    await t.run(async (ctx) => {
+      for (const [observedAt, views] of [
+        [from - DAY, 100],
+        [from + DAY, 175],
+      ]) {
+        await ctx.db.insert("postViewSnapshots", {
+          postId,
+          observedAt,
+          views,
+          sourceKey: String(observedAt),
+          receivedAt: observedAt,
+        });
+      }
+    });
+
+    expect(await fixture.asCreator.query(api.creators.myViewActivity, range)).toEqual({
+      days: [{ date: "2026-12-02", postsMeasured: 1, newViews: 75 }],
+      isPartial: false,
+    });
+  });
+
+  test("rejects a signed-out caller", async () => {
+    const t = convexTest(schema, modules);
+
+    await expectApiError(() => t.query(api.creators.myViewActivity, range), "not_authenticated");
+  });
+
+  // Companies get the summary figures; the day-by-day history is the creator's.
+  test("rejects a company caller", async () => {
+    const t = convexTest(schema, modules);
+    const asCompany = await seedUser(t, {
+      subject: "activity_company",
+      org: { id: "org_activity" },
+    });
+
+    await expectApiError(() => asCompany.query(api.creators.myViewActivity, range), "forbidden");
+  });
+});
+
+describe("creators.stats", () => {
+  test("serves a company the creator's published figures", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const postId = await seedPost(t, fixture.assignmentId);
+    await t.run(async (ctx) => await ctx.db.patch("posts", postId, { likes: 1_200 }));
+
+    expect(
+      await fixture.asCompany.query(api.creators.stats, { creatorId: fixture.creatorId }),
+    ).toEqual({ posts: 1, averageLikes: 1_200 });
+  });
+
+  test("rejects a signed-out caller", async () => {
+    const t = convexTest(schema, modules);
+    const creatorId = await seedCreatorId(t, "creator_stats_signed_out_target");
+
+    await expectApiError(() => t.query(api.creators.stats, { creatorId }), "not_authenticated");
+  });
+
+  test("rejects a creator caller", async () => {
+    const t = convexTest(schema, modules);
+    const asCreator = await seedUser(t, { subject: "creator_stats_creator" });
+    const creatorId = await seedCreatorId(t, "creator_stats_creator_target");
+
+    await expectApiError(() => asCreator.query(api.creators.stats, { creatorId }), "forbidden");
+  });
+
+  test("rejects an operator caller", async () => {
+    const t = convexTest(schema, modules);
+    const asOperator = await seedOperator(t, "creator_stats_operator");
+    const creatorId = await seedCreatorId(t, "creator_stats_operator_target");
+
+    await expectApiError(() => asOperator.query(api.creators.stats, { creatorId }), "forbidden");
+  });
+
+  // A deactivated creator is hidden from `get`; their post count must not be a
+  // way around that.
+  test("hides a creator whose user is inactive", async () => {
+    const t = convexTest(schema, modules);
+    const asCompany = await seedUser(t, {
+      subject: "creator_stats_company",
+      org: { id: "org_creator_stats" },
+    });
+    const creatorId = await seedCreatorId(t, "creator_stats_inactive_target");
+    await t.run(async (ctx) => await deactivateUser(ctx, "creator_stats_inactive_target"));
+
+    await expectApiError(() => asCompany.query(api.creators.stats, { creatorId }), "not_found");
+  });
+});
+
 describe("creators.update", () => {
+  test("rejects a duplicate extra link and saves nothing", async () => {
+    const t = convexTest(schema, modules);
+    const asCreator = await seedUser(t, { subject: "creator_duplicate_link" });
+
+    await expectApiError(
+      () =>
+        asCreator.mutation(api.creators.update, {
+          additionalLinks: ["https://Example.com/", "https://example.com"],
+        }),
+      "invalid_state",
+      "duplicate_link",
+    );
+    expect(await asCreator.query(api.creators.me, {})).toMatchObject({ additionalLinks: [] });
+  });
+
   test("updates only the caller's selections and returns them through me and company get", async () => {
     const t = convexTest(schema, modules);
     const asCreator = await seedUser(t, { subject: "creator_tags" });
@@ -420,5 +565,57 @@ describe("creators.update", () => {
       () => asOperator.mutation(api.creators.update, { skills: ["python"] }),
       "forbidden",
     );
+  });
+});
+
+describe("creators.completion", () => {
+  test("reports the caller's own completion with each item's state", async () => {
+    const t = convexTest(schema, modules);
+    const asCreator = await seedUser(t, { subject: "creator_completion" });
+    await seedXAccount(t, "creator_completion");
+    await t.run(async (ctx) => {
+      const user = await getUserByWorkosId(ctx, "creator_completion");
+      if (user === null) throw new Error("expected seeded user");
+      await updateCreatorProfile(ctx, user, {
+        dateOfBirth: Date.UTC(1990, 0, 1),
+        countryOfResidence: "us",
+      });
+    });
+
+    const completion = await asCreator.query(api.creators.completion, {});
+
+    expect(completion.percent).toBe(38);
+    expect(completion.items.filter((entry) => entry.isComplete).map((entry) => entry.item)).toEqual(
+      ["xAccount", "dateOfBirth", "countryOfResidence"],
+    );
+  });
+
+  test("doesn't count an X account that needs reconnecting", async () => {
+    const t = convexTest(schema, modules);
+    const asCreator = await seedUser(t, { subject: "creator_completion_reconnect" });
+    const { account } = await seedXAccount(t, "creator_completion_reconnect");
+    await t.run(async (ctx) => {
+      await ctx.db.patch("xAccounts", account.xAccountId, { status: "reconnect_required" });
+    });
+
+    const completion = await asCreator.query(api.creators.completion, {});
+
+    expect(completion.items.find((entry) => entry.item === "xAccount")?.isComplete).toBe(false);
+  });
+
+  test("rejects a company caller", async () => {
+    const t = convexTest(schema, modules);
+    const asCompany = await seedUser(t, {
+      subject: "creator_completion_company",
+      org: { id: "org_creator_completion" },
+    });
+
+    await expectApiError(() => asCompany.query(api.creators.completion, {}), "forbidden");
+  });
+
+  test("rejects a signed-out caller", async () => {
+    const t = convexTest(schema, modules);
+
+    await expectApiError(() => t.query(api.creators.completion, {}), "not_authenticated");
   });
 });

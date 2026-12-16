@@ -35,10 +35,14 @@ function SeriesSwatch({ series }: { series: TooltipSeries }) {
   );
 }
 
+export type TooltipPlacement = "above" | "below";
+
 /**
  * Figma "Chart Tooltip": a gray title, then one row per series. It sits 8px
  * above `left`/`top` (CSS lengths inside the plot) and appears and disappears
- * instantly.
+ * instantly. `placement="below"` drops it under the anchor instead, for an
+ * anchor near the top of a short plot where opening upward would leave the
+ * tooltip outside anything that clips.
  */
 export function ChartTooltip({
   title,
@@ -46,18 +50,21 @@ export function ChartTooltip({
   left,
   top,
   align = "center",
+  placement = "above",
 }: {
   title?: ReactNode;
   rows: TooltipRow[];
   left: string;
   top: string;
   align?: TooltipAlign;
+  placement?: TooltipPlacement;
 }) {
   return (
     <div
       role="status"
       className={cn(
-        "pointer-events-none absolute z-10 flex min-w-28 -translate-y-[calc(100%+8px)] flex-col gap-1 rounded-md bg-gray-0 px-3 py-2 whitespace-nowrap shadow-overlay",
+        "pointer-events-none absolute z-10 flex min-w-28 flex-col gap-1 rounded-md bg-gray-0 px-3 py-2 whitespace-nowrap shadow-overlay",
+        placement === "above" ? "-translate-y-[calc(100%+8px)]" : "translate-y-2",
         align === "center" && "-translate-x-1/2",
         align === "end" && "-translate-x-full",
       )}

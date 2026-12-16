@@ -9,6 +9,7 @@ import {
   seedAssignment,
   seedAssignmentFixture,
   seedCreatorId,
+  resolveAsTomoji,
   seedDispute,
   seedOperator,
   seedPayout,
@@ -60,11 +61,16 @@ describe("payout history review information", () => {
     const payoutId = await seedPayout(t, fixture.assignmentId);
     for (const role of ["admin", "member", "admin"] as const) {
       await t.run((ctx) => ctx.db.patch("companyUsers", fixture.membership._id, { role }));
-      const payout = await fixture.asCompany.query(api.payouts.get, { payoutId });
+      const payout = await fixture.asCompany.query(api.payouts.get, {
+        payoutId,
+      });
       const history = await fixture.asCompany.query(api.payouts.list, {
         paginationOpts: firstPage,
       });
-      expect(payout.review).toEqual({ hasOpenDispute: false, canApprove: role === "admin" });
+      expect(payout.review).toEqual({
+        hasOpenDispute: false,
+        canApprove: role === "admin",
+      });
       expect(history.page).toEqual([payout]);
       if (role === "member") {
         await expectApiError(
@@ -77,7 +83,10 @@ describe("payout history review information", () => {
     await t.run((ctx) => ctx.db.patch("companyUsers", fixture.membership._id, { isActive: false }));
     await expectApiError(() => fixture.asCompany.query(api.payouts.get, { payoutId }), "forbidden");
     await expectApiError(
-      () => fixture.asCompany.query(api.payouts.list, { paginationOpts: firstPage }),
+      () =>
+        fixture.asCompany.query(api.payouts.list, {
+          paginationOpts: firstPage,
+        }),
       "forbidden",
     );
     await expectApiError(
@@ -108,13 +117,22 @@ describe("payout history review information", () => {
       const held = await fixture.asCompany.query(api.payouts.get, { payoutId });
       expect(held.review).toEqual({ hasOpenDispute: true, canApprove: false });
       expect(
-        (await fixture.asCompany.query(api.payouts.list, { paginationOpts: firstPage })).page,
+        (
+          await fixture.asCompany.query(api.payouts.list, {
+            paginationOpts: firstPage,
+          })
+        ).page,
       ).toEqual([held]);
-      await fixture.asCreator.mutation(api.disputes.resolve, { disputeId, outcome: "withdrawn" });
+      await resolveAsTomoji(t, disputeId);
     }
     expect(await fixture.asCompany.query(api.payouts.get, { payoutId })).toEqual(before);
-    const approved = await fixture.asCompany.mutation(api.payouts.approve, { payoutId });
-    expect(approved.review).toEqual({ hasOpenDispute: false, canApprove: false });
+    const approved = await fixture.asCompany.mutation(api.payouts.approve, {
+      payoutId,
+    });
+    expect(approved.review).toEqual({
+      hasOpenDispute: false,
+      canApprove: false,
+    });
     expect(approved.approvalDueAt).toBe(before.approvalDueAt);
 
     await seedDispute(t, fixture);
@@ -161,7 +179,9 @@ describe("payouts.approve", () => {
     const before = await t.run((ctx) => ctx.db.get("payouts", payoutId));
     const startedAt = Date.now();
 
-    const approved = await fixture.asCompany.mutation(api.payouts.approve, { payoutId });
+    const approved = await fixture.asCompany.mutation(api.payouts.approve, {
+      payoutId,
+    });
 
     expect(approved).toMatchObject({
       _id: payoutId,
@@ -278,20 +298,14 @@ describe("payouts.approve", () => {
         "payout_disputed",
       );
       await t.mutation(internal.payouts.autoApprove, {});
-      await fixture.asCreator.mutation(api.disputes.resolve, {
-        disputeId: firstDisputeId,
-        outcome: "withdrawn",
-      });
+      await resolveAsTomoji(t, firstDisputeId);
       await t.mutation(internal.payouts.autoApprove, {});
       expect(await t.run((ctx) => ctx.db.get("payouts", payoutId))).toMatchObject({
         approvalStatus: "pending",
         approvalDueAt: now,
       });
       vi.setSystemTime(now + 86_400_000);
-      await fixture.asCreator.mutation(api.disputes.resolve, {
-        disputeId: secondDisputeId,
-        outcome: "withdrawn",
-      });
+      await resolveAsTomoji(t, secondDisputeId);
       await t.mutation(internal.payouts.autoApprove, {});
       const stored = await t.run((ctx) => ctx.db.get("payouts", payoutId));
       expect(stored).toMatchObject({
@@ -326,10 +340,18 @@ describe("internal payouts.autoApprove", () => {
     try {
       const t = convexTest(schema, modules);
       const fixture = await seedAssignmentFixture(t, {}, "admin");
-      const dueId = await seedPayout(t, fixture.assignmentId, { approvalDueAt: now });
-      const futureId = await seedPayout(t, fixture.assignmentId, { approvalDueAt: now + 1 });
-      const manualId = await seedPayout(t, fixture.assignmentId, { approvalDueAt: now });
-      await fixture.asCompany.mutation(api.payouts.approve, { payoutId: manualId });
+      const dueId = await seedPayout(t, fixture.assignmentId, {
+        approvalDueAt: now,
+      });
+      const futureId = await seedPayout(t, fixture.assignmentId, {
+        approvalDueAt: now + 1,
+      });
+      const manualId = await seedPayout(t, fixture.assignmentId, {
+        approvalDueAt: now,
+      });
+      await fixture.asCompany.mutation(api.payouts.approve, {
+        payoutId: manualId,
+      });
       const manual = await t.run((ctx) => ctx.db.get("payouts", manualId));
 
       await t.mutation(internal.payouts.autoApprove, {});
@@ -394,15 +416,23 @@ describe("internal payouts.autoApprove", () => {
       await seedDispute(t, fixture);
       const heldIds: Id<"payouts">[] = [];
       for (let i = 0; i < 51; i++) {
-        heldIds.push(await seedPayout(t, fixture.assignmentId, { approvalDueAt: now - 1000 }));
+        heldIds.push(
+          await seedPayout(t, fixture.assignmentId, {
+            approvalDueAt: now - 1000,
+          }),
+        );
       }
       const assignment = await t.run((ctx) => ctx.db.get("assignments", fixture.assignmentId));
       const otherAssignmentId = await seedAssignment(t, {
         opportunityId: assignment!.opportunityId,
         creatorId: await seedCreatorId(t, "other-earner"),
       });
-      const eligibleId = await seedPayout(t, otherAssignmentId, { approvalDueAt: now });
-      const futureId = await seedPayout(t, otherAssignmentId, { approvalDueAt: now + 1000 });
+      const eligibleId = await seedPayout(t, otherAssignmentId, {
+        approvalDueAt: now,
+      });
+      const futureId = await seedPayout(t, otherAssignmentId, {
+        approvalDueAt: now + 1000,
+      });
       await t.mutation(internal.payouts.autoApprove, {});
       expect(await t.run((ctx) => ctx.db.get("payouts", eligibleId))).toHaveProperty(
         "approvalStatus",
@@ -510,7 +540,10 @@ describe("internal payouts.create", () => {
       if (assignment === null) throw new Error("expected seeded assignment");
       return assignment.campaignId;
     });
-    const earningPeriod = { startsAt: Date.now() - 86_400_000, endsAt: Date.now() - 1000 };
+    const earningPeriod = {
+      startsAt: Date.now() - 86_400_000,
+      endsAt: Date.now() - 1000,
+    };
     const payout = await t.mutation(internal.payouts.create, {
       assignmentId: fixture.assignmentId,
       sourceKey: "views:period-1",
@@ -523,7 +556,9 @@ describe("internal payouts.create", () => {
 
     const operator = await seedOperator(t, "operator");
     for (const caller of [fixture.asCreator, fixture.asCompany, operator]) {
-      const visible = await caller.query(api.payouts.get, { payoutId: payout._id });
+      const visible = await caller.query(api.payouts.get, {
+        payoutId: payout._id,
+      });
       expect(visible).toMatchObject({
         _id: payout._id,
         postId,
@@ -541,10 +576,16 @@ describe("internal payouts.create", () => {
     }
 
     const outsiders = [
-      { role: "creator", caller: await seedUser(t, { subject: "outside-creator" }) },
+      {
+        role: "creator",
+        caller: await seedUser(t, { subject: "outside-creator" }),
+      },
       {
         role: "company",
-        caller: await seedUser(t, { subject: "outside-company", org: { id: "org_outside" } }),
+        caller: await seedUser(t, {
+          subject: "outside-company",
+          org: { id: "org_outside" },
+        }),
       },
     ] as const;
     for (const { role, caller } of outsiders) {
@@ -650,7 +691,9 @@ describe("payouts.get", () => {
             ? fixture.asCreator
             : fixture.asCompany;
 
-      const result = await caller.query(api.payouts.get, { payoutId: fixture.payoutId });
+      const result = await caller.query(api.payouts.get, {
+        payoutId: fixture.payoutId,
+      });
 
       expect(result).toMatchObject({
         _id: fixture.payoutId,
@@ -689,7 +732,10 @@ describe("payouts.get", () => {
       );
       await t.run(async (ctx) => await ctx.db.delete("payouts", fixture.payoutId));
       await expectApiError(
-        () => fixture.asCreator.query(api.payouts.get, { payoutId: fixture.payoutId }),
+        () =>
+          fixture.asCreator.query(api.payouts.get, {
+            payoutId: fixture.payoutId,
+          }),
         "not_found",
       );
     },
@@ -759,7 +805,9 @@ describe("payouts.list", () => {
             ? fixture.asCreator
             : fixture.asCompany;
 
-      const result = await caller.query(api.payouts.list, { paginationOpts: firstPage });
+      const result = await caller.query(api.payouts.list, {
+        paginationOpts: firstPage,
+      });
 
       expect(result.page).toHaveLength(1);
       expect(result.page[0]).toMatchObject({
@@ -786,7 +834,9 @@ describe("payouts.list", () => {
       const payout = await t.run(async (ctx) => await ctx.db.get("payouts", fixture.payoutId));
       if (payout === null) throw new Error("expected seeded payout");
 
-      const unfiltered = await outsider.query(api.payouts.list, { paginationOpts: firstPage });
+      const unfiltered = await outsider.query(api.payouts.list, {
+        paginationOpts: firstPage,
+      });
       expect(unfiltered.page).toEqual([]);
       expect(unfiltered.isDone).toBe(true);
 
@@ -847,7 +897,10 @@ describe("payouts.summary", () => {
     const fixture = await seedAssignmentFixture(t);
     await seedPayout(t, fixture.assignmentId, { amount: 1_234 });
     const otherCreatorId = await seedCreatorId(t, "other_creator");
-    await seedPayout(t, fixture.assignmentId, { creatorId: otherCreatorId, amount: 9_999 });
+    await seedPayout(t, fixture.assignmentId, {
+      creatorId: otherCreatorId,
+      amount: 9_999,
+    });
 
     const summary = await fixture.asCreator.query(api.payouts.summary, {
       from: null,
@@ -862,7 +915,11 @@ describe("payouts.summary", () => {
     const fixture = await seedAssignmentFixture(t);
 
     await expectApiError(
-      () => fixture.asCompany.query(api.payouts.summary, { from: null, previousFrom: null }),
+      () =>
+        fixture.asCompany.query(api.payouts.summary, {
+          from: null,
+          previousFrom: null,
+        }),
       "forbidden",
     );
   });
@@ -874,7 +931,10 @@ describe("payouts.periods", () => {
     const fixture = await seedAssignmentFixture(t);
     await seedPayout(t, fixture.assignmentId, { amount: 1_234 });
     const otherCreatorId = await seedCreatorId(t, "other_creator");
-    await seedPayout(t, fixture.assignmentId, { creatorId: otherCreatorId, amount: 9_999 });
+    await seedPayout(t, fixture.assignmentId, {
+      creatorId: otherCreatorId,
+      amount: 9_999,
+    });
 
     const { periods } = await fixture.asCreator.query(api.payouts.periods, {});
 

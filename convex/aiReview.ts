@@ -1,12 +1,11 @@
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { aiReviewWorkflow } from "./lib/ai/workflow";
+import { AI_REVIEW_MAX_DURATION_SECONDS, AI_REVIEW_MAX_RETRIES } from "./lib/ai/reviewPolicy";
 import {
-  AI_REVIEW_MAX_DURATION_SECONDS,
-  AI_REVIEW_MAX_POLLS,
-  AI_REVIEW_MAX_RETRIES,
-  AI_REVIEW_POLL_INTERVAL_MS,
-} from "./lib/ai/reviewPolicy";
+  TRANSCRIPTION_MAX_POLLS,
+  TRANSCRIPTION_POLL_INTERVAL_MS,
+} from "./lib/ai/transcriptionPolicy";
 
 /** Runs durable provider steps, preserving the transcript across bounded evaluation retries. */
 export const run = aiReviewWorkflow
@@ -17,66 +16,46 @@ export const run = aiReviewWorkflow
   .handler(async (step, args): Promise<null> => {
     const attempt = await step.runMutation(internal.aiReviewInternal.claim, args);
     if (attempt.mediaId) {
-      // An external POST is never automatically retried, including after a process interruption.
-      const submitted = await step.runAction(internal.aiReviewActions.submit, args, {
-        retry: false,
-      });
-      if (!submitted.ok) {
-        await step.runMutation(internal.aiReviewInternal.fallback, {
-          ...args,
-          reason: submitted.reason,
+      // The video is transcribed once, by whichever consumer asks for it first.
+      const transcriptId = await step.runMutation(internal.aiReviewInternal.ensureTranscript, args);
+      let ready = false;
+      for (let i = 0; i < TRANSCRIPTION_MAX_POLLS; i++) {
+        const progress = await step.runQuery(internal.mediaTranscriptsInternal.progress, {
+          transcriptId,
         });
-        return null;
-      }
-      let pollFailures = 0;
-      let transcriptReady = false;
-      for (let i = 0; i < AI_REVIEW_MAX_POLLS; i++) {
-        const response = await step.runAction(internal.aiReviewActions.poll, args, {
-          retry: false,
-          runAfter: AI_REVIEW_POLL_INTERVAL_MS,
-        });
-        if (!response.ok) {
-          pollFailures++;
-          if (!response.retryable || pollFailures >= AI_REVIEW_MAX_RETRIES) {
-            await step.runMutation(internal.aiReviewInternal.fallback, {
-              ...args,
-              reason: response.reason,
-            });
-            return null;
-          }
-          await step.sleep(Math.max(response.retryAfterMs, 1000 * 2 ** pollFailures));
-          continue;
-        }
-        const transcript = response.transcription;
-        if (transcript.status === "queued" || transcript.status === "processing") continue;
-        if (transcript.status === "error") {
+        if (progress.status === "failed") {
           await step.runMutation(internal.aiReviewInternal.fallback, {
             ...args,
-            reason: "transcription_failed",
+            reason: progress.failureReason ?? "transcription_failed",
           });
           return null;
         }
+        if (progress.status !== "completed") {
+          await step.sleep(TRANSCRIPTION_POLL_INTERVAL_MS);
+          continue;
+        }
+        // Review limits are applied here, so the stored transcript stays a plain observation.
         if (
-          transcript.durationSeconds > AI_REVIEW_MAX_DURATION_SECONDS ||
-          (!transcript.text.trim() && !attempt.caption)
+          (progress.durationSeconds ?? 0) > AI_REVIEW_MAX_DURATION_SECONDS ||
+          (progress.hasSpeech === false && !attempt.caption)
         ) {
           await step.runMutation(internal.aiReviewInternal.fallback, {
             ...args,
             reason:
-              transcript.durationSeconds > AI_REVIEW_MAX_DURATION_SECONDS
+              (progress.durationSeconds ?? 0) > AI_REVIEW_MAX_DURATION_SECONDS
                 ? "duration_exceeded"
                 : "no_speech",
           });
           return null;
         }
-        await step.runMutation(internal.aiReviewInternal.saveTranscript, {
+        await step.runMutation(internal.aiReviewInternal.adoptTranscript, {
           ...args,
-          transcription: transcript,
+          transcriptId,
         });
-        transcriptReady = true;
+        ready = true;
         break;
       }
-      if (!transcriptReady) {
+      if (!ready) {
         await step.runMutation(internal.aiReviewInternal.fallback, { ...args, reason: "timeout" });
         return null;
       }

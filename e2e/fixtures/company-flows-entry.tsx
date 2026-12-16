@@ -1,10 +1,10 @@
 import { createRoot } from "react-dom/client";
 import { CompanyCampaigns } from "@/features/campaigns/components/company-campaigns";
-import { CreateCampaignFlow } from "@/features/campaigns/components/create-campaign-flow";
 
 const screens = {
   campaigns: () => <CompanyCampaigns />,
-  "create-campaign": () => <CreateCampaignFlow />,
+  // Open with `&create=campaign` to show the create modal.
+  "create-campaign": () => <CompanyCampaigns />,
 };
 
 const name = (new URLSearchParams(location.search).get("screen") ??

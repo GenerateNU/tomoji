@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useMemo } from "react";
-import { useConvexAuth, useQueries, type RequestForQueries } from "convex/react";
+import { useConvexAuth, type RequestForQueries } from "convex/react";
+import { useQueries } from "convex-helpers/react/cache/hooks";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@convex/_generated/api";
 

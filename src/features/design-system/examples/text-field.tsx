@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { RiPhoneLine, RiSearchLine } from "@remixicon/react";
+import { ReadOnlyField } from "@/components/read-only-field";
 import { TextField } from "@/components/text-field";
 import { Example } from "@/features/design-system/components/docs/example";
 
@@ -50,6 +51,23 @@ export function TextFieldExamples() {
           className="w-76.25"
         />
         <TextField label="Email" placeholder="you@example.com" disabled className="w-76.25" />
+      </Example>
+      <Example
+        title="Read-only"
+        description="For a value the user can see but never edit, use ReadOnlyField. It renders text, not an input, so it shows no caret and takes no focus."
+        code={`import { ReadOnlyField } from "@/components/read-only-field";
+
+<ReadOnlyField label="Email" helper="Your sign-in email can't be changed here.">
+  cole@ohani.com
+</ReadOnlyField>`}
+      >
+        <ReadOnlyField
+          label="Email"
+          helper="Your sign-in email can't be changed here."
+          className="w-76.25"
+        >
+          cole@ohani.com
+        </ReadOnlyField>
       </Example>
     </>
   );

@@ -8,8 +8,7 @@ import { Avatar, getInitials } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useProfilePicture } from "../hooks/use-profile-picture";
-import { profileDisplayName } from "../lib/profile-display";
-import { PROFILE_PREVIEW } from "../lib/profile-preview";
+import { formatJoinedMonth, profileDisplayName } from "../lib/profile-display";
 import { profilePictureTypes } from "../lib/profile-picture";
 
 export function CreatorProfileHeader({
@@ -28,7 +27,7 @@ export function CreatorProfileHeader({
   };
 }) {
   const name = profileDisplayName(profile);
-  const picture = useProfilePicture(profile.profilePictureMediaId);
+  const picture = useProfilePicture(profile.profilePictureMediaId, { shared: true });
   const fileInput = useRef<HTMLInputElement>(null);
   return (
     <header
@@ -47,7 +46,9 @@ export function CreatorProfileHeader({
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-3">
           <div className="min-w-0 max-w-full">
             <h2 className="font-heading text-body-lg font-medium wrap-anywhere">{name}</h2>
-            <p className="text-body-sm text-gray-500">Joined {PROFILE_PREVIEW.joined}</p>
+            <p className="text-body-sm text-gray-500">
+              Joined {formatJoinedMonth(profile.joinedAt)}
+            </p>
             {picture.loading && !photo?.previewUrl && (
               <p role="status" className="text-body-sm text-gray-500">
                 Loading picture…

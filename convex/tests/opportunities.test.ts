@@ -3,16 +3,22 @@ import { convexTest } from "convex-test";
 import type { FunctionArgs } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
+import { createCampaign } from "../models/campaigns";
+import { createOpportunity } from "../models/opportunities";
 import { deactivateUser } from "../models/users";
 import schema from "../schema";
 import {
+  campaignArgs,
   expectApiError,
   opportunityArgs,
+  removeSavedCard,
   seedCampaign,
   seedAssignment,
   seedCreatorId,
   seedOperator,
   seedOpportunity,
+  seedOpportunityHistory,
+  seedSavedCard,
   seedUser,
   seedWrongOrgCaller,
   withoutDeliverables,
@@ -905,6 +911,37 @@ describe("opportunities.discover", () => {
     });
   });
 
+  test("actedOn filters by whether the caller applied to or claimed the brief", async () => {
+    const t = convexTest(schema, modules);
+    const applied = await seedOpportunity(t, { subject: "acted_applied" });
+    const claimed = await seedOpportunity(t, { subject: "acted_claimed" });
+    const untouched = await seedOpportunity(t, { subject: "acted_untouched" });
+    const asCreator = await seedUser(t, { subject: "acted_creator" });
+    const creatorId = await seedCreatorId(t, "acted_creator");
+    await t.run(
+      async (ctx) =>
+        await ctx.db.insert("applications", {
+          opportunityId: applied.opportunityId,
+          creatorId,
+          companyId: applied.membership.companyId,
+          status: "pending",
+        }),
+    );
+    await seedAssignment(t, { opportunityId: claimed.opportunityId, creatorId });
+    const ids = async (actedOn: boolean) =>
+      (
+        await asCreator.query(api.opportunities.discover, {
+          actedOn,
+          paginationOpts: { numItems: 10, cursor: null },
+        })
+      ).page
+        .map((brief) => brief._id)
+        .sort();
+
+    expect(await ids(false)).toEqual([untouched.opportunityId]);
+    expect(await ids(true)).toEqual([applied.opportunityId, claimed.opportunityId].sort());
+  });
+
   test("says how well each brief matches the caller's profile", async () => {
     const t = convexTest(schema, modules);
     const owner = await seedOpportunity(
@@ -1183,6 +1220,82 @@ describe("opportunities.list", () => {
   });
 });
 
+describe("opportunities.counts", () => {
+  test("counts one campaign's opportunities per status", async () => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, { subject: "counts_owner", role: "member" });
+    await t.run(async (ctx) => {
+      await createOpportunity(
+        ctx,
+        owner.membership,
+        opportunityArgs(owner.campaignId, { status: "draft" }),
+      );
+      const paused = await createOpportunity(
+        ctx,
+        owner.membership,
+        opportunityArgs(owner.campaignId),
+      );
+      await ctx.db.patch("opportunities", paused, { status: "paused" });
+      const otherCampaign = await createCampaign(ctx, {
+        companyId: owner.membership.companyId,
+        createdBy: owner.membership._id,
+        ...campaignArgs(),
+      });
+      await createOpportunity(ctx, owner.membership, opportunityArgs(otherCampaign));
+    });
+
+    const counts = await owner.asCompany.query(api.opportunities.counts, {
+      campaignId: owner.campaignId,
+    });
+
+    expect(counts).toEqual({
+      draft: { value: 1, capped: false },
+      open: { value: 1, capped: false },
+      paused: { value: 1, capped: false },
+      closed: { value: 0, capped: false },
+    });
+  });
+
+  test("rejects another company's campaign", async () => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, { subject: "counts_owner" });
+    const other = await seedCampaign(t, { subject: "counts_other", orgId: "org_other" });
+
+    await expectApiError(
+      () => other.asCompany.query(api.opportunities.counts, { campaignId: owner.campaignId }),
+      "not_found",
+    );
+  });
+});
+
+describe("opportunities.applicantCount", () => {
+  test("counts only applications still waiting for a decision", async () => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, { subject: "applicants_owner", role: "member" });
+    await seedOpportunityHistory(t, owner.opportunityId);
+
+    expect(
+      await owner.asCompany.query(api.opportunities.applicantCount, {
+        opportunityId: owner.opportunityId,
+      }),
+    ).toEqual({ value: 1, capped: false });
+  });
+
+  test("rejects another company's opportunity", async () => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, { subject: "applicants_owner" });
+    const other = await seedCampaign(t, { subject: "applicants_other", orgId: "org_other" });
+
+    await expectApiError(
+      () =>
+        other.asCompany.query(api.opportunities.applicantCount, {
+          opportunityId: owner.opportunityId,
+        }),
+      "not_found",
+    );
+  });
+});
+
 describe("opportunities.create", () => {
   test("rejects an inactive company through the shared membership guard", async () => {
     const t = convexTest(schema, modules);
@@ -1320,6 +1433,23 @@ describe("opportunities.create", () => {
 });
 
 describe("opportunities.get", () => {
+  // The ID can come from a link (`/opportunities?opportunity=<id>`), so a bad one
+  // is an item that isn't there, not a failed request.
+  test("reports a malformed or other-table ID as not found", async () => {
+    const t = convexTest(schema, modules);
+    const { asCompany, campaignId } = await seedOpportunity(t, { subject: "op_owner" });
+    const asCreator = await seedUser(t, { subject: "op_creator" });
+
+    for (const caller of [asCreator, asCompany]) {
+      for (const opportunityId of ["abc", campaignId]) {
+        await expectApiError(
+          () => caller.query(api.opportunities.get, { opportunityId }),
+          "not_found",
+        );
+      }
+    }
+  });
+
   test("allows a creator to view a gated open opportunity", async () => {
     const t = convexTest(schema, modules);
     const { opportunityId } = await seedOpportunity(t, { subject: "op_owner" }, { isGated: true });
@@ -1607,5 +1737,69 @@ describe("opportunities.star / unstar / listStarred", () => {
       () => t.mutation(api.opportunities.star, { opportunityId }),
       "not_authenticated",
     );
+  });
+});
+
+describe("opening an opportunity needs a saved card", () => {
+  test("creating an open opportunity is refused without a card; a draft is allowed", async () => {
+    const t = convexTest(schema, modules);
+    const { asCompany, campaignId } = await seedCampaign(t, {
+      subject: "card_create",
+      savedCard: false,
+    });
+
+    await expectApiError(
+      () => asCompany.mutation(api.opportunities.create, opportunityArgs(campaignId)),
+      "invalid_state",
+      "payment_method_required",
+    );
+    expect(await t.run(async (ctx) => await ctx.db.query("opportunities").take(1))).toEqual([]);
+
+    const draftId = await asCompany.mutation(
+      api.opportunities.create,
+      opportunityArgs(campaignId, { status: "draft" }),
+    );
+    expect(await t.run(async (ctx) => await ctx.db.get("opportunities", draftId))).toMatchObject({
+      status: "draft",
+    });
+  });
+
+  test.each([
+    ["no saved card", null],
+    ["an expired card", { expYear: 2020 }],
+  ] as const)("publishing a draft is refused with %s", async (_label, card) => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, { subject: "card_publish" }, { status: "draft" });
+    if (card === null) await removeSavedCard(t, owner.membership.companyId);
+    else await seedSavedCard(t, owner.membership.companyId, card);
+
+    await expectApiError(
+      () =>
+        owner.asCompany.mutation(api.opportunities.publish, { opportunityId: owner.opportunityId }),
+      "invalid_state",
+      "payment_method_required",
+    );
+    expect(
+      await t.run(async (ctx) => await ctx.db.get("opportunities", owner.opportunityId)),
+    ).toMatchObject({ status: "draft" });
+  });
+
+  test("resuming a paused opportunity is refused without a card", async () => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, { subject: "card_resume" });
+    await t.run(
+      async (ctx) => await ctx.db.patch("opportunities", owner.opportunityId, { status: "paused" }),
+    );
+    await removeSavedCard(t, owner.membership.companyId);
+
+    await expectApiError(
+      () =>
+        owner.asCompany.mutation(api.opportunities.resume, { opportunityId: owner.opportunityId }),
+      "invalid_state",
+      "payment_method_required",
+    );
+    expect(
+      await t.run(async (ctx) => await ctx.db.get("opportunities", owner.opportunityId)),
+    ).toMatchObject({ status: "paused" });
   });
 });

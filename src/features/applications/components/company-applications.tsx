@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { RiSearchLine } from "@remixicon/react";
 import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
-import { Avatar, getInitials } from "@/components/ui/avatar";
+import { CreatorAvatar } from "@/components/creator-avatar";
 import { Tag } from "@/components/ui/badge";
 import {
   TableBody,
@@ -35,6 +35,7 @@ type Row = {
   applicationId: Id<"applications">;
   creatorId: Id<"creators">;
   creatorName: string;
+  profilePictureMediaId?: Id<"mediaUploads">;
   campaignTitle: string;
   status: Doc<"applications">["status"];
   appliedAt: number;
@@ -66,8 +67,12 @@ function sortRows(rows: Row[], sort: Sort): Row[] {
   return sort.direction === "ascending" ? sorted : sorted.reverse();
 }
 
-export function CompanyApplications() {
-  const [tab, setTab] = useState<CompanyApplicationTab>("applications");
+export function CompanyApplications({
+  initialTab = "applications",
+}: {
+  initialTab?: CompanyApplicationTab;
+}) {
+  const [tab, setTab] = useState<CompanyApplicationTab>(initialTab);
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<Sort>({ key: "appliedAt", direction: "descending" });
   const [open, setOpen] = useState<Row | null>(null);
@@ -162,7 +167,11 @@ export function CompanyApplications() {
                   >
                     <TableCell>
                       <div className="flex min-w-0 items-center gap-3">
-                        <Avatar size={32} tone="neutral" initials={getInitials(row.creatorName)} />
+                        <CreatorAvatar
+                          name={row.creatorName}
+                          mediaId={row.profilePictureMediaId}
+                          tone="neutral"
+                        />
                         <div className="flex min-w-0 flex-col">
                           {/* The row is clickable for pointers; the name is the keyboard way in. */}
                           <button

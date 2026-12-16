@@ -56,28 +56,26 @@ test("API assertions reject an operation that unexpectedly succeeds", async () =
 });
 
 test("campaign argument overrides remain unvalidated for negative and legacy fixtures", () => {
-  const args = campaignArgs({ title: "", budgetCents: -1, startsAt: 0, endsAt: 1 });
-  expect(args).toMatchObject({ title: "", budgetCents: -1, startsAt: 0, endsAt: 1 });
+  const args = campaignArgs({ title: "", budgetCents: -1 });
+  expect(args).toMatchObject({ title: "", budgetCents: -1 });
   expect(args).not.toHaveProperty("companyId");
   expect(args).not.toHaveProperty("createdBy");
 });
 
-test("campaign arguments use the shared current-time and title defaults", () => {
-  const before = Date.now();
+test("campaign arguments omit planned dates and use the shared title default", () => {
   const args = campaignArgs();
   expect(args.title).toBe("Spring launch");
-  expect(args.startsAt).toBeGreaterThanOrEqual(before);
-  expect(args.startsAt).toBeLessThanOrEqual(Date.now());
+  expect(args).not.toHaveProperty("startsAt");
+  expect(args).not.toHaveProperty("endsAt");
 });
 
 test("shared campaign seeding uses the campaign argument defaults", async () => {
   const t = convexTest(schema, modules);
-  const before = Date.now();
   const { campaignId } = await seedCampaign(t, { subject: "fixture_defaults" });
   const campaign = await t.run((ctx) => ctx.db.get("campaigns", campaignId));
   expect(campaign?.title).toBe("Spring launch");
-  expect(campaign?.startsAt).toBeGreaterThanOrEqual(before);
-  expect(campaign?.startsAt).toBeLessThanOrEqual(Date.now());
+  expect(campaign).not.toHaveProperty("startsAt");
+  expect(campaign).not.toHaveProperty("endsAt");
 });
 
 test("submission arguments are fresh and preserve explicit scenario overrides", async () => {

@@ -510,9 +510,33 @@ test("the company queue lists the latest round per deliverable and only its own 
   const fixture = await seedAssignmentFixture(t);
   await seedSubmission(t, fixture, "changesRequested");
   const latest = await fixture.asCreator.mutation(api.submissions.create, submissionArgs(fixture));
+  // The queue shows the creator's face beside their draft.
+  const pictureId = await t.run(async (ctx) => {
+    const creator = (await ctx.db.get("creators", fixture.creatorId))!;
+    const mediaId = await ctx.db.insert("mediaUploads", {
+      ownerUserId: creator.userId,
+      kind: "profile-picture",
+      stagingKey: "staging/queue-picture",
+      contentType: "image/png",
+      grantExpiresAt: Date.now() + 60_000,
+      status: "complete",
+      permanentKey: "media/profile-picture/queue",
+    });
+    await ctx.db.patch("users", creator.userId, { profilePictureMediaId: mediaId });
+    return mediaId;
+  });
 
+  // The queue shows each draft's video, so `mediaId` rides along with the row.
   expect(await fixture.asCompany.query(api.submissions.listCompanyQueue, {})).toMatchObject({
-    rows: [{ submissionId: latest, round: 2, status: "pending" }],
+    rows: [
+      {
+        submissionId: latest,
+        round: 2,
+        status: "pending",
+        mediaId: fixture.mediaId,
+        creatorPictureId: pictureId,
+      },
+    ],
     isCapped: false,
   });
 
@@ -523,6 +547,40 @@ test("the company queue lists the latest round per deliverable and only its own 
   });
   await expectApiError(
     () => fixture.asCreator.query(api.submissions.listCompanyQueue, {}),
+    "forbidden",
+  );
+});
+
+test("an opportunity's drafts survive a company queue crowded by newer assignments", async () => {
+  const t = convexTest(schema, modules);
+  const fixture = await seedAssignmentFixture(t);
+  const submissionId = await seedSubmission(t, fixture, "pending");
+  const opportunityId = await t.run(async (ctx) => {
+    const assignment = await ctx.db.get("assignments", fixture.assignmentId);
+    if (assignment === null) throw new Error("expected seeded assignment");
+    return assignment.opportunityId;
+  });
+
+  // 80 newer assignments push the fixture's own out of the company-wide window.
+  const crowd = await seedCreatorId(t, "queue-crowd");
+  for (let i = 0; i < 80; i++) {
+    await seedAssignment(t, { opportunityId, creatorId: crowd, status: "active" });
+  }
+
+  expect(await fixture.asCompany.query(api.submissions.listCompanyQueue, {})).toMatchObject({
+    rows: [],
+  });
+  expect(
+    await fixture.asCompany.query(api.submissions.listOpportunityQueue, { opportunityId }),
+  ).toMatchObject({ rows: [{ submissionId }], isCapped: false });
+
+  const outsider = await seedUser(t, { subject: "queue_outsider", org: { id: "org_elsewhere" } });
+  await expectApiError(
+    () => outsider.query(api.submissions.listOpportunityQueue, { opportunityId }),
+    "not_found",
+  );
+  await expectApiError(
+    () => fixture.asCreator.query(api.submissions.listOpportunityQueue, { opportunityId }),
     "forbidden",
   );
 });

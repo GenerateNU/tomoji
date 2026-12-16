@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import { OnboardingFlow } from "@/features/onboarding/components/onboarding-flow";
 import { ReadyStep } from "@/features/onboarding/components/ready-step";
+import { GettingReady } from "@/features/onboarding/company/getting-ready";
 import type { OnboardingSlug } from "@/features/onboarding/lib/steps";
 import { fixture } from "./onboarding-convex";
 import { navigation } from "./onboarding-navigation";
@@ -16,8 +17,15 @@ window.onboardingFixture = Object.assign(fixture, { pushes: navigation.pushes })
 
 const slug = (new URLSearchParams(location.search).get("slug") ?? "connect-x") as
   | OnboardingSlug
-  | "ready";
+  | "ready"
+  | "getting-ready";
 
 createRoot(document.getElementById("root")!).render(
-  slug === "ready" ? <ReadyStep /> : <OnboardingFlow slug={slug} />,
+  slug === "ready" ? (
+    <ReadyStep />
+  ) : slug === "getting-ready" ? (
+    <GettingReady />
+  ) : (
+    <OnboardingFlow slug={slug} />
+  ),
 );

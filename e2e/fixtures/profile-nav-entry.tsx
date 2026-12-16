@@ -2,6 +2,7 @@ import { useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import Link from "next/link";
 import { ConvexProviderWithAuth } from "convex/react";
+import { ConvexQueryCacheProvider } from "convex-helpers/react/cache/provider";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { ProfileNavLink } from "@/features/profile/components/profile-nav-link";
 
@@ -93,6 +94,8 @@ createRoot(document.getElementById("root")!, {
   },
 }).render(
   <ConvexProviderWithAuth client={client} useAuth={useFixtureAuth}>
-    <Navigation />
+    <ConvexQueryCacheProvider>
+      <Navigation />
+    </ConvexQueryCacheProvider>
   </ConvexProviderWithAuth>,
 );

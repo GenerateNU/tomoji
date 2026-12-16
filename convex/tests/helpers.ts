@@ -1,24 +1,24 @@
 import type { TestConvex as ConvexTest } from "convex-test";
 import type { UserIdentity, WithoutSystemFields } from "convex/server";
 import type { Infer } from "convex/values";
-import { expect } from "vitest";
+import { WorkOS } from "@workos-inc/node";
+import { expect, vi } from "vitest";
 import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx } from "../_generated/server";
 import type { DeliverableCreate } from "../models/deliverableDrafts";
 import { createSubmission, type SubmissionDraft } from "../models/submissions";
 import type { ApiErrorCode } from "../lib/errors";
-import {
-  claimAiReviewAttempt,
-  recordAiTranscriptionJob,
-  saveAiTranscription,
-} from "../models/aiReviewAttempts";
+import { claimAiReviewAttempt, adoptMediaTranscript } from "../models/aiReviewAttempts";
 import type { aiReviewResult } from "../lib/ai/validation";
 import type { Transcription } from "../lib/ai/assemblyAi";
+import { completeMediaTranscript } from "../models/mediaTranscripts";
 import { companyContext } from "../lib/functions";
 import { getCreatorByUserId } from "../models/creators";
 import { upsertXAccount, type XAccountLink } from "../models/xAccounts";
 import { encryptXTokens } from "../lib/xTokenEncryption";
 import { createCampaign } from "../models/campaigns";
 import { createPost, verifyPost } from "../models/posts";
+import { claimDispute, resolveDispute, type DisputeResolution } from "../models/disputes";
 import { recordPostViewSnapshot } from "../models/earningSources";
 import { createOpportunity, type OpportunityCreate } from "../models/opportunities";
 import { finalizeMediaUpload, reserveMediaUpload } from "../models/media";
@@ -124,7 +124,11 @@ export async function seedXAccount(
         });
   const link = await xAccountLinkArgs(creatorId, overrides);
   const account = await t.run(async (ctx) => await upsertXAccount(ctx, creatorId, link));
-  return { creatorId, account, asCreator: t.withIdentity(workosIdentity({ subject })) };
+  return {
+    creatorId,
+    account,
+    asCreator: t.withIdentity(workosIdentity({ subject })),
+  };
 }
 
 /** Produces a synthetic X token exchange response, never live credentials. */
@@ -202,7 +206,10 @@ export async function seedOpportunityHistory(t: TestConvex, opportunityId: Id<"o
         note: "Interested in the brief",
         status,
         ...(status !== "pending"
-          ? { statusLastUpdatedAt: Date.now(), offerExpiresAt: Date.now() + 172_800_000 }
+          ? {
+              statusLastUpdatedAt: Date.now(),
+              offerExpiresAt: Date.now() + 172_800_000,
+            }
           : {}),
         ...(status === "accepted" ? { offerAcceptedAt: Date.now() } : {}),
       });
@@ -220,7 +227,9 @@ export async function seedOpportunityHistory(t: TestConvex, opportunityId: Id<"o
           usesAiReview: false,
           status: "active",
         });
-        await ctx.db.patch("opportunities", opportunityId, { numFilledSlots: 1 });
+        await ctx.db.patch("opportunities", opportunityId, {
+          numFilledSlots: 1,
+        });
       }
     });
   }
@@ -251,6 +260,69 @@ export function workosIdentity(claims: {
   role?: string;
 }): Partial<UserIdentity> {
   return claims as Partial<UserIdentity>;
+}
+
+/**
+ * Replaces every WorkOS call the routes make with a spy that resolves a
+ * plausible success. Tests override one call at a time to script a failure or a
+ * specific response. Restore with `vi.restoreAllMocks()`.
+ *
+ * The SDK exports neither sub-client class, so the prototypes come from a
+ * throwaway instance. Spying there intercepts every client the routes build.
+ */
+export function stubWorkos() {
+  const client = new WorkOS("sk_test_tomoji");
+  const userManagement = Object.getPrototypeOf(client.userManagement);
+  const organizations = Object.getPrototypeOf(client.organizations);
+  return {
+    sendInvitation: vi
+      .spyOn(userManagement, "sendInvitation")
+      .mockResolvedValue({ id: "invitation_sent" } as never),
+    getInvitation: vi.spyOn(userManagement, "getInvitation").mockResolvedValue({
+      id: "invitation_fetched",
+      state: "pending",
+    } as never),
+    revokeInvitation: vi
+      .spyOn(userManagement, "revokeInvitation")
+      .mockResolvedValue({ id: "invitation_revoked" } as never),
+    resendInvitation: vi
+      .spyOn(userManagement, "resendInvitation")
+      .mockResolvedValue({ id: "invitation_resent" } as never),
+    createOrganization: vi
+      .spyOn(organizations, "createOrganization")
+      .mockResolvedValue({ id: "org_created" } as never),
+    listOrganizationMemberships: vi
+      .spyOn(userManagement, "listOrganizationMemberships")
+      .mockResolvedValue({ data: [{ id: "om_1" }] } as never),
+    updateOrganizationMembership: vi
+      .spyOn(userManagement, "updateOrganizationMembership")
+      .mockResolvedValue({ id: "om_1" } as never),
+    deleteOrganizationMembership: vi
+      .spyOn(userManagement, "deleteOrganizationMembership")
+      .mockResolvedValue(undefined as never),
+    // Echoes the requested names back, as WorkOS does, for the seeded default email.
+    updateUser: vi.spyOn(userManagement, "updateUser").mockImplementation((async (options: {
+      userId: string;
+      firstName?: string;
+      lastName?: string;
+    }) => ({
+      id: options.userId,
+      email: `${options.userId}@example.com`,
+      firstName: options.firstName ?? null,
+      lastName: options.lastName ?? null,
+    })) as never),
+    deleteUser: vi.spyOn(userManagement, "deleteUser").mockResolvedValue(undefined as never),
+  };
+}
+
+/** An error shaped like the ones the WorkOS SDK throws: an HTTP status and, sometimes, a code. */
+export function workosError(status: number, code?: string): Error {
+  const message = code ?? `WorkOS responded ${status}.`;
+  return Object.assign(new Error(message), {
+    status,
+    ...(code === undefined ? {} : { code }),
+    rawData: { message, ...(code === undefined ? {} : { code }) },
+  });
 }
 
 /** Asserts a call fails with the expected code and optional reason, executing it once. */
@@ -354,6 +426,9 @@ export type SeedCampaignOptions = {
   orgId?: string;
   role?: Infer<typeof companyRole>;
   status?: Doc<"campaigns">["status"];
+  // Companies need a valid saved card to open opportunities, so one is seeded
+  // by default. Set false to model a company that never added one.
+  savedCard?: false;
 };
 
 // Derive fixtures from the model without routing their types back through the generated API.
@@ -371,7 +446,6 @@ export function campaignArgs(overrides: Partial<CampaignArgs> = {}): CampaignArg
     description: "Campaign supporting the spring launch.",
     status: "open",
     budgetCents: 250_000,
-    startsAt: Date.now(),
     ...overrides,
   };
 }
@@ -394,6 +468,7 @@ export async function seedCampaign(t: TestConvex, options: SeedCampaignOptions) 
     }
     return { campaignId, membership };
   });
+  if (options.savedCard !== false) await seedSavedCard(t, membership.companyId);
   return { asCompany, campaignId, membership };
 }
 
@@ -538,7 +613,13 @@ export function submissionArgs(
   overrides: Partial<SubmissionDraft> = {},
 ): SubmissionDraft {
   const { assignmentId, deliverableId, mediaId } = fixture;
-  return { assignmentId, deliverableId, mediaId, ...submissionDraftFields, ...overrides };
+  return {
+    assignmentId,
+    deliverableId,
+    mediaId,
+    ...submissionDraftFields,
+    ...overrides,
+  };
 }
 
 // Subjects the assignment fixture seeds. Every test gets a fresh database and
@@ -555,14 +636,22 @@ export async function seedAssignmentFixture(
   t: TestConvex,
   options: Partial<Pick<Doc<"assignments">, "status" | "usesAiReview">> & {
     opportunity?: Partial<OpportunityCreate>;
+    // False removes the card once the opportunity is open, for tests that set
+    // up the company's Stripe customer themselves.
+    savedCard?: false;
   } = {},
   companyRoleForFixture: Infer<typeof companyRole> = "member",
 ): Promise<AssignmentFixture> {
   const { asCompany, membership, opportunityId } = await seedOpportunity(
     t,
-    { subject: FIXTURE_COMPANY, orgId: "org_fixture", role: companyRoleForFixture },
+    {
+      subject: FIXTURE_COMPANY,
+      orgId: "org_fixture",
+      role: companyRoleForFixture,
+    },
     options.opportunity,
   );
+  if (options.savedCard === false) await removeSavedCard(t, membership.companyId);
   const creatorId = await seedCreatorId(t, FIXTURE_CREATOR);
   const assignmentId = await seedAssignment(t, {
     opportunityId,
@@ -721,7 +810,11 @@ export async function seedSubmission(
       reviewedAt: Date.now(),
     };
     if (status === "approved") {
-      return await ctx.db.insert("submissions", { ...draft, ...review, status });
+      return await ctx.db.insert("submissions", {
+        ...draft,
+        ...review,
+        status,
+      });
     }
     return await ctx.db.insert("submissions", {
       ...draft,
@@ -757,10 +850,17 @@ export async function seedPost(t: TestConvex, assignmentId: Id<"assignments">) {
     if (creator === null) throw new Error("expected seeded creator");
     return { assignment, deliverable, creator };
   });
-  const mediaId = await seedSubmissionVideo(t, { assignmentId, creatorUserId: creator.userId });
+  const mediaId = await seedSubmissionVideo(t, {
+    assignmentId,
+    creatorUserId: creator.userId,
+  });
   return await t.run(async (ctx) => {
     const submissionId = await ctx.db.insert("submissions", {
-      ...submissionArgs({ assignmentId, deliverableId: deliverable._id, mediaId }),
+      ...submissionArgs({
+        assignmentId,
+        deliverableId: deliverable._id,
+        mediaId,
+      }),
       usesAiReview: true,
       status: "approved",
       reviewerType: "ai",
@@ -770,6 +870,7 @@ export async function seedPost(t: TestConvex, assignmentId: Id<"assignments">) {
     return await ctx.db.insert("posts", {
       submissionId,
       campaignId: assignment.campaignId,
+      creatorId: assignment.creatorId,
       url: `https://x.com/creator/status/${xPostId}`,
       xPostId,
       isActive: true,
@@ -779,7 +880,7 @@ export async function seedPost(t: TestConvex, assignmentId: Id<"assignments">) {
   });
 }
 
-/** Inserts a payout with a post, copying historical ownership from its assignment. */
+/** Inserts a payout with a post, copying historical ownership from its assignment. Inserts an active post unless `postId` is given. */
 export async function seedPayout(
   t: TestConvex,
   assignmentId: Id<"assignments">,
@@ -848,6 +949,22 @@ export async function seedDispute(
   });
 }
 
+/**
+ * Ends a dispute the way Tomoji does: a fresh operator claims it, then
+ * resolves it. Defaults to "closed", as when the two sides settle over email.
+ */
+export async function resolveAsTomoji(
+  t: TestConvex,
+  disputeId: Id<"disputes">,
+  outcome: DisputeResolution["outcome"] = "closed",
+): Promise<void> {
+  const reviewerId = await seedOperatorId(t, `reviewer-${disputeId}`);
+  await t.run(async (ctx) => {
+    await claimDispute(ctx, reviewerId, disputeId);
+    await resolveDispute(ctx, reviewerId, disputeId, { outcome });
+  });
+}
+
 /** Seeds a submission an operator overrode after a dispute, with every reviewer-identity field set. */
 export async function seedOverriddenSubmission(t: TestConvex) {
   const fixture = await seedAssignmentFixture(t);
@@ -858,7 +975,6 @@ export async function seedOverriddenSubmission(t: TestConvex) {
     {},
     {
       resolvedBy: operatorId,
-      resolvedByRole: "operator",
       resolvedAt: Date.now(),
       outcome: "approved",
       note: "The brief allows the deploy log; approved as submitted.",
@@ -899,7 +1015,9 @@ export function withoutReviewerIdentity(view: object): object {
   delete copy.reviewedBy;
   delete copy.reviewedByOperator;
   if (copy.overriddenReview !== undefined) {
-    const overriddenReview = { ...(copy.overriddenReview as Record<string, unknown>) };
+    const overriddenReview = {
+      ...(copy.overriddenReview as Record<string, unknown>),
+    };
     delete overriddenReview.reviewedBy;
     copy.overriddenReview = overriddenReview;
   }
@@ -983,15 +1101,31 @@ export function aiReviewResultArgs(
   };
 }
 
+/** Records a completed transcript for a video without running the transcription workflow. */
+export async function seedMediaTranscript(
+  ctx: MutationCtx,
+  mediaId: Id<"mediaUploads">,
+  overrides: Partial<Extract<Transcription, { status: "completed" }>> = {},
+): Promise<Id<"mediaTranscripts">> {
+  const transcription = aiTranscriptionArgs(overrides);
+  const transcriptId = await ctx.db.insert("mediaTranscripts", {
+    mediaId,
+    status: "transcribing",
+    jobId: transcription.id,
+  });
+  await completeMediaTranscript(ctx, transcriptId, transcription);
+  return transcriptId;
+}
+
 /** Moves an existing fixture through the normal model operations to evaluation. */
 export async function prepareAiReviewEvaluation(
   t: TestConvex,
   attemptId: Id<"aiReviewAttempts">,
 ): Promise<void> {
   await t.run(async (ctx) => {
-    await claimAiReviewAttempt(ctx, attemptId);
-    await recordAiTranscriptionJob(ctx, attemptId, "job-1");
-    await saveAiTranscription(ctx, attemptId, aiTranscriptionArgs());
+    const attempt = await claimAiReviewAttempt(ctx, attemptId);
+    if (!attempt.mediaId) throw new Error("expected a fixture video");
+    await adoptMediaTranscript(ctx, attemptId, await seedMediaTranscript(ctx, attempt.mediaId));
   });
 }
 
@@ -1001,7 +1135,11 @@ export const EARNINGS_TEST_START = Date.UTC(2026, 10, 11, 12);
 /** Real verification creates the agreement and schedule; metric evidence is supplied explicitly. */
 export async function seedScheduledEarnings(
   t: TestConvex,
-  terms: { fixedFeeCents?: number; cpmRateCents?: number; paymentCapCents?: number } = {},
+  terms: {
+    fixedFeeCents?: number;
+    cpmRateCents?: number;
+    paymentCapCents?: number;
+  } = {},
 ) {
   const fixture = await seedAssignmentFixture(t);
   const startedAt = Date.now();
@@ -1048,4 +1186,63 @@ export async function seedScheduledEarnings(
       }),
     );
   return { ...fixture, postId, earningsId, scheduleId, startedAt, snapshot };
+}
+
+/**
+ * Saves a card for a company, as the Stripe webhook would. Paying creators
+ * needs one; `expYear` in the past models an expired card.
+ */
+export async function seedSavedCard(
+  t: TestConvex,
+  companyId: Id<"companies">,
+  card: Partial<NonNullable<Doc<"stripeCustomers">["card"]>> = {},
+): Promise<Id<"stripeCustomers">> {
+  const saved = {
+    paymentMethodId: "pm_test",
+    brand: "visa",
+    last4: "4242",
+    expMonth: 12,
+    expYear: new Date().getUTCFullYear() + 2,
+    ...card,
+  };
+  return await t.run(async (ctx) => {
+    // One customer per company: replace the card when the company already has one.
+    const existing = await ctx.db
+      .query("stripeCustomers")
+      .withIndex("by_companyId", (q) => q.eq("companyId", companyId))
+      .unique();
+    if (existing !== null) {
+      await ctx.db.patch("stripeCustomers", existing._id, { card: saved });
+      return existing._id;
+    }
+    return await ctx.db.insert("stripeCustomers", {
+      companyId,
+      stripeCustomerId: `cus_${crypto.randomUUID()}`,
+      card: saved,
+      stripeUpdatedAt: Date.now(),
+    });
+  });
+}
+
+/** Gives the company behind a WorkOS org a valid card, for tests that seed users directly. */
+export async function seedSavedCardForOrg(t: TestConvex, orgId: string): Promise<void> {
+  const company = await t.run((ctx) =>
+    ctx.db
+      .query("companies")
+      .withIndex("by_workosId", (q) => q.eq("workosId", orgId))
+      .unique(),
+  );
+  if (company === null) throw new Error(`expected a seeded company for ${orgId}`);
+  await seedSavedCard(t, company._id);
+}
+
+/** Removes the company's saved card, as for a company that never added one. */
+export async function removeSavedCard(t: TestConvex, companyId: Id<"companies">): Promise<void> {
+  await t.run(async (ctx) => {
+    const customers = await ctx.db
+      .query("stripeCustomers")
+      .withIndex("by_companyId", (q) => q.eq("companyId", companyId))
+      .take(10);
+    for (const customer of customers) await ctx.db.delete("stripeCustomers", customer._id);
+  });
 }

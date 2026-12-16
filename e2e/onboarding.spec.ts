@@ -27,6 +27,7 @@ async function openStep(page: Page, slug: string, extra = "") {
     else if (path === "/fixture.css") await route.fulfill({ contentType: "text/css", body: css });
     // The artwork is supplied by the app, not the fixture.
     else if (path.endsWith(".webp")) await route.fulfill({ status: 204 });
+    else if (path.endsWith(".png")) await route.fulfill({ path: join("public", path) });
     else
       await route.fulfill({
         contentType: "text/html",
@@ -35,6 +36,27 @@ async function openStep(page: Page, slug: string, extra = "") {
   });
   await page.goto(`http://onboarding.test/?slug=${slug}${extra}`);
 }
+
+/** Types a `MM/DD/YYYY` date into the date of birth's month, day, and year inputs. */
+async function fillBirthdate(page: Page, value: string) {
+  const [month, day, year] = value.split("/");
+  await page.getByRole("textbox", { name: "Month" }).fill(month);
+  await page.getByRole("textbox", { name: "Day" }).fill(day);
+  await page.getByRole("textbox", { name: "Year" }).fill(year);
+}
+
+test("the company hand-off screen fits the window without scrolling", async ({ page }) => {
+  for (const size of [
+    { width: 1470, height: 800 },
+    { width: 390, height: 844 },
+  ]) {
+    await page.setViewportSize(size);
+    await openStep(page, "getting-ready");
+    await expect(page.getByRole("heading", { name: /Hang tight/ })).toBeVisible();
+    await page.waitForLoadState("load");
+    expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBe(size.height);
+  }
+});
 
 test("the first step offers connecting X and skipping ahead", async ({ page }) => {
   await openStep(page, "connect-x");
@@ -65,10 +87,20 @@ test("correcting a field clears its own message", async ({ page }) => {
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText("Enter your date of birth as MM/DD/YYYY")).toBeVisible();
 
-  await page.getByPlaceholder("MM/DD/YYYY").fill("09/10/2004");
+  await fillBirthdate(page, "09/10/2004");
 
   await expect(page.getByText("Enter your date of birth as MM/DD/YYYY")).toHaveCount(0);
   await expect(page.getByText("Country required")).toBeVisible();
+});
+
+test("an incorrect date is flagged on leaving the field, before Continue", async ({ page }) => {
+  await openStep(page, "basic-info");
+  await fillBirthdate(page, "09/10/2020");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await page.keyboard.press("Tab");
+
+  await expect(page.getByRole("alert")).toHaveText(/You must be at least/);
 });
 
 test("the preview fills in as the creator types", async ({ page }, testInfo) => {
@@ -76,7 +108,7 @@ test("the preview fills in as the creator types", async ({ page }, testInfo) => 
   const preview = page.getByRole("article", { name: "Profile preview" });
   await expect(preview.getByText("Zahra Wibisana")).toBeVisible();
 
-  await page.getByPlaceholder("MM/DD/YYYY").fill("09/10/2004");
+  await fillBirthdate(page, "09/10/2004");
   await page.getByText("Select country", { exact: true }).click();
   await page.getByRole("option", { name: "United States" }).click();
 
@@ -89,7 +121,7 @@ test("the preview fills in as the creator types", async ({ page }, testInfo) => 
 
 test("saving basic info sends the date as a timestamp and moves on", async ({ page }) => {
   await openStep(page, "basic-info");
-  await page.getByPlaceholder("MM/DD/YYYY").fill("09/10/2004");
+  await fillBirthdate(page, "09/10/2004");
   await page.getByText("Select country", { exact: true }).click();
   await page.getByRole("option", { name: "United States" }).click();
   await page.getByText("Select one or more languages").click();
@@ -113,13 +145,76 @@ test("saving basic info sends the date as a timestamp and moves on", async ({ pa
   ]);
 });
 
-test("an empty content step reports both selections", async ({ page }) => {
+test("required onboarding fields are marked and optional ones are not", async ({ page }) => {
+  // The marker is aria-hidden, so it is not in any accessible name. Reading the
+  // label elements is the only way to see what a creator actually sees.
+  await openStep(page, "basic-info");
+  await expect(page.locator("label")).toHaveText([
+    "Date of birth*",
+    "Country of residence*",
+    "Languages*",
+  ]);
+
+  await openStep(page, "content");
+  await expect(page.locator("label")).toHaveText([
+    "Niches*",
+    "Skills*",
+    "How many followers do you have on X?*",
+  ]);
+
+  // Every portfolio link is optional, so none of them carry a marker.
+  await openStep(page, "portfolio");
+  await expect(page.locator("label")).toHaveText(["GitHub Profile", "LinkedIn Profile"]);
+});
+
+test("an empty content step reports every selection", async ({ page }) => {
   await openStep(page, "content");
 
   await page.getByRole("button", { name: "Continue" }).click();
 
   await expect(page.getByText("Select at least one niche")).toBeVisible();
   await expect(page.getByText("Select at least one skill")).toBeVisible();
+  await expect(page.getByText("Select your follower range")).toBeVisible();
+  // Nothing was saved, so a half-filled step cannot move on.
+  expect(await page.evaluate(() => window.onboardingFixture.calls)).toEqual([]);
+  expect(await page.evaluate(() => window.onboardingFixture.pushes)).toEqual([]);
+});
+
+test("the preview shows the follower range as soon as it is chosen", async ({ page }) => {
+  await openStep(page, "content");
+  const preview = page.getByRole("article", { name: "Profile preview" });
+  await expect(preview.getByText(/followers/)).toHaveCount(0);
+
+  await page.getByRole("combobox", { name: "How many followers do you have on X?" }).click();
+  await page.getByRole("option", { name: "10K–50K" }).click();
+
+  // The range reads as a sentence, not a bare number: the preview's icons are
+  // decorative, so "10K–50K" on its own would say nothing to a screen reader.
+  await expect(preview.getByText("10K–50K followers")).toBeVisible();
+});
+
+test("the content step saves the follower range alongside niches and skills", async ({ page }) => {
+  await openStep(page, "content");
+  await page.getByRole("combobox", { name: "Niches", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Generative AI & LLMs" }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("combobox", { name: "Skills", exact: true }).click();
+  await page.getByRole("checkbox", { name: "Python" }).click();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("combobox", { name: "How many followers do you have on X?" }).click();
+  await page.getByRole("option", { name: "10K–50K" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
+
+  expect(await page.evaluate(() => window.onboardingFixture.calls)).toEqual([
+    {
+      name: "creators:update",
+      args: { niches: ["generative-ai"], skills: ["python"], followerRange: "10k-50k" },
+    },
+  ]);
+  expect(await page.evaluate(() => window.onboardingFixture.pushes)).toEqual([
+    "/onboarding/portfolio",
+  ]);
 });
 
 test("a portfolio link that isn't a URL blocks the save", async ({ page }) => {

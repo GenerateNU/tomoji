@@ -141,6 +141,8 @@ function BreadcrumbCrumb({
       </a>
     );
   }
+  // Without a destination it's a label, not a control.
+  if (!onClick) return <span className={classes}>{content}</span>;
   return (
     <button type="button" onClick={onClick} className={cn(classes, "cursor-pointer")}>
       {content}

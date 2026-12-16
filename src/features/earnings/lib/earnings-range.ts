@@ -36,6 +36,17 @@ export function rangeStarts(
   };
 }
 
+/**
+ * A rolling window of `days` ending today, for queries that compare it with the
+ * window before (Home's posts card). Both start at local midnight; days are
+ * counted on the calendar, so a daylight-saving change can't shift them off it.
+ */
+export function lastDaysStarts(days: number, now: Date): { from: number; previousFrom: number } {
+  const daysAgo = (count: number) =>
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() - count).getTime();
+  return { from: daysAgo(days), previousFrom: daysAgo(2 * days) };
+}
+
 /** The change from `previous` to `current` in percent, or null when there's nothing to compare. */
 export function percentChange(current: number, previous: number | null): number | null {
   if (previous === null || previous === 0) return null;
@@ -44,4 +55,14 @@ export function percentChange(current: number, previous: number | null): number 
 
 export function formatPercent(value: number): string {
   return `${Math.abs(value).toLocaleString("en-US", { maximumFractionDigits: 1 })}%`;
+}
+
+/**
+ * A percentage change as Home's trend tags show it, e.g. "+12%" or "−47.4%",
+ * with the direction for screen readers and the tag's tone. Matches `StatTile`'s
+ * `trend` shape. No change counts as up.
+ */
+export function formatChange(change: number): { text: string; direction: "up" | "down" } {
+  const direction = change >= 0 ? "up" : "down";
+  return { text: `${direction === "up" ? "+" : "−"}${formatPercent(change)}`, direction };
 }

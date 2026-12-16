@@ -1,24 +1,24 @@
-import { cn } from "@/lib/utils";
+"use client";
 
-const SIZES = {
-  xs: "size-5.5 rounded-xs text-body-xs",
-  sm: "size-8 rounded-sm text-body-sm",
-} as const;
+import type { Id } from "@convex/_generated/dataModel";
+import { CompanyAvatar as DesignSystemCompanyAvatar } from "@/components/ui/avatar";
+import { useCompanyLogo } from "@/hooks/use-company-logo";
 
 /**
- * Placeholder company mark from the design: a gray square with the first
- * letter of the name, until companies have logos on the feed.
+ * The company mark on opportunity cards, rows, and the modal: the design
+ * system's 24px company avatar, showing the company's logo and falling back to
+ * the first letter of its name while it loads or when there is none. Hidden
+ * from screen readers because the company name always sits beside it.
  */
-export function CompanyAvatar({ name, size }: { name: string; size: keyof typeof SIZES }) {
+export function CompanyAvatar({ name, mediaId }: { name: string; mediaId?: Id<"mediaUploads"> }) {
+  const logo = useCompanyLogo(mediaId);
   return (
-    <span
-      aria-hidden
-      className={cn(
-        "flex shrink-0 items-center justify-center bg-gray-50 font-medium text-gray-700",
-        SIZES[size],
-      )}
-    >
-      {name.slice(0, 1).toUpperCase()}
+    <span aria-hidden className="flex shrink-0">
+      <DesignSystemCompanyAvatar
+        size={24}
+        src={logo.url}
+        initials={name.slice(0, 1).toUpperCase()}
+      />
     </span>
   );
 }

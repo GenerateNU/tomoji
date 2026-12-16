@@ -14,6 +14,7 @@ import {
   requireRole,
   requireUser,
   setUserActive,
+  splitFullName,
   syncMembership,
   upsertUser,
 } from "../../models/users";
@@ -1594,5 +1595,172 @@ describe("the Tomoji staff org", () => {
     await seedUser(t, { subject: "staff6", org: { id: "org_acme" } });
 
     expect(await requireSeededUser(t, "staff6")).toMatchObject({ role: "company" });
+  });
+});
+
+describe("splitFullName", () => {
+  test.each([
+    { name: "  Ada   Lovelace  ", expected: { firstName: "Ada", lastName: "Lovelace" } },
+    { name: "Ada Augusta King", expected: { firstName: "Ada", lastName: "Augusta King" } },
+    { name: "Cher", expected: { firstName: "Cher", lastName: "" } },
+  ])("splits $name into $expected", ({ name, expected }) => {
+    expect(splitFullName(name)).toEqual(expected);
+  });
+
+  test.each([
+    { label: "whitespace-only", name: " \t\n ", reason: "name_blank" },
+    { label: "over 100 characters", name: "a".repeat(101), reason: "name_too_long" },
+  ])("rejects a $label name", async ({ name, reason }) => {
+    await expectApiError(async () => splitFullName(name), "invalid_state", reason);
+  });
+});
+
+describe("membership ordering", () => {
+  const day = (n: number) => Date.UTC(2026, 11, n);
+
+  async function sync(
+    t: TestConvex,
+    subject: string,
+    membership: {
+      id: string;
+      at: number;
+      status?: string;
+      role?: "admin" | "member";
+      orgId?: string;
+      orgName?: string;
+    },
+  ) {
+    await t.run(async (ctx) => {
+      await syncMembership(ctx, {
+        workosUserId: subject,
+        organizationId: membership.orgId ?? "org_acme",
+        organizationName: membership.orgName ?? "Acme",
+        role: membership.role ?? "admin",
+        status: membership.status ?? "active",
+        workosMembershipId: membership.id,
+        workosUpdatedAt: membership.at,
+      });
+    });
+  }
+
+  async function end(
+    t: TestConvex,
+    subject: string,
+    membership: { id: string; at?: number; deleted: boolean; orgId?: string },
+  ) {
+    await t.run(async (ctx) => {
+      await removeMembership(ctx, {
+        workosUserId: subject,
+        organizationId: membership.orgId ?? "org_acme",
+        workosMembershipId: membership.id,
+        workosUpdatedAt: membership.at,
+        deleted: membership.deleted,
+      });
+    });
+  }
+
+  /** The user's membership rows, oldest first. */
+  async function rowsOf(t: TestConvex, subject: string) {
+    return await t.run(async (ctx) => {
+      const user = await requireSeededUserInCtx(ctx, subject);
+      return await ctx.db
+        .query("companyUsers")
+        .withIndex("by_userId", (q) => q.eq("userId", user._id))
+        .collect();
+    });
+  }
+
+  async function onlyRow(t: TestConvex, subject: string) {
+    const rows = await rowsOf(t, subject);
+    expect(rows).toHaveLength(1);
+    return rows[0]!;
+  }
+
+  test("a deleted membership stays removed when the same membership later arrives active", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "ord_dead" });
+    await sync(t, "ord_dead", { id: "om_x", at: day(2) });
+    await end(t, "ord_dead", { id: "om_x", at: day(3), deleted: true });
+
+    await sync(t, "ord_dead", { id: "om_x", at: day(9) });
+
+    expect(await onlyRow(t, "ord_dead")).toMatchObject({ isActive: false });
+  });
+
+  test("a new membership id with a newer timestamp rejoins after a delete", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "ord_rejoin" });
+    await sync(t, "ord_rejoin", { id: "om_x", at: day(2) });
+    await end(t, "ord_rejoin", { id: "om_x", at: day(3), deleted: true });
+
+    await sync(t, "ord_rejoin", { id: "om_y", at: day(9), role: "member" });
+
+    const row = await onlyRow(t, "ord_rejoin");
+    expect(row).toMatchObject({
+      isActive: true,
+      role: "member",
+      workosMembershipId: "om_y",
+      workosUpdatedAt: day(9),
+    });
+    expect(row.workosMembershipDeleted).toBeFalsy();
+  });
+
+  test("a delete of a newer membership id keeps a late active event for it out", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "ord_new_id_delete" });
+    await sync(t, "ord_new_id_delete", { id: "om_x", at: day(1) });
+    await end(t, "ord_new_id_delete", { id: "om_x", at: day(1), deleted: true });
+
+    await end(t, "ord_new_id_delete", { id: "om_y", at: day(3), deleted: true });
+    await sync(t, "ord_new_id_delete", { id: "om_y", at: day(2) });
+
+    expect(await onlyRow(t, "ord_new_id_delete")).toMatchObject({
+      isActive: false,
+      workosMembershipId: "om_y",
+      workosMembershipDeleted: true,
+    });
+  });
+
+  test("an end event advances the timestamp of an already inactive membership", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "ord_inactive_advance" });
+    await sync(t, "ord_inactive_advance", { id: "om_x", at: day(1) });
+    await sync(t, "ord_inactive_advance", { id: "om_x", at: day(3), status: "inactive" });
+    await sync(t, "ord_inactive_advance", { id: "om_x", at: day(5), status: "inactive" });
+
+    await sync(t, "ord_inactive_advance", { id: "om_x", at: day(4) });
+
+    expect(await onlyRow(t, "ord_inactive_advance")).toMatchObject({
+      isActive: false,
+      workosUpdatedAt: day(5),
+    });
+  });
+
+  test("a row that predates the ordering fields accepts an event and records them", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "ord_legacy", org: { id: "org_acme", role: "member" } });
+
+    await sync(t, "ord_legacy", { id: "om_x", at: day(2), role: "admin" });
+
+    expect(await onlyRow(t, "ord_legacy")).toMatchObject({
+      role: "admin",
+      workosMembershipId: "om_x",
+      workosUpdatedAt: day(2),
+    });
+  });
+
+  test("a stale event for a former company is a no-op while the user is active elsewhere", async () => {
+    const t = convexTest(schema, modules);
+    await seedUser(t, { subject: "ord_elsewhere" });
+    await sync(t, "ord_elsewhere", { id: "om_a", at: day(2), orgId: "org_a", orgName: "Alpha" });
+    await end(t, "ord_elsewhere", { id: "om_a", at: day(3), deleted: true, orgId: "org_a" });
+    await sync(t, "ord_elsewhere", { id: "om_b", at: day(4), orgId: "org_b", orgName: "Beta" });
+
+    await sync(t, "ord_elsewhere", { id: "om_a", at: day(5), orgId: "org_a", orgName: "Alpha" });
+
+    const rows = await rowsOf(t, "ord_elsewhere");
+    expect(rows).toHaveLength(2);
+    expect(rows.filter((row) => row.isActive)).toHaveLength(1);
+    expect(await requireSeededUser(t, "ord_elsewhere")).toMatchObject({ isActive: true });
   });
 });

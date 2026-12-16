@@ -139,6 +139,9 @@ async function fillDemoProfile(ctx: MutationCtx, creatorId: Id<"creators">, now:
     countryOfResidence: "US",
     followerRange: "10k-50k",
     dateOfBirth: Date.UTC(1998, 4, 16),
+    githubLink: "https://example.com/github/tomoji-demo",
+    linkedinLink: "https://example.com/linkedin/tomoji-demo",
+    additionalLinks: ["https://example.com/tomoji-demo"],
     onboardingCompletedAt: now,
   });
   return { niches, skills, followerRange: "10k-50k" as const };
@@ -299,6 +302,61 @@ async function seedOpportunity(
   return { opportunityId, deliverableId, reviewCriteria };
 }
 
+/**
+ * The demo creator's two posts. The second went up long after the first, so the
+ * older weeks of the activity grid have one post behind them and the recent
+ * weeks have two. That gap is what makes the per-post average read differently
+ * from the day's total.
+ */
+const demoPosts = [
+  {
+    slug: "launch-recap",
+    task: "Share the finished prototype",
+    days: 84,
+    views: 12_500,
+    likes: 430,
+    comments: 24,
+    reposts: 61,
+    quotes: 9,
+    unread: [61, 60, 23],
+  },
+  {
+    slug: "behind-the-build",
+    task: "Show how it came together",
+    days: 35,
+    views: 4_200,
+    likes: 190,
+    comments: 11,
+    reposts: 27,
+    quotes: 4,
+    unread: [12],
+  },
+] as const;
+
+type DemoPost = (typeof demoPosts)[number];
+
+/**
+ * A daily reading history for a demo post: fast early growth that tapers off,
+ * with a few days missing so the activity grid shows what an unread day looks
+ * like next to a quiet one. Deterministic, so reseeding writes the same rows.
+ *
+ * These are display evidence only. The demo posts have no earnings clock, so
+ * nothing here is payable; see the note in the seed test.
+ */
+function demoViewReadings(now: number, post: DemoPost): { observedAt: number; views: number }[] {
+  const curve = (elapsed: number) => 1 - Math.exp(-3.2 * elapsed);
+  const readings = [];
+  for (let daysAgo = post.days; daysAgo >= 0; daysAgo -= 1) {
+    if (post.unread.includes(daysAgo as never)) continue;
+    const share = curve((post.days - daysAgo) / post.days) / curve(1);
+    readings.push({
+      observedAt: now - daysAgo * dayMs,
+      views: Math.round(post.views * share),
+    });
+  }
+  return readings;
+}
+
 /** The records one scenario created, for notifications that point at them. */
 type ScenarioRecords = {
   title: string;
@@ -448,23 +506,56 @@ async function seedScenario(
   }
 
   if (scenario.stage === "posted") {
-    // Explicitly synthetic: the status and metrics are examples, not fetched from X.
-    const postId = await ctx.db.insert("posts", {
-      submissionId,
-      campaignId: campaign._id,
-      url: "https://tomoji-seed.example/posts/launch-recap",
-      xPostId: `fixture-${submissionId}`,
-      isActive: true,
-      isVerified: true,
-      captionCheck: "match",
-      postedAt: now,
-      views: 12_500,
-      viewsUpdatedAt: now,
-      likes: 430,
-      comments: 24,
-      reposts: 61,
-      quotes: 9,
-    });
+    // Explicitly synthetic: the statuses and metrics are examples, not fetched from X.
+    let postId: Id<"posts"> | undefined;
+    for (const [index, demo] of demoPosts.entries()) {
+      // The first post hangs off the scenario's own submission; each later one
+      // needs its own deliverable, since a submission carries a single post.
+      let postSubmissionId = submissionId;
+      if (index > 0) {
+        const extraDeliverableId = await ctx.db.insert("deliverables", {
+          opportunityId,
+          createdBy: campaign.createdBy,
+          title: demo.task,
+          description: `${demo.task}. Keep the walkthrough under one minute.`,
+          reviewCriteria,
+        });
+        postSubmissionId = await ctx.db.insert("submissions", {
+          ...draft,
+          ...review,
+          deliverableId: extraDeliverableId,
+          status: "approved",
+        });
+      }
+      const demoPostId = await ctx.db.insert("posts", {
+        submissionId: postSubmissionId,
+        campaignId: campaign._id,
+        creatorId: creator._id,
+        url: `https://tomoji-seed.example/posts/${demo.slug}`,
+        xPostId: `fixture-${postSubmissionId}`,
+        isActive: true,
+        isVerified: true,
+        captionCheck: "match",
+        postedAt: now - demo.days * dayMs,
+        views: demo.views,
+        viewsUpdatedAt: now,
+        likes: demo.likes,
+        comments: demo.comments,
+        reposts: demo.reposts,
+        quotes: demo.quotes,
+      });
+      postId ??= demoPostId;
+      // Gives the creator's activity grid a history to draw.
+      for (const reading of demoViewReadings(now, demo)) {
+        await ctx.db.insert("postViewSnapshots", {
+          postId: demoPostId,
+          ...reading,
+          sourceKey: `demo-metrics:${demo.slug}:${reading.observedAt}`,
+          receivedAt: reading.observedAt,
+        });
+      }
+    }
+    if (postId === undefined) throw new Error("demoPosts must not be empty");
     await createPayout(ctx, {
       assignmentId,
       postId,
@@ -830,7 +921,6 @@ export const run = internalMutation({
       description: "A collection of creator tutorials for the Northstar Studio launch.",
       status: "open",
       budgetCents: 900_000,
-      startsAt: now - dayMs,
     });
     const demoProfile = await seedDemoProfile(ctx, now);
     const signals = isSyntheticCreator
@@ -954,17 +1044,213 @@ const MORE_FORMATS = [
   "deep dive",
 ] as const;
 
-/** Ensures the seed campaign has at least count additional briefs for pagination tests. */
+const METRICS_PAYOUT_DAYS = [7, 14, 21, 28, 30];
+
+/** Deterministic per-index shape of a display-only post, so reruns and tests agree. */
+function metricsPostSpec(index: number) {
+  const days = 6 + ((index * 7) % 35);
+  const totalViews = 2_000 + ((index * 3_571) % 18_000);
+  const curveDays = Math.min(days, 30);
+  const counters = (day: number) => {
+    const views = Math.floor(totalViews * (Math.min(day, curveDays) / curveDays) ** 1.35);
+    return {
+      views,
+      likes: Math.floor(views * 0.031),
+      comments: Math.floor(views * 0.004),
+      reposts: Math.floor(views * 0.006),
+      quotes: Math.floor(views * 0.0012),
+    };
+  };
+  // Some days have no X reading, so the charts show gaps; never the first or last day.
+  const isUnreadDay = (day: number) => day !== 0 && day !== days && (day + index) % 9 === 4;
+  return { days, counters, isUnreadDay };
+}
+
+/**
+ * Adds one completed, display-only post with daily view and engagement history and
+ * backdated approved payouts. It carries no earnings evidence (no firstVerifiedAt,
+ * earnings clock, schedule or calculations), so the X sync and earnings ignore it.
+ */
+async function seedMetricsPost(
+  ctx: MutationCtx,
+  campaign: SeedCampaign,
+  creatorId: Id<"creators">,
+  approvedBy: Id<"users">,
+  index: number,
+  now: number,
+) {
+  const { days, counters, isUnreadDay } = metricsPostSpec(index);
+  const { topic, niches, skills } = MORE_TOPICS[index % MORE_TOPICS.length];
+  const title = `[Posts] ${topic}: post ${index + 1}`;
+  const postedAt = now - days * dayMs;
+  const description = `A post about ${topic.toLowerCase()} for developers.`;
+  const { opportunityId, deliverableId } = await seedOpportunity(
+    ctx,
+    campaign,
+    {
+      title,
+      description,
+      deadline: Math.ceil((postedAt + 21 * dayMs) / HALF_HOUR_MS) * HALF_HOUR_MS,
+      isGated: false,
+      usesAiReviewDefault: false,
+    },
+    {
+      task: `Post about ${topic.toLowerCase()}`,
+      niches: [...niches],
+      skills: [...skills],
+    },
+  );
+  await ctx.db.patch("opportunities", opportunityId, { status: "closed", numFilledSlots: 1 });
+  await ctx.db.insert("applications", {
+    opportunityId,
+    creatorId,
+    companyId: campaign.companyId,
+    note: "I make short tutorials for designers who code.",
+    status: "accepted",
+    statusLastUpdatedAt: postedAt,
+    offerExpiresAt: Math.ceil((postedAt + 2 * dayMs) / HALF_HOUR_MS) * HALF_HOUR_MS,
+    offerAcceptedAt: postedAt,
+  });
+  const scope = { creatorId, companyId: campaign.companyId, campaignId: campaign._id };
+  const assignmentId = await ctx.db.insert("assignments", {
+    ...scope,
+    ...compensation,
+    opportunityId,
+    usesAiReview: false,
+    status: "completed",
+  });
+  const submissionId = await ctx.db.insert("submissions", {
+    assignmentId,
+    deliverableId,
+    usesAiReview: false,
+    draftDescription: "A one-minute walkthrough with a finished example.",
+    caption: demoCaption,
+    status: "approved",
+    reviewerType: "companyUser",
+    reviewedBy: campaign.createdBy,
+    reviewedAt: postedAt,
+  });
+
+  const observedDays: number[] = [];
+  for (let day = 0; day <= days; day++) if (!isUnreadDay(day)) observedDays.push(day);
+  const lastObservedAt = Math.min(postedAt + days * dayMs, now);
+  const postId = await ctx.db.insert("posts", {
+    submissionId,
+    campaignId: campaign._id,
+    creatorId,
+    url: `https://tomoji-seed.example/posts/metrics-${index}`,
+    xPostId: `fixture-${submissionId}`,
+    isActive: true,
+    isVerified: true,
+    captionCheck: "match",
+    postedAt,
+    viewsUpdatedAt: lastObservedAt,
+    ...counters(days),
+  });
+  for (const day of observedDays) {
+    const observedAt = Math.min(postedAt + day * dayMs, now);
+    const sourceKey = `demo-metrics:metrics-${index}:${observedAt}`;
+    const values = counters(day);
+    await ctx.db.insert("postViewSnapshots", {
+      postId,
+      observedAt,
+      views: values.views,
+      sourceKey,
+      receivedAt: observedAt,
+    });
+    await ctx.db.insert("postMetricSnapshots", {
+      postId,
+      observedAt,
+      sourceKey,
+      receivedAt: observedAt,
+      ...values,
+    });
+  }
+
+  const boundaries = days < 7 ? [days] : METRICS_PAYOUT_DAYS.filter((day) => day <= days);
+  let previousViews = 0;
+  let previousDay = 0;
+  let paidSoFar = 0;
+  for (const [periodIndex, day] of boundaries.entries()) {
+    const cutoffViews = counters(day).views;
+    const fixed = periodIndex === 0 ? compensation.fixedFeeCents : 0;
+    const variable = Math.round(
+      ((cutoffViews - previousViews) * compensation.cpmRateCents) / 1_000,
+    );
+    const amount = Math.max(
+      1,
+      Math.min(fixed + variable, compensation.paymentCapCents - paidSoFar),
+    );
+    const at = Math.min(postedAt + day * dayMs, now);
+    await ctx.db.insert("payouts", {
+      ...scope,
+      assignmentId,
+      deliverableId,
+      postId,
+      sourceKey: `demo-metrics-period-${periodIndex}`,
+      amount,
+      currency: "usd",
+      earningPeriod: { startsAt: postedAt + previousDay * dayMs, endsAt: at },
+      reviewRequestedAt: at,
+      approvalDueAt: at + 3 * dayMs,
+      approvalStatus: "approved",
+      approvedAt: at,
+      approvalSource: "company",
+      approvedBy,
+      paymentStatus: "transferred",
+      transferredAt: at,
+    });
+    paidSoFar += amount;
+    previousViews = cutoffViews;
+    previousDay = day;
+  }
+}
+
+/**
+ * The email of the creator the demo was seeded for, so a follow-up run without
+ * explicit accounts extends the existing demo instead of conflicting with it.
+ * Undefined when no demo exists, leaving account selection to seedWorkspace.
+ */
+async function demoCreatorEmail(ctx: MutationCtx): Promise<string | undefined> {
+  const all = await ctx.db.query("campaigns").take(campaignReadLimit);
+  if (all.length === campaignReadLimit)
+    throw apiError("invalid_state", { reason: "too_many_campaigns_to_seed" });
+  for (const campaign of all) {
+    if (campaign.title !== demoCampaignTitle) continue;
+    const assignment = await ctx.db
+      .query("assignments")
+      .withIndex("by_campaignId", (q) => q.eq("campaignId", campaign._id))
+      .first();
+    const creator = assignment && (await ctx.db.get("creators", assignment.creatorId));
+    const user = creator && (await ctx.db.get("users", creator.userId));
+    if (user) return user.email;
+  }
+  return undefined;
+}
+
+/**
+ * Ensures the seed campaign has at least count additional briefs for pagination tests,
+ * and, when posts is given, that many inert completed posts with metric history.
+ */
 export const more = internalMutation({
-  args: { ...seedAccounts, count: v.optional(v.number()) },
-  returns: v.object({ added: v.number() }),
+  args: { ...seedAccounts, count: v.optional(v.number()), posts: v.optional(v.number()) },
+  returns: v.object({ added: v.number(), postsAdded: v.optional(v.number()) }),
   handler: async (ctx, args) => {
     requireDevSeed();
-    const { campaign } = await seedWorkspace(ctx, args);
-    if (campaign?.status !== "open") throw apiError("invalid_state", { reason: "run_seed_first" });
-    const count = args.count ?? 30;
-    if (!Number.isInteger(count) || count < 1 || count > 100)
+    const count = args.count ?? (args.posts === undefined ? 30 : 0);
+    const minCount = args.posts === undefined ? 1 : 0;
+    if (!Number.isInteger(count) || count < minCount || count > 100)
       throw apiError("invalid_state", { reason: "invalid_seed_catalog_count" });
+    if (
+      args.posts !== undefined &&
+      (!Number.isInteger(args.posts) || args.posts < 1 || args.posts > 20)
+    )
+      throw apiError("invalid_state", { reason: "invalid_seed_post_count" });
+    const { campaign, creator, admin } = await seedWorkspace(ctx, {
+      ...args,
+      creatorEmail: args.creatorEmail ?? (await demoCreatorEmail(ctx)),
+    });
+    if (campaign?.status !== "open") throw apiError("invalid_state", { reason: "run_seed_first" });
     const catalog = await ctx.db
       .query("opportunities")
       .withIndex("by_campaignId_and_status", (q) => q.eq("campaignId", campaign._id))
@@ -998,7 +1284,16 @@ export const more = internalMutation({
       );
       added++;
     }
-    return { added };
+    if (args.posts === undefined) return { added };
+    const now = Date.now();
+    let postsAdded = 0;
+    for (let index = 0; index < args.posts; index++) {
+      const { topic } = MORE_TOPICS[index % MORE_TOPICS.length];
+      if (titles.has(`[Posts] ${topic}: post ${index + 1}`)) continue;
+      await seedMetricsPost(ctx, campaign, creator._id, admin.userId, index, now);
+      postsAdded++;
+    }
+    return { added, postsAdded };
   },
 });
 
@@ -1119,6 +1414,22 @@ export const clearDemo = internalMutation({
               .collect();
             for (const row of postDisputes) removed.disputes.add(row._id);
             await drop("disputes", postDisputes);
+            // The demo post carries a seeded reading history; without this the
+            // rows outlive the post they describe.
+            await drop(
+              "postViewSnapshots",
+              await ctx.db
+                .query("postViewSnapshots")
+                .withIndex("by_postId_and_observedAt", (q) => q.eq("postId", postId))
+                .collect(),
+            );
+            await drop(
+              "postMetricSnapshots",
+              await ctx.db
+                .query("postMetricSnapshots")
+                .withIndex("by_postId_and_observedAt", (q) => q.eq("postId", postId))
+                .collect(),
+            );
           }
           await drop("posts", posts);
         }
@@ -1584,7 +1895,6 @@ export const seedReviewQueue = internalMutation({
         description: plan.description,
         status: "open",
         budgetCents: 500_000,
-        startsAt: now - 30 * dayMs,
       });
       const deadline =
         Math.ceil((now + (14 + campaignIndex) * dayMs) / HALF_HOUR_MS) * HALF_HOUR_MS;

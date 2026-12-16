@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import schema from "../schema";
 import { seedOneSubmission, seedOperator, type TestConvex } from "./helpers";
@@ -14,6 +14,29 @@ async function seedPost(t: TestConvex) {
     url: "https://x.com/creator/status/1843000000000000001",
   });
   return { fixture, postId };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+/** Answers the single-post lookup the verify action makes. */
+function stubPublished() {
+  vi.stubEnv("X_BEARER_TOKEN", "fixture-token");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(
+      Response.json({
+        data: {
+          id: "1843000000000000001",
+          text: "Shipped it",
+          author_id: "100",
+          created_at: new Date("2026-03-04T10:00:00.000Z").toISOString(),
+        },
+      }),
+    ),
+  );
 }
 
 function expectPublicPost(post: object) {
@@ -67,7 +90,8 @@ test("verification and replacement responses omit internal earnings state", asyn
   const t = convexTest(schema, modules);
   const { fixture, postId } = await seedPost(t);
   const asOperator = await seedOperator(t, "post-mutation-operator");
-  const verified = await asOperator.mutation(api.posts.verify, { postId, postedAt: Date.now() });
+  stubPublished();
+  const verified = await asOperator.action(api.posts.verify, { postId });
   expect(verified).toMatchObject({ isVerified: true });
   expectPublicPost(verified);
   const unverified = await asOperator.mutation(api.posts.unverify, { postId });

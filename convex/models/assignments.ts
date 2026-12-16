@@ -500,7 +500,8 @@ const ASSIGNMENT_SEARCH_SCAN_LIMIT = 200;
 const ASSIGNMENT_SEARCH_RESULT_LIMIT = 20;
 
 export const creatorAssignmentSearch = v.object({
-  companyName: v.optional(v.string()),
+  search: v.optional(v.string()),
+  companyId: v.optional(v.id("companies")),
 });
 
 /** A creator's assignment, labeled for a picker. */
@@ -508,7 +509,11 @@ export const creatorAssignmentOption = v.object({
   assignmentId: v.id("assignments"),
   companyId: v.id("companies"),
   companyName: v.string(),
+  companyLogoMediaId: v.optional(v.id("mediaUploads")),
   opportunityTitle: v.string(),
+  // The first deliverable's title, which the creator's Assignments page shows
+  // as the assignment's name.
+  deliverableTitle: v.optional(v.string()),
   status: assignmentStatus,
 });
 export type CreatorAssignmentOption = Infer<typeof creatorAssignmentOption>;
@@ -517,9 +522,9 @@ export type CreatorAssignmentOption = Infer<typeof creatorAssignmentOption>;
 export async function searchCreatorAssignments(
   ctx: QueryCtx,
   creatorId: Id<"creators">,
-  companyName: string | undefined,
+  { search, companyId }: Infer<typeof creatorAssignmentSearch>,
 ): Promise<CreatorAssignmentOption[]> {
-  const needle = companyName?.trim().toLowerCase() ?? "";
+  const needle = search?.trim().toLowerCase() ?? "";
   const streams = [...PHASE_STATUSES.current, ...PHASE_STATUSES.past].map((status) =>
     stream(ctx.db, schema)
       .query("assignments")
@@ -532,21 +537,89 @@ export async function searchCreatorAssignments(
     ASSIGNMENT_SEARCH_SCAN_LIMIT,
   );
 
-  const companyNames = new Map<Id<"companies">, string | null>();
+  const companies = new Map<Id<"companies">, Doc<"companies"> | null>();
   const options: CreatorAssignmentOption[] = [];
   for (const assignment of assignments) {
-    if (!companyNames.has(assignment.companyId)) {
-      const company = await ctx.db.get("companies", assignment.companyId);
-      companyNames.set(assignment.companyId, company?.name ?? null);
+    if (companyId !== undefined && assignment.companyId !== companyId) continue;
+    if (!companies.has(assignment.companyId)) {
+      companies.set(assignment.companyId, await ctx.db.get("companies", assignment.companyId));
     }
-    const name = companyNames.get(assignment.companyId);
-    if (name == null || !name.toLowerCase().includes(needle)) continue;
+    const company = companies.get(assignment.companyId);
+    if (company == null) continue;
+    const name = company.name;
     const opportunity = await ctx.db.get("opportunities", assignment.opportunityId);
     if (opportunity === null) continue;
+    const matches =
+      name.toLowerCase().includes(needle) || opportunity.title.toLowerCase().includes(needle);
+    if (!matches) continue;
+    const deliverable = await ctx.db
+      .query("deliverables")
+      .withIndex("by_opportunityId", (q) => q.eq("opportunityId", opportunity._id))
+      .first();
     options.push({
       assignmentId: assignment._id,
       companyId: assignment.companyId,
       companyName: name,
+      ...(company.profilePictureMediaId === undefined
+        ? {}
+        : { companyLogoMediaId: company.profilePictureMediaId }),
+      opportunityTitle: opportunity.title,
+      ...(deliverable === null ? {} : { deliverableTitle: deliverable.title }),
+      status: assignment.status,
+    });
+    if (options.length === ASSIGNMENT_SEARCH_RESULT_LIMIT) break;
+  }
+  return options;
+}
+
+export const companyAssignmentSearch = v.object({
+  creatorName: v.optional(v.string()),
+});
+
+/** A company's assignment, labeled with its creator for a picker. */
+export const companyAssignmentOption = v.object({
+  assignmentId: v.id("assignments"),
+  creatorId: v.id("creators"),
+  creatorName: v.string(),
+  opportunityTitle: v.string(),
+  status: assignmentStatus,
+});
+export type CompanyAssignmentOption = Infer<typeof companyAssignmentOption>;
+
+/** See `assignments.searchForCompany`. */
+export async function searchCompanyAssignments(
+  ctx: QueryCtx,
+  companyId: Id<"companies">,
+  name: string | undefined,
+): Promise<CompanyAssignmentOption[]> {
+  const needle = name?.trim().toLowerCase() ?? "";
+  const streams = [...PHASE_STATUSES.current, ...PHASE_STATUSES.past].map((status) =>
+    stream(ctx.db, schema)
+      .query("assignments")
+      .withIndex("by_companyId_and_status", (q) =>
+        q.eq("companyId", companyId).eq("status", status),
+      )
+      .order("desc"),
+  );
+  const assignments = await mergedStream(streams, ["_creationTime"]).take(
+    ASSIGNMENT_SEARCH_SCAN_LIMIT,
+  );
+
+  const creatorNames = new Map<Id<"creators">, string>();
+  const options: CompanyAssignmentOption[] = [];
+  for (const assignment of assignments) {
+    let fullName = creatorNames.get(assignment.creatorId);
+    if (fullName === undefined) {
+      fullName = await creatorName(ctx, assignment.creatorId);
+      creatorNames.set(assignment.creatorId, fullName);
+    }
+    if (fullName === "" || !fullName.toLowerCase().includes(needle)) continue;
+    const opportunity = await ctx.db.get("opportunities", assignment.opportunityId);
+    if (opportunity === null) continue;
+    options.push({
+      assignmentId: assignment._id,
+      creatorId: assignment.creatorId,
+      creatorName: fullName,
       opportunityTitle: opportunity.title,
       status: assignment.status,
     });

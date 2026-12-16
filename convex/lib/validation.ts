@@ -35,3 +35,11 @@ export function optionalNonBlank(
   if (value === undefined || value.trim() === "") return undefined;
   return requireNonBlank(value, field, maxLength);
 }
+
+/**
+ * A cheap shape check: one `@`, no whitespace, and a dot in the domain. WorkOS
+ * is the real validator; this only keeps obvious typos from costing a request.
+ */
+export function isEmailAddress(value: string): boolean {
+  return /^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(value);
+}

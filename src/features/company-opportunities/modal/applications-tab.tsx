@@ -56,7 +56,13 @@ export function ApplicationsTab({ isGated, results, status, loadMore, now }: App
 
   return (
     <div className="flex flex-col items-center gap-6">
-      <TableCard title="Applications" count={results.length} hideTitle className="self-stretch">
+      <TableCard
+        title="Applications"
+        count={results.length}
+        hideTitle
+        bare
+        className="self-stretch"
+      >
         <TableHeader>
           <TableHead>Creator</TableHead>
           <TableHead

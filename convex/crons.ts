@@ -3,8 +3,10 @@ import { internal } from "./_generated/api";
 
 const crons = cronJobs();
 
-// Campaign end dates and closure runs share exact :00/:30 UTC boundaries.
-crons.cron("close expired campaigns", "0,30 * * * *", internal.campaigns.closeExpired, {});
+// Every deployment runs these, each PR preview included. A minute interval costs
+// 1,440 calls a day per job per deployment, mostly finding nothing to do, so the
+// payout and earnings jobs run every 15 minutes; their work tolerates that delay.
+const PAYOUT_INTERVAL = { minutes: 15 };
 
 // Deadlines and closure runs share exact :00/:30 UTC boundaries.
 crons.cron("close expired opportunities", "0,30 * * * *", internal.opportunities.closeExpired, {});
@@ -13,19 +15,21 @@ crons.cron("close expired opportunities", "0,30 * * * *", internal.opportunities
 // refuses expired offers; this makes the expiry visible in status.
 crons.cron("expire application offers", "0,30 * * * *", internal.applications.expireOffers, {});
 
-// Payout review deadlines are exact elapsed times, not half-hour boundaries.
-crons.interval("approve due payouts", { minutes: 1 }, internal.payouts.autoApprove, {});
+// Payout review deadlines are exact elapsed times, not half-hour boundaries; a
+// payout is approved on the first run after its deadline.
+crons.interval("approve due payouts", PAYOUT_INTERVAL, internal.payouts.autoApprove, {});
 
 // Each deliverable keeps its own verification-based earning boundaries.
-crons.interval("create due earnings", { minutes: 1 }, internal.earningsSchedules.sweep, {});
+crons.interval("create due earnings", PAYOUT_INTERVAL, internal.earningsSchedules.sweep, {});
 
-// Charges approved payouts, minutes after approval, since the company is not present.
-crons.interval("charge approved payouts", { minutes: 1 }, internal.charging.chargeDue, {});
+// Charges approved payouts within 15 minutes of approval, since the company is not present.
+crons.interval("charge approved payouts", PAYOUT_INTERVAL, internal.charging.chargeDue, {});
 
 // Recovers stalled charges and payouts whose dispute has closed.
 crons.interval("recover payout charges", { minutes: 15 }, internal.charging.sweep, {});
 
-// Analytics only: payouts settle from their own readings. Does nothing unless
+// Collects campaign Analytics and required earnings evidence; settlement is separate.
+// Does nothing unless
 // X_METRICS_SYNC_ENABLED is "true", so personal deployments don't spend X credits.
 crons.cron("sync X post metrics", "0 0 * * *", internal.xMetrics.sync, {});
 

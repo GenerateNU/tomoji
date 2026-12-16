@@ -22,6 +22,7 @@ export default function Page() {
         dont: [
           "Don't use it for multi-line answers — use TextAreaField.",
           "Don't rely on the placeholder as the label.",
+          "Don't use readOnly for a value that can never change — use ReadOnlyField, which takes no caret or focus.",
         ],
       }}
       props={[

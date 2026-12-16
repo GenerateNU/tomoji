@@ -11,8 +11,15 @@ const FAILURE_MESSAGES = {
   invalid_state: "We couldn't load your picture. Try again or choose another one.",
 };
 
-/** Private images arrive as bytes; each blob URL belongs to this mounted reader. */
-export function useProfilePicture(mediaId?: Id<"mediaUploads">) {
+/**
+ * Private images arrive as bytes; each blob URL belongs to this mounted reader.
+ * With `shared`, one blob URL per picture is kept for the life of the page, so
+ * remounting the avatar after navigation shows it without a refetch.
+ */
+export function useProfilePicture(
+  mediaId?: Id<"mediaUploads">,
+  { shared = false }: { shared?: boolean } = {},
+) {
   const getPicture = useAction(api.media.getProfilePicture);
-  return usePrivateImage(mediaId, getPicture, { messages: FAILURE_MESSAGES });
+  return usePrivateImage(mediaId, getPicture, { shared, messages: FAILURE_MESSAGES });
 }

@@ -17,6 +17,8 @@ type TextFieldProps = Omit<ComponentProps<"input">, "children"> & {
   error?: string;
   /** A leading Remix icon. */
   icon?: IconComponent;
+  /** Content before the input, e.g. a currency sign. */
+  leading?: ReactNode;
   /** Content after the input, e.g. a unit or a small button. */
   trailing?: ReactNode;
 };
@@ -32,9 +34,11 @@ export function TextField({
   helper,
   error,
   icon: Icon,
+  leading,
   trailing,
   id,
   disabled,
+  readOnly,
   className,
   ...inputProps
 }: TextFieldProps) {
@@ -55,15 +59,24 @@ export function TextField({
           )}
         </Label>
       )}
-      <div className={cn(fieldBox, fieldBoxState(!!error), "items-center gap-2 p-3")}>
+      <div
+        className={cn(
+          fieldBox,
+          fieldBoxState(!!error),
+          "items-center gap-2 p-3",
+          readOnly && "bg-gray-50",
+        )}
+      >
         {Icon && <Icon {...iconProps} className="shrink-0 text-gray-950" />}
+        {leading}
         <input
           id={inputId}
           required={required}
           disabled={disabled}
+          readOnly={readOnly}
           aria-invalid={error ? true : undefined}
           aria-describedby={message ? messageId : undefined}
-          className="w-full min-w-0 bg-transparent text-body font-normal text-gray-950 outline-none placeholder:text-gray-400 disabled:cursor-not-allowed"
+          className="w-full min-w-0 bg-transparent text-body font-normal text-gray-950 outline-none read-only:text-gray-700 placeholder:text-gray-400 disabled:cursor-not-allowed"
           {...inputProps}
         />
         {trailing}

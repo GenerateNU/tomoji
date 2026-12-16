@@ -136,6 +136,17 @@ earned obligations. Reverification and replacement
 preserve the original agreement, fixed fee, cap, and clock; uncertain attribution
 holds variable earnings for reconciliation.
 
+Campaigns have no scheduled dates and can close without waiting for post windows
+or payments. Closure preserves accepted assignments and allows their posts to be
+verified afterward. Each eligible post receives 32 elapsed days of metric
+collection from its original first verification, including the exact boundary:
+the unchanged 30-day earnings window plus two days of collection margin. Campaign
+closure does not stop these reads or extend the earning period. Reverification and
+replacement preserve the original window; unknown verification timing is not
+invented. Removal, cancellation, inactivity, or unverification still stops regular
+collection. Settlement, payout review, and transfers can finish after the post's
+collection window using stored evidence.
+
 Record missing timestamps/evidence explicitly during rollout. Do not backfill
 verification time from publication time or infer historical view counts from
 today's total. Preserve records needed to settle an outstanding obligation even
@@ -305,7 +316,7 @@ calculations idempotently before creating any additional obligation.
 ### Scheduled execution and recovery
 
 The `create due earnings` cron calls `internal.earningsSchedules.sweep` every
-minute. Each sweep reads at most 25 due schedules, queues a worker for each, and
+15 minutes. Each sweep reads at most 25 due schedules, queues a worker for each, and
 queues a continuation using the same cutoff and the next cursor. Missing metrics
 or failed work at the start of the index cannot prevent later rows from running.
 

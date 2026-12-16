@@ -61,7 +61,7 @@ function brief(
   };
 }
 
-const FEED = [
+export const FEED = [
   brief(0, {
     title: "Claude Opus 5.5",
     companyName: "Anthropic",
@@ -163,13 +163,36 @@ export function usePaginatedQuery(reference: FunctionReference<"query">, args: u
 
 export function useQuery(reference: FunctionReference<"query">, args?: unknown) {
   switch (getFunctionName(reference)) {
-    case "opportunities:get":
+    case "opportunities:get": {
       if (args === "skip") return undefined;
-      return FEED.find((o) => o._id === (args as { opportunityId: string }).opportunityId);
+      const { opportunityId } = args as { opportunityId: string };
+      const found = FEED.find((o) => o._id === opportunityId);
+      // Like the server: a missing or hidden opportunity reads as not found.
+      if (!found) throw new ConvexError({ code: "not_found", reason: "opportunity" });
+      return found;
+    }
+    // The pending application behind the first brief's "View application".
+    case "applications:getMineDetail": {
+      if (args === "skip") return undefined;
+      const { companyName, ...opportunity } = FEED[0];
+      return {
+        applicationId: "application0",
+        status: "pending",
+        submittedAt: Date.UTC(2026, 8, 28, 12),
+        note: "I post weekly Claude walkthroughs to 40k followers.",
+        canAccept: false,
+        canDecline: false,
+        termsRequired: true,
+        opportunity: { ...opportunity, companyName },
+      };
+    }
     case "niches:list":
       return [
         { name: "generative-ai-llms", label: "Generative AI & LLMs" },
-        { name: "developer-tools-productivity", label: "Developer Tools & Productivity" },
+        {
+          name: "developer-tools-productivity",
+          label: "Developer Tools & Productivity",
+        },
       ];
     case "skills:list":
       return [

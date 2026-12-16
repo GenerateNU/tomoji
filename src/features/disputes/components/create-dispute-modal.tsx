@@ -6,24 +6,36 @@ import { useAction, useMutation } from "convex/react";
 import { useRef, useState, type FormEvent } from "react";
 import { Modal } from "@/components/modal";
 import { TextAreaField } from "@/components/text-area-field";
+import { ReadOnlyField } from "@/components/read-only-field";
 import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
 import { errorCode, errorMessage } from "@/lib/errors";
 import { createMediaUpload } from "@/lib/media-upload";
-import { AssignmentPicker, type AssignmentOption } from "./assignment-picker";
+import {
+  CompanyPicker,
+  DisputeObjectPicker,
+  type CompanyChoice,
+  type DisputeObject,
+} from "./assignment-picker";
 import { EvidenceField } from "./evidence-field";
+import { Reveal } from "./reveal";
 
 // The title is saved as `customReason` (backend max 200). The description cap
 // follows the design; the backend allows 5000.
 const TITLE_MAX = 200;
 const DESCRIPTION_MAX = 1000;
 
-// The design's required markers are gray.
-const grayRequiredMark = "[&_label>span]:text-gray-500";
-
-type Errors = Partial<Record<"assignment" | "title" | "description" | "evidence", string>>;
+type Errors = Partial<
+  Record<"company" | "assignment" | "title" | "description" | "evidence", string>
+>;
 
 type Upload = ReturnType<typeof createMediaUpload>;
+
+export type DisputeTarget = {
+  assignmentId: Id<"assignments">;
+  postId?: Id<"posts">;
+  label: string;
+};
 
 export type CreatedDispute = { disputeId: Id<"disputes">; companyName: string };
 
@@ -31,10 +43,12 @@ export function CreateDisputeModal({
   open,
   onOpenChange,
   onCreated,
+  target,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onCreated: (created: CreatedDispute) => void;
+  target?: DisputeTarget;
 }) {
   return (
     <Modal
@@ -43,7 +57,13 @@ export function CreateDisputeModal({
       title="Create a Dispute"
       className="sm:max-w-[44rem]"
     >
-      {open && <CreateDisputeForm onCancel={() => onOpenChange(false)} onCreated={onCreated} />}
+      {open && (
+        <CreateDisputeForm
+          onCancel={() => onOpenChange(false)}
+          onCreated={onCreated}
+          target={target}
+        />
+      )}
     </Modal>
   );
 }
@@ -51,14 +71,17 @@ export function CreateDisputeModal({
 function CreateDisputeForm({
   onCancel,
   onCreated,
+  target,
 }: {
   onCancel: () => void;
   onCreated: (created: CreatedDispute) => void;
+  target?: DisputeTarget;
 }) {
   const create = useMutation(api.disputes.create);
   const requestUpload = useAction(api.media.requestUpload);
   const completeUpload = useAction(api.media.completeUpload);
-  const [assignment, setAssignment] = useState<AssignmentOption | null>(null);
+  const [company, setCompany] = useState<CompanyChoice | null>(null);
+  const [assignment, setAssignment] = useState<DisputeObject | null>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [evidence, setEvidence] = useState<File[]>([]);
@@ -77,19 +100,21 @@ function CreateDisputeForm({
     event.preventDefault();
     if (phase) return;
     const next: Errors = {};
-    if (assignment === null) next.assignment = "Choose the assignment this dispute is about";
+    const assignmentId = target?.assignmentId ?? assignment?.assignmentId;
+    if (!target && company === null) next.company = "Choose the company this dispute is with";
+    else if (!assignmentId)
+      next.assignment = "Choose the assignment or opportunity this dispute is about";
     if (!title.trim()) next.title = "Add a title for your dispute";
     if (!description.trim()) next.description = "Describe what's wrong";
-    if (evidence.length === 0) next.evidence = "Upload at least one file as evidence";
     setErrors(next);
-    if (assignment === null || Object.values(next).some(Boolean)) return;
+    if (!assignmentId || Object.values(next).some(Boolean)) return;
 
     setFormError(null);
     let evidenceMediaIds;
     try {
       setPhase("uploading");
       evidenceMediaIds = await Promise.all(
-        evidence.map((file) => uploadFor(file, assignment.assignmentId).save()),
+        evidence.map((file) => uploadFor(file, assignmentId).save()),
       );
     } catch (error) {
       setFormError(
@@ -103,14 +128,15 @@ function CreateDisputeForm({
     try {
       setPhase("submitting");
       const disputeId = await create({
-        assignmentId: assignment.assignmentId,
+        assignmentId,
+        postId: target?.postId,
         // Free-form titles are filed as reason "other".
         reason: "other",
         customReason: title.trim(),
         description: description.trim(),
-        evidenceMediaIds,
+        evidenceMediaIds: evidenceMediaIds.length > 0 ? evidenceMediaIds : undefined,
       });
-      onCreated({ disputeId, companyName: assignment.companyName });
+      onCreated({ disputeId, companyName: assignment?.companyName ?? "" });
     } catch (error) {
       setFormError(
         errorMessage(error, {
@@ -121,7 +147,7 @@ function CreateDisputeForm({
     }
   }
 
-  function uploadFor(file: File, assignmentId: AssignmentOption["assignmentId"]) {
+  function uploadFor(file: File, assignmentId: Id<"assignments">) {
     const cached = uploads.current.get(file);
     if (cached?.assignmentId === assignmentId) return cached.upload;
     const upload = createMediaUpload(
@@ -136,14 +162,38 @@ function CreateDisputeForm({
   return (
     <form noValidate onSubmit={submit} className="flex flex-col gap-5">
       <div className="flex flex-col gap-2.5">
-        <AssignmentPicker
-          value={assignment}
-          onValueChange={(value) => {
-            setAssignment(value);
-            clearError("assignment");
-          }}
-          error={errors.assignment}
-        />
+        {target ? (
+          <ReadOnlyField label="Assignment">{target.label}</ReadOnlyField>
+        ) : (
+          <>
+            <CompanyPicker
+              value={company}
+              onValueChange={(value) => {
+                setCompany(value);
+                setAssignment(null);
+                clearError("company");
+                clearError("assignment");
+              }}
+              error={errors.company}
+            />
+            {/* Slides open once a company is chosen, so the modal grows smoothly. */}
+            <Reveal show={company !== null} gapClassName="-mb-2.5">
+              {company !== null && (
+                <DisputeObjectPicker
+                  // A new company starts a fresh search.
+                  key={company.companyId}
+                  company={company}
+                  value={assignment}
+                  onValueChange={(value) => {
+                    setAssignment(value);
+                    clearError("assignment");
+                  }}
+                  error={errors.assignment}
+                />
+              )}
+            </Reveal>
+          </>
+        )}
         <TextField
           label="Title"
           required
@@ -155,7 +205,6 @@ function CreateDisputeForm({
             clearError("title");
           }}
           error={errors.title}
-          className={grayRequiredMark}
         />
         <TextAreaField
           label="Describe your dispute"
@@ -168,7 +217,6 @@ function CreateDisputeForm({
             clearError("description");
           }}
           error={errors.description}
-          className={grayRequiredMark}
         />
         <EvidenceField
           files={evidence}

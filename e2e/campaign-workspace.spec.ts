@@ -1,0 +1,91 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+
+let directory: string;
+let bundle: string;
+let css: string;
+test.beforeAll(() => {
+  directory = mkdtempSync(join(tmpdir(), "tomoji-campaign-workspace-tests-"));
+  execFileSync("bun", ["e2e/fixtures/company-opportunities-build.mjs", directory]);
+  bundle = readFileSync(join(directory, "company-opportunities-entry.js"), "utf8");
+  css = readFileSync(join(directory, "company-opportunities.css"), "utf8");
+});
+test.afterAll(() => {
+  if (directory) rmSync(directory, { recursive: true, force: true });
+});
+
+async function openCampaign(page: Page, query = "") {
+  await page.route("http://campaign-workspace.test/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/app.js")
+      await route.fulfill({ contentType: "application/javascript", body: bundle });
+    else if (path === "/app.css") await route.fulfill({ contentType: "text/css", body: css });
+    else
+      await route.fulfill({
+        contentType: "text/html",
+        body: '<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"></head><body><main id="root"></main><script type="module" src="/app.js"></script></body></html>',
+      });
+  });
+  await page.goto(`http://campaign-workspace.test/campaigns/campaign1${query}`);
+}
+
+test("a newly created campaign keeps its intro and the Analytics navigation", async ({
+  page,
+}, testInfo) => {
+  await openCampaign(page, "?created=1");
+  const intro = page.getByRole("dialog", { name: "Opus 5.5 is live!" });
+  await expect(intro).toBeVisible();
+  await expect(intro.getByRole("button", { name: "Create Opportunity" })).toHaveAttribute(
+    "href",
+    "/campaigns/campaign1/opportunities/new",
+  );
+  await testInfo.attach("campaign-created-desktop-fixture", {
+    body: await page.screenshot({
+      path: testInfo.outputPath("created-desktop.png"),
+      fullPage: true,
+    }),
+    contentType: "image/png",
+  });
+  await intro.getByRole("button", { name: "Not now" }).click();
+  await expect(intro).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Campaign", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Analytics", exact: true })).toHaveAttribute(
+    "href",
+    "/campaigns/campaign1/analytics",
+  );
+  await testInfo.attach("campaign-workspace-desktop-fixture", {
+    body: await page.screenshot({
+      path: testInfo.outputPath("workspace-desktop.png"),
+      fullPage: true,
+    }),
+    contentType: "image/png",
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await testInfo.attach("campaign-workspace-mobile-fixture", {
+    body: await page.screenshot({
+      path: testInfo.outputPath("workspace-mobile.png"),
+      fullPage: true,
+    }),
+    contentType: "image/png",
+  });
+});
+
+test("ordinary campaign visits do not show the creation intro", async ({ page }) => {
+  await openCampaign(page);
+  await expect(page.getByRole("link", { name: "Analytics", exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("the shared workspace keeps the existing campaign actions usable", async ({ page }) => {
+  await openCampaign(page);
+  await page.getByRole("button", { name: "Actions for Opus 5.5", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Edit Campaign", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: /Edit Campaign/ })).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.getByRole("button", { name: "Actions for Opus 5.5", exact: true }).click();
+  await page.getByRole("menuitem", { name: "End Campaign", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: /Are you sure you want to end/ })).toBeVisible();
+});

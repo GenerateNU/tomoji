@@ -84,8 +84,8 @@ const REASONS: Record<string, string> = {
   duplicate_review_criterion: "The same review criterion is listed twice.",
   deliverableTitle_blank: "Add a title.",
   deliverableTitle_too_long: "Shorten the title to 200 characters.",
-  deliverableDescription_blank: "Add the content requirements.",
-  deliverableDescription_too_long: "Shorten the content requirements to 5,000 characters.",
+  deliverableDescription_blank: "Add a description.",
+  deliverableDescription_too_long: "Shorten the description to 1,000 characters.",
 };
 
 /** Copy for a failed deliverable create, update, or remove. */

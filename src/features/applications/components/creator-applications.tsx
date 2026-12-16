@@ -2,17 +2,20 @@
 
 import { api } from "@convex/_generated/api";
 import type { FunctionReturnType } from "convex/server";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Id } from "@convex/_generated/dataModel";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Button } from "@/components/ui/button";
 import { TableBody, TableCard, TableHead, TableHeader } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsCount, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { dropQueryParam, useLinkedItem } from "@/hooks/use-linked-item";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { useNow } from "@/hooks/use-now";
 import { useStableQuery } from "@/hooks/use-stable-query";
 import { cn } from "@/lib/utils";
+import { OpportunityModal } from "@/features/opportunities/components/opportunity-modal";
+import { applicationTab, type ApplicationStatus } from "../lib/application-status";
 import {
   useApplicationsTable,
   type ApplicationSortKey,
@@ -23,8 +26,7 @@ import { ApplicationCardList, ApplicationSortSelect } from "./application-card-l
 import { usePrefetchedTabs } from "../hooks/use-prefetched-tabs";
 import { ApplicationFilters } from "./application-filters";
 import { ApplicationsEmptyState } from "./applications-empty-state";
-import { OfferAcceptedModal } from "./offer-accepted-modal";
-import { OfferModal } from "./offer-modal";
+import { ApplicationModal } from "./application-modal";
 import { ApplicationRow } from "./application-row";
 import { ApplicationsPagination } from "./applications-pagination";
 import { ApplicationsResultsSkeleton } from "./applications-page-skeleton";
@@ -119,23 +121,25 @@ function NeverHadState({ tab }: { tab: ApplicationTab }) {
   );
 }
 
-function ApplicationsContent({ table }: { table: ApplicationsTable }) {
+function ApplicationsContent({
+  table,
+  linkedApplicationId,
+}: {
+  table: ApplicationsTable;
+  linkedApplicationId?: string;
+}) {
   const isWide = useMediaQuery("(min-width: 768px)");
   const now = useNow();
   const resultsRef = useRef<HTMLElement>(null);
-  const [openApplicationId, setOpenApplicationId] = useState<Id<"applications"> | null>(null);
+  const [openApplicationId, setOpenApplicationId] = useState<string | null>(null);
   // Kept apart from the id so the modal's content doesn't change as it closes.
   const [modalOpen, setModalOpen] = useState(false);
-  // The success dialog's count is kept apart from `acceptedOpen` for the same reason.
-  const [accepted, setAccepted] = useState<{ deliverableCount: number } | null>(null);
-  const [acceptedOpen, setAcceptedOpen] = useState(false);
-  const router = useRouter();
   usePrefetchedTabs();
   // Keeps the current rows on screen while a new filter or page loads.
   const { data: latest, isStale } = useStableQuery(api.applications.searchMine, table.args);
   // Rows of the other tab have different columns, so they are never shown under this tab's headers.
   const data = latest?.tab === table.tab ? latest : undefined;
-  const { noun, tableTitle, hideTitle, opensModal, columns } = TAB_CONFIG[table.tab];
+  const { noun, tableTitle, hideTitle, columns } = TAB_CONFIG[table.tab];
 
   // The server clamps a page past the end, e.g. after rows were removed.
   const { page, setPage } = table;
@@ -149,12 +153,35 @@ function ApplicationsContent({ table }: { table: ApplicationsTable }) {
     resultsRef.current?.focus();
   }
 
-  const openOffer = opensModal
-    ? (applicationId: Id<"applications">) => {
-        setOpenApplicationId(applicationId);
-        setModalOpen(true);
-      }
-    : undefined;
+  function openApplication(applicationId: Id<"applications">) {
+    setOpenApplicationId(applicationId);
+    setModalOpen(true);
+  }
+
+  // A linked offer opens whichever tab is showing, then moves to the tab that
+  // lists it once its status loads. A bad or someone else's ID shows the
+  // modal's unavailable state.
+  const [syncTabFor, setSyncTabFor] = useState<string | null>(null);
+  const changeModalOpen = useLinkedItem("application", linkedApplicationId, {
+    onOpen: (id) => {
+      setOpenApplicationId(id);
+      setModalOpen(true);
+      setSyncTabFor(id);
+    },
+    onOpenChange: (open) => {
+      setModalOpen(open);
+      // Closed before its status loaded: don't move the tab later for this ID.
+      if (!open) setSyncTabFor(null);
+    },
+  });
+
+  // Only the linked offer moves the tab, and only once; a row opened from the
+  // table is already on its tab.
+  function onOfferStatus(status: ApplicationStatus) {
+    if (syncTabFor === null || syncTabFor !== openApplicationId) return;
+    setSyncTabFor(null);
+    table.setTab(applicationTab(status));
+  }
 
   // Back to the title that opened the offer, or to the results when the row has
   // left the tab, e.g. after the offer was accepted.
@@ -162,7 +189,10 @@ function ApplicationsContent({ table }: { table: ApplicationsTable }) {
     const title =
       openApplicationId === null
         ? null
-        : document.querySelector<HTMLElement>(`[data-offer-title="${openApplicationId}"]`);
+        : // Escaped: the ID can come from a link, and a quote in it would make the selector throw.
+          document.querySelector<HTMLElement>(
+            `[data-offer-title="${CSS.escape(openApplicationId)}"]`,
+          );
     return title ?? resultsRef.current;
   }, [openApplicationId]);
 
@@ -214,7 +244,7 @@ function ApplicationsContent({ table }: { table: ApplicationsTable }) {
               row={row}
               now={now}
               tab={table.tab}
-              onOpen={openOffer}
+              onOpen={openApplication}
             />
           ))}
         </TableBody>
@@ -224,7 +254,7 @@ function ApplicationsContent({ table }: { table: ApplicationsTable }) {
     results = (
       <div className="flex flex-col gap-4">
         <ApplicationSortSelect tab={table.tab} sort={table.sort} onSortChange={table.setSort} />
-        <ApplicationCardList rows={data.rows} now={now} tab={table.tab} onOpen={openOffer} />
+        <ApplicationCardList rows={data.rows} now={now} tab={table.tab} onOpen={openApplication} />
       </div>
     );
   }
@@ -262,36 +292,58 @@ function ApplicationsContent({ table }: { table: ApplicationsTable }) {
           />
         )}
       </ApplicationTabs>
-      <OfferModal
+      <ApplicationModal
         applicationId={openApplicationId}
         open={modalOpen}
-        onOpenChange={setModalOpen}
+        onOpenChange={changeModalOpen}
         finalFocus={returnFocus}
-        onAccepted={({ deliverableCount }) => {
-          setModalOpen(false);
-          setAccepted({ deliverableCount });
-          setAcceptedOpen(true);
-        }}
-      />
-      <OfferAcceptedModal
-        open={acceptedOpen}
-        deliverableCount={accepted?.deliverableCount ?? 1}
-        onDismiss={() => setAcceptedOpen(false)}
-        onGoToAssignments={() => {
-          setAcceptedOpen(false);
-          router.push("/assignments");
-        }}
-        finalFocus={returnFocus}
+        onStatus={onOfferStatus}
       />
     </>
   );
 }
 
-/** The calling creator's applications: tabs with counts, search, filters, sortable rows, and pages. */
-export function CreatorApplications() {
+/**
+ * The calling creator's applications: tabs with counts, search, filters, sortable rows, and pages.
+ * `linkedApplicationId` comes from `?application=<id>` and opens that offer;
+ * `linkedOpportunityId` comes from `?opportunity=<id>` and opens the opportunity
+ * the creator applied to, for application notifications that aren't offers.
+ */
+export function CreatorApplications({
+  linkedApplicationId,
+  linkedOpportunityId,
+}: {
+  linkedApplicationId?: string;
+  linkedOpportunityId?: string;
+}) {
   const table = useApplicationsTable();
   // Remounting the boundary is what clears a failed read.
   const [attempt, setAttempt] = useState(0);
+
+  // Kept after closing so the dialog keeps its content while it animates out.
+  const [opportunityId, setOpportunityId] = useState<string | null>(null);
+  const [opportunityOpen, setOpportunityOpen] = useState(false);
+  // Here rather than in ApplicationsContent because the tab state lives in this
+  // component, and onOpen runs during render: only a component's own state may
+  // be set then. The Applications tab lists every application that isn't an offer.
+  // A link names one item. If it names both, the offer wins: two stacked
+  // modals would each try to move the tab. The ignored parameter is dropped
+  // too, or closing the offer would make it look like a new link.
+  const linkedOpportunity = linkedApplicationId === undefined ? linkedOpportunityId : undefined;
+  const router = useRouter();
+  const pathname = usePathname();
+  const bothLinked = linkedApplicationId !== undefined && linkedOpportunityId !== undefined;
+  useEffect(() => {
+    if (bothLinked) dropQueryParam(router, pathname, "opportunity");
+  }, [bothLinked, router, pathname]);
+  const changeOpportunityOpen = useLinkedItem("opportunity", linkedOpportunity, {
+    onOpen: (id) => {
+      setOpportunityId(id);
+      setOpportunityOpen(true);
+      table.setTab("applications");
+    },
+    onOpenChange: setOpportunityOpen,
+  });
 
   return (
     <div className="flex flex-col gap-6 md:gap-11">
@@ -308,8 +360,15 @@ export function CreatorApplications() {
           />
         )}
       >
-        <ApplicationsContent table={table} />
+        <ApplicationsContent table={table} linkedApplicationId={linkedApplicationId} />
       </ErrorBoundary>
+      {opportunityId !== null && (
+        <OpportunityModal
+          opportunityId={opportunityId}
+          open={opportunityOpen}
+          onOpenChange={changeOpportunityOpen}
+        />
+      )}
     </div>
   );
 }

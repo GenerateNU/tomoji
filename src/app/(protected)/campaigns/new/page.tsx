@@ -1,9 +1,6 @@
-import type { Metadata } from "next";
-import { CampaignDraftForm } from "@/features/campaigns/components/campaign-draft-form";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Create campaign · Tomoji" };
-
-/** The admin-only campaign draft creation route. */
+/** Old link: creating a campaign is now a modal on the campaigns page. */
 export default function NewCampaignPage() {
-  return <CampaignDraftForm />;
+  redirect("/campaigns?create=campaign");
 }

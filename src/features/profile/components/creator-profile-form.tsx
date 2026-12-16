@@ -9,7 +9,7 @@ import { MAX_ADDITIONAL_LINKS } from "@convex/schemas/creators.schema";
 import { COUNTRIES } from "@convex/models/countries";
 import { LANGUAGES, MAX_LANGUAGES } from "@convex/models/languages";
 import { MAX_NICHES, NICHES } from "@convex/models/niches";
-import { SKILLS } from "@convex/models/skills";
+import { MAX_SKILLS, SKILLS } from "@convex/models/skills";
 import { MultiSelectField } from "@/components/multi-select-field";
 import { SelectField } from "@/components/select-field";
 import { Button } from "@/components/ui/button";
@@ -150,6 +150,7 @@ export function CreatorProfileForm({
     if (languages.length > MAX_LANGUAGES)
       invalid.languages = `Choose up to ${MAX_LANGUAGES} languages.`;
     if (niches.length > MAX_NICHES) invalid.niches = `Choose up to ${MAX_NICHES} niches.`;
+    if (skills.length > MAX_SKILLS) invalid.skills = `Choose up to ${MAX_SKILLS} skills.`;
     setErrors(invalid);
     if (Object.keys(invalid).length > 0) {
       focusInvalidField.current = true;
@@ -317,9 +318,10 @@ export function CreatorProfileForm({
               }))}
               placeholder="Select skills"
               disabled={pending}
+              error={errors.skills}
               onValueChange={(value) => {
                 setSkills(value);
-                setSaveError("");
+                clearError("skills");
               }}
             />
             <SelectField

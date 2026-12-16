@@ -1,8 +1,8 @@
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
-import { requireSkills, SKILLS } from "./skills";
+import { MAX_SKILLS, requireSkills, SKILLS } from "./skills";
 
-/** Lists a creator's skills in selection order, bounded by the predefined catalog. */
+/** Lists a creator's skills in selection order, bounded by MAX_SKILLS. */
 export async function listCreatorSkills(
   ctx: QueryCtx | MutationCtx,
   creatorId: Id<"creators">,
@@ -10,7 +10,7 @@ export async function listCreatorSkills(
   const rows = await ctx.db
     .query("creatorSkills")
     .withIndex("by_creatorId", (q) => q.eq("creatorId", creatorId))
-    .take(SKILLS.length);
+    .take(MAX_SKILLS);
   return rows.map((row) => row.name);
 }
 
@@ -21,6 +21,7 @@ export async function updateCreatorSkills(
   names: string[],
 ): Promise<string[]> {
   const skills = requireSkills(names);
+  // Legacy selections may exceed MAX_SKILLS, and a replace must clear them all.
   const rows = await ctx.db
     .query("creatorSkills")
     .withIndex("by_creatorId", (q) => q.eq("creatorId", creatorId))

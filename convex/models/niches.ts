@@ -68,7 +68,7 @@ export const niche = catalogOption;
 export type Niche = CatalogOption;
 
 /** Most niches an opportunity or creator can pick, so tags stay meaningful. */
-export const MAX_NICHES = 5;
+export const MAX_NICHES = 20;
 
 /** Lists the predefined niche options, optionally matching a name or display label. */
 export function listNiches(search?: string): Niche[] {

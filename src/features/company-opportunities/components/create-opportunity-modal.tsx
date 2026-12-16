@@ -2,6 +2,9 @@
 
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
+import { MAX_LANGUAGES } from "@convex/models/languages";
+import { MAX_NICHES } from "@convex/models/niches";
+import { MAX_SKILLS } from "@convex/models/skills";
 import { RiPencilLine, RiSparkling2Fill, RiUserLine } from "@remixicon/react";
 import { useMutation } from "convex/react";
 import { useId, useRef, useState, type ReactNode } from "react";
@@ -67,9 +70,9 @@ const FIELD_ERRORS: Record<string, [field: string, message: string]> = {
   invalid_deadline: ["deadlineDate", "Pick a date from today on."],
   invalid_product_access_link: ["productAccessLink", "Enter a full web address."],
   ai_review_criteria_required: ["deliverables", "AI review needs criteria on every assignment."],
-  too_many_niches: ["niches", "Choose at most 5."],
-  too_many_skills: ["skills", "Choose at most 5."],
-  too_many_languages: ["languages", "Choose at most 5."],
+  too_many_niches: ["niches", `Choose at most ${MAX_NICHES}.`],
+  too_many_skills: ["skills", `Choose at most ${MAX_SKILLS}.`],
+  too_many_languages: ["languages", `Choose at most ${MAX_LANGUAGES}.`],
 };
 
 const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium" });

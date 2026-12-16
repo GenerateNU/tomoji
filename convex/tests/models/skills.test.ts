@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { listSkills, requireSkill, requireSkills, SKILLS } from "../../models/skills";
+import { listSkills, MAX_SKILLS, requireSkill, requireSkills, SKILLS } from "../../models/skills";
 import { expectApiError } from "../helpers";
 
 describe("listSkills", () => {
@@ -49,6 +49,25 @@ describe("requireSkills", () => {
       "invalid_state",
       "invalid_skill",
     );
+  });
+
+  test("allows up to 20 skills", () => {
+    expect(MAX_SKILLS).toBe(20);
+  });
+
+  test(`allows exactly ${MAX_SKILLS} skills`, () => {
+    const limit = SKILLS.slice(0, MAX_SKILLS).map((skill) => skill.name);
+    expect(requireSkills(limit)).toEqual(limit);
+  });
+
+  test(`refuses more than ${MAX_SKILLS} skills`, async () => {
+    const tooMany = SKILLS.slice(0, MAX_SKILLS + 1).map((skill) => skill.name);
+    await expectApiError(async () => requireSkills(tooMany), "invalid_state", "too_many_skills");
+  });
+
+  test("counts the limit after dropping repeats", () => {
+    const limit = SKILLS.slice(0, MAX_SKILLS).map((skill) => skill.name);
+    expect(requireSkills([...limit, limit[0], SKILLS[0].label])).toEqual(limit);
   });
 });
 

@@ -16,6 +16,7 @@ import {
   EMPTY_DELIVERABLE,
   FOLLOWER_RANGES,
   MAX_DELIVERABLES,
+  MAX_SELECTIONS,
   TEXT_LIMITS,
   type DeliverableFormValues,
   type FollowerRange,
@@ -327,7 +328,7 @@ export function EligibilityFields({
       value={values[field]}
       onValueChange={(next) => onChange({ [field]: next })}
       error={errors[field]}
-      helper="Optional. Up to 5."
+      helper={`Optional. Up to ${MAX_SELECTIONS[field]}.`}
       className="max-w-md"
     />
   );

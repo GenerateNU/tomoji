@@ -1,5 +1,8 @@
 import type { api } from "@convex/_generated/api";
 import type { Doc } from "@convex/_generated/dataModel";
+import { MAX_LANGUAGES } from "@convex/models/languages";
+import { MAX_NICHES } from "@convex/models/niches";
+import { MAX_SKILLS } from "@convex/models/skills";
 import type { FunctionArgs } from "convex/server";
 import { formatMoney } from "@/lib/money";
 
@@ -56,8 +59,13 @@ export const TEXT_LIMITS = {
   deliverableTitle: 200,
   deliverableDescription: 5000,
 } as const;
-/** Backend caps per selection list and per deliverable. */
-export const MAX_SELECTIONS = 5;
+/** Backend caps per selection list. */
+export const MAX_SELECTIONS = {
+  niches: MAX_NICHES,
+  skills: MAX_SKILLS,
+  languages: MAX_LANGUAGES,
+} as const;
+/** Backend cap per deliverable. */
 export const MAX_DELIVERABLES = 20;
 const MAX_CRITERIA = 20;
 
@@ -223,8 +231,8 @@ export function validateOpportunityStep(
   }
   if (step === "application") {
     for (const field of ["niches", "skills", "languages"] as const) {
-      if (values[field].length > MAX_SELECTIONS) {
-        errors[field] = `Choose at most ${MAX_SELECTIONS}.`;
+      if (values[field].length > MAX_SELECTIONS[field]) {
+        errors[field] = `Choose at most ${MAX_SELECTIONS[field]}.`;
       }
     }
     // Creators are matched on these three, so a brief can't leave them open.

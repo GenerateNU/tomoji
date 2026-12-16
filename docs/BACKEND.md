@@ -308,6 +308,12 @@ Opportunity deadlines and offer expiries share `isHalfHourTimestamp` and `HALF_H
 from `lib/validation.ts`. Callers retain their own optionality, future-time checks,
 and error reasons.
 
+## Niche, skill, and language selections
+
+Creators and opportunities each pick up to 20 niches (`MAX_NICHES`) and 20 skills
+(`MAX_SKILLS`); more is `invalid_state` `too_many_niches` / `too_many_skills`. Languages
+cap at 5 (`MAX_LANGUAGES`, `too_many_languages`). Repeats are dropped before counting.
+
 ## Opportunity discovery
 
 `opportunities.discover` lists open briefs creators can see, in deadline order. Filters

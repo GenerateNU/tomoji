@@ -20,7 +20,7 @@ import {
 import { deactivateUser, getUserByWorkosId } from "../../models/users";
 import schema from "../../schema";
 import { MAX_NICHES, NICHES } from "../../models/niches";
-import { SKILLS } from "../../models/skills";
+import { MAX_SKILLS, SKILLS } from "../../models/skills";
 import {
   expectApiError,
   seedAssignment,
@@ -97,7 +97,7 @@ describe("listCreators", () => {
   test("paginates fully populated profiles within Convex transaction limits", async () => {
     const t = convexTest({ schema, modules, transactionLimits: true });
     const niches = NICHES.slice(0, MAX_NICHES).map((niche) => niche.name);
-    const skills = SKILLS.map((skill) => skill.name);
+    const skills = SKILLS.slice(0, MAX_SKILLS).map((skill) => skill.name);
     // One more than a full page exercises the cap and continuation without a second full-page scan.
     const creatorIds: Id<"creators">[] = [];
     for (let index = 0; index < 101; index++) {

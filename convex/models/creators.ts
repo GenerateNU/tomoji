@@ -8,8 +8,9 @@ import { requireUrl } from "../lib/urls";
 import { listCreatorLanguages, updateCreatorLanguages } from "./creatorLanguages";
 import { listCreatorNiches, updateCreatorNiches } from "./creatorNiches";
 import { listCreatorSkills, updateCreatorSkills } from "./creatorSkills";
+import { MAX_LANGUAGES } from "./languages";
 import { MAX_NICHES } from "./niches";
-import { SKILLS } from "./skills";
+import { MAX_SKILLS } from "./skills";
 import { getXAccountByCreatorId } from "./xAccountLookup";
 import { requireCountry } from "./countries";
 import { requireAdultBirthdate } from "../lib/birthdate";
@@ -72,9 +73,12 @@ export type CreatorProfile = Infer<typeof creatorProfile>;
 export type OwnCreatorProfile = Infer<typeof ownCreatorProfile>;
 export type CreatorProfileUpdate = Infer<typeof creatorProfileUpdate>;
 
-// Each profile reads a user, creator, X account, and every selected niche/skill.
+// Each profile reads a user, creator, X account, and up to the max niches, skills, and languages.
 // Reserve half the 32,000-document budget and limit parallel profile lookups to 100.
-const MAX_CREATOR_LIST_ROWS = Math.min(100, Math.floor(16_000 / (3 + MAX_NICHES + SKILLS.length)));
+const MAX_CREATOR_LIST_ROWS = Math.min(
+  100,
+  Math.floor(16_000 / (3 + MAX_NICHES + MAX_SKILLS + MAX_LANGUAGES)),
+);
 
 /** Combines matching user and creator documents into the shared profile. */
 function toCreatorProfile(

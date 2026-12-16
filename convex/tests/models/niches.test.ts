@@ -60,6 +60,10 @@ describe("requireNiches", () => {
     await expectApiError(async () => requireNiches(["llm"]), "invalid_state", "invalid_niche");
   });
 
+  test("allows up to 20 niches", () => {
+    expect(MAX_NICHES).toBe(20);
+  });
+
   test(`refuses more than ${MAX_NICHES} niches`, async () => {
     const tooMany = NICHES.slice(0, MAX_NICHES + 1).map((niche) => niche.name);
     await expectApiError(async () => requireNiches(tooMany), "invalid_state", "too_many_niches");

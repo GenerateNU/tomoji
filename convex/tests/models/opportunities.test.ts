@@ -7,6 +7,7 @@ import {
   closeExpiredOpportunities,
   createOpportunity,
   discoverOpportunities,
+  getOpportunityView,
   listOpportunities,
   pauseOpportunity,
   publishOpportunity,
@@ -18,6 +19,8 @@ import {
 import { authedContext } from "../../lib/functions";
 import { APPLICATION_SWEEP_BATCH } from "../../models/applications";
 import { LANGUAGES, MAX_LANGUAGES } from "../../models/languages";
+import { MAX_NICHES, NICHES } from "../../models/niches";
+import { MAX_SKILLS, SKILLS } from "../../models/skills";
 import schema from "../../schema";
 import {
   creatorNotifications,
@@ -3064,13 +3067,49 @@ describe("opportunity niches", () => {
       t.run(
         async (ctx) =>
           await updateOpportunity(ctx, owner.membership, owner.opportunityId, {
-            niches: ["ai-agents", "llms", "open-source", "devops", "cybersecurity", "databases"],
+            niches: NICHES.slice(0, MAX_NICHES + 1).map((niche) => niche.name),
           }),
       ),
     ).rejects.toMatchObject({ data: { code: "invalid_state", reason: "too_many_niches" } });
     expect(
       await t.run(async (ctx) => await ctx.db.get("opportunities", owner.opportunityId)),
     ).toEqual(before);
+  });
+
+  test("update refuses too many skills without changing the opportunity", async () => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, { subject: "skill_owner" }, { skills: ["python"] });
+    const before = await readOpportunitySelections(t, owner.opportunityId);
+
+    await expect(
+      t.run(
+        async (ctx) =>
+          await updateOpportunity(ctx, owner.membership, owner.opportunityId, {
+            skills: SKILLS.slice(0, MAX_SKILLS + 1).map((skill) => skill.name),
+          }),
+      ),
+    ).rejects.toMatchObject({ data: { code: "invalid_state", reason: "too_many_skills" } });
+    expect(await readOpportunitySelections(t, owner.opportunityId)).toEqual(before);
+  });
+
+  test(`update accepts ${MAX_NICHES} niches and ${MAX_SKILLS} skills together`, async () => {
+    const t = convexTest(schema, modules);
+    const owner = await seedOpportunity(t, { subject: "selection_owner" });
+    const niches = NICHES.slice(0, MAX_NICHES).map((niche) => niche.name);
+    const skills = SKILLS.slice(0, MAX_SKILLS).map((skill) => skill.name);
+
+    const updated = await t.run(
+      async (ctx) =>
+        await updateOpportunity(ctx, owner.membership, owner.opportunityId, { niches, skills }),
+    );
+    const stored = await t.run(async (ctx) => {
+      const opportunity = await ctx.db.get("opportunities", owner.opportunityId);
+      if (opportunity === null) throw new Error("expected seeded opportunity");
+      return await getOpportunityView(ctx, opportunity);
+    });
+
+    expect(updated).toMatchObject({ niches, skills });
+    expect(stored).toMatchObject({ niches, skills });
   });
 
   test("creator briefs always include niches, empty when none were set", async () => {

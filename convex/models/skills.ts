@@ -1,3 +1,4 @@
+import { apiError } from "../lib/errors";
 import {
   catalogOption,
   listCatalogOptions,
@@ -172,6 +173,9 @@ export const SKILLS = [
 export const skill = catalogOption;
 export type Skill = CatalogOption;
 
+/** Most skills an opportunity or creator can pick. */
+export const MAX_SKILLS = 20;
+
 /** Lists the predefined skill options, optionally matching a name or display label. */
 export function listSkills(search?: string): Skill[] {
   return listCatalogOptions(SKILLS, search);
@@ -182,7 +186,16 @@ export function requireSkill(input: string): string {
   return requireCatalogOption(SKILLS, input, "skill");
 }
 
-/** Validates and deduplicates skill selections in the caller's order. */
+/**
+ * Returns the stored names with repeats removed, keeping their order.
+ *
+ * @throws `invalid_state` with `invalid_skill` for a name not on the list, or
+ * `too_many_skills` for more than `MAX_SKILLS`.
+ */
 export function requireSkills(names: string[]): string[] {
-  return [...new Set(names.map(requireSkill))];
+  const unique = [...new Set(names.map(requireSkill))];
+  if (unique.length > MAX_SKILLS) {
+    throw apiError("invalid_state", { reason: "too_many_skills", max: MAX_SKILLS });
+  }
+  return unique;
 }

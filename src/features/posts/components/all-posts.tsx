@@ -12,6 +12,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { VideoThumbnail } from "@/features/assignments/components/video-thumbnail";
 import {
   Table,
   TableBody,
@@ -55,6 +56,9 @@ export function AllPosts({
       ) : (
         <Table bare aria-labelledby="all-posts" className="min-w-3xl">
           <TableHeader>
+            <TableHead className="w-20">
+              <span className="sr-only">Preview</span>
+            </TableHead>
             <TableHead className="w-[36%]" sort={sortOf("name")} onSort={() => sortBy("name")}>
               Name
             </TableHead>
@@ -75,6 +79,9 @@ export function AllPosts({
             {rows === undefined
               ? Array.from({ length: 4 }, (_, i) => (
                   <TableRow key={i}>
+                    <TableCell>
+                      <Skeleton className="h-9 w-16 rounded" />
+                    </TableCell>
                     {Array.from({ length: 4 }, (_, j) => (
                       <TableCell key={j}>
                         <Skeleton className="h-4 w-32" />
@@ -97,6 +104,12 @@ function PostRow({ post, onOpen }: { post: CreatorPost; onOpen: () => void }) {
   const logo = useCompanyLogo(post.companyLogoMediaId);
   return (
     <TableRow>
+      <TableCell type="custom">
+        <VideoThumbnail
+          mediaId={post.mediaId ?? null}
+          className="aspect-video w-16 shrink-0 rounded"
+        />
+      </TableCell>
       <TableCell type="custom">
         <CompanyAvatar
           size={32}

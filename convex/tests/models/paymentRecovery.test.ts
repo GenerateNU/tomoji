@@ -304,8 +304,8 @@ describe("requeueResolvedDisputes", () => {
 });
 
 describe("claimStalePayouts", () => {
-  // The charging run claims payouts within a minute; one still queued long
-  // after that lost its scheduled charge.
+  // The charging run schedules each claimed payout's charge at once; one still
+  // queued long after that lost its scheduled charge.
   test("finds payouts queued long ago", async () => {
     const { t, payoutId } = await seedQueued();
     await t.run((ctx) => ctx.db.patch("payouts", payoutId, { queuedAt: 1_700_000_000_000 }));

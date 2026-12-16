@@ -61,3 +61,8 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
 }
 
 export { useMutation } from "./mutation-double";
+
+export function useAction() {
+  // Private media never loads here, so avatars show initials.
+  return () => new Promise(() => {});
+}

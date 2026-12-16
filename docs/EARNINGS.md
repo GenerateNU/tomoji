@@ -316,7 +316,7 @@ calculations idempotently before creating any additional obligation.
 ### Scheduled execution and recovery
 
 The `create due earnings` cron calls `internal.earningsSchedules.sweep` every
-minute. Each sweep reads at most 25 due schedules, queues a worker for each, and
+15 minutes. Each sweep reads at most 25 due schedules, queues a worker for each, and
 queues a continuation using the same cutoff and the next cursor. Missing metrics
 or failed work at the start of the index cannot prevent later rows from running.
 

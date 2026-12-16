@@ -82,7 +82,8 @@ Our routes should describe the resource being accessed rather than the role of t
 ### Linking to one item
 
 Pages that show items in a modal open one from a query parameter, so notifications and shared
-links land on the item rather than the list: `/opportunities?opportunity=<id>` and
+links land on the item rather than the list: `/opportunities?opportunity=<id>`,
+`/posts?post=<id>` (from the Earnings page's top-earning tiles) and
 `/applications?application=<id>` (the creator's application in any status, switched to the tab
 that lists it; it reads the application, so it opens even after the opportunity closes). An item
 opens over the page that lists it: `/applications?opportunity=<id>` opens an opportunity over the
@@ -189,7 +190,8 @@ or S3 behavior.
 
 `/posts` (`features/posts/`) shows the creator's recent posts, totals across them, and a
 sortable table; a card or row opens the post's details in a modal that links to
-`/assignments/[id]`. Every analytics tab (likes, views, comments, reposts, quotes,
+`/assignments/[id]`. `?post=<id>` opens one directly, which is how the Earnings page's
+top-earning tiles link here. Every analytics tab (likes, views, comments, reposts, quotes,
 earnings) takes a range and charts per-day amounts; engagement history comes from the
 snapshots each X refresh saves. A chart that fails to load shows a message in its place
 without taking down the page. Its browser test (`e2e/posts.spec.ts`) uses stubbed
@@ -281,8 +283,8 @@ break down by campaign and use each campaign's own budget; the top budget is the
 sum of the selected campaigns' budgets. Missing budgets or incomplete payments
 display unavailable amounts/progress instead of invented zeros.
 
-Campaign selection scopes every tab and chart. Period defaults to **This week**;
-it also offers **This month** and **All time**. Calendar boundaries are UTC and a
+Campaign selection scopes every tab and chart. Period defaults to **This month**;
+it also offers **This week** and **All time**. Calendar boundaries are UTC and a
 week starts Monday. Spend cards and breakdowns count successful transfers made
 during the period, including transfers for replaced posts. Performance and Posts
 use current verified posts published during that period, with their latest stored
@@ -471,9 +473,34 @@ for a moment, switches to Held payments, and shows the Disputes page's "was
 successfully submitted" toast, whose View opens the dispute. On Held payments the row
 menu's View dispute opens that dispute's modal (`DisputeDetailModal` with
 `viewer="company"`, which shows the creator; creators see the company). Evidence opens
-in a full-screen viewer (`EvidenceGallery`): images fit the height, PDFs show in a frame,
+in a full-screen viewer (`MediaGallery`): images fit the height, PDFs show in a frame,
 arrows and arrow keys step through every file with a counter, and the modal behind
 hides while it's open; uploaded previews in Open a dispute? open the same viewer.
+
+Private images and PDFs are shown by `MediaTile` (`components/media-tile.tsx`), which
+fetches the bytes as soon as it renders, shows a thumbnail, and offers a retry if the
+read fails; it opens `MediaGallery` (`components/media-gallery.tsx`). Both are shared:
+dispute evidence, the files chosen before opening a dispute, and the example files a
+company attaches to a deliverable (`AssignmentExamples`, shown on `/assignments/[id]`)
+all use them, so no surface asks the reader to click before it shows anything.
+
+Videos follow the same rule. `VideoThumbnail`
+(`features/assignments/components/video-thumbnail.tsx`) draws a still frame for rows
+that open the video elsewhere, using a `#t=0.1` fragment so the browser paints from
+the metadata it loads anyway and no poster has to be stored. It waits for `useInView`
+(`hooks/use-in-view.ts`) before fetching, because each tile costs a signed-URL request
+and a file-header read; a list would otherwise do that for every row at once. It
+appears on the creator's home cards and `/posts` table, the company submissions queue,
+the analytics Posts tab, and the Earnings page's top posts. `SubmittedVideo` is the
+full player and loads as soon as it renders.
+
+Creator faces go through `CreatorAvatar` (`components/creator-avatar.tsx`), which reads
+the picture with `useProfilePicture` and falls back to initials. It exists because the
+hook can't be called inside a `.map()`, so every table that lists creators would
+otherwise grow its own wrapper — and several of them simply dropped the picture. The
+views that feed those tables carry the id: `profilePictureMediaId` on company
+application rows, analytics post rows and campaign-creator rows, `creatorPictureId` on
+submission-queue rows and dispute views.
 
 The company Disputes page (`/disputes`, `CompanyDisputes`) has Active and Past tabs
 with counts (`disputes.counts`) and a table of Creator, Title, Date created, and

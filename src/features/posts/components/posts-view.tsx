@@ -1,12 +1,12 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import type { Id } from "@convex/_generated/dataModel";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { RiTwitterXFill } from "@remixicon/react";
 import { useState } from "react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { RequireAccount } from "@/features/users/components/require-account";
+import { useLinkedItem } from "@/hooks/use-linked-item";
 import { useNow } from "@/hooks/use-now";
 import { formatRelativeTime } from "@/lib/relative-time";
 import { AllPosts } from "./all-posts";
@@ -15,7 +15,7 @@ import { PostDetailModal } from "./post-detail-modal";
 import { RecentPosts } from "./recent-posts";
 
 /** The creator's published posts: the latest ones, totals across them, and a sortable list. */
-export function PostsView() {
+export function PostsView({ linkedPostId }: { linkedPostId?: string }) {
   return (
     <RequireAccount
       role="creator"
@@ -23,15 +23,23 @@ export function PostsView() {
       wrongRole="This page shows a creator's own posts."
       loading="Loading your posts…"
     >
-      <CreatorPosts />
+      <CreatorPosts linkedPostId={linkedPostId} />
     </RequireAccount>
   );
 }
 
-function CreatorPosts() {
+function CreatorPosts({ linkedPostId }: { linkedPostId?: string }) {
   const list = useQuery(api.posts.listMine);
-  const [openPostId, setOpenPostId] = useState<Id<"posts"> | null>(null);
+  const [openPostId, setOpenPostId] = useState<string | null>(null);
   const posts = list?.posts;
+  // The modal loads by ID, so a linked post opens even when it isn't in the
+  // list; a bad or replaced ID shows the modal's unavailable state.
+  const changeModalOpen = useLinkedItem("post", linkedPostId, {
+    onOpen: setOpenPostId,
+    onOpenChange: (open) => {
+      if (!open) setOpenPostId(null);
+    },
+  });
 
   return (
     <div className="flex flex-col gap-8">
@@ -55,7 +63,7 @@ function CreatorPosts() {
         )}
       </div>
 
-      <PostDetailModal postId={openPostId} onClose={() => setOpenPostId(null)} />
+      <PostDetailModal postId={openPostId} onClose={() => changeModalOpen(false)} />
     </div>
   );
 }

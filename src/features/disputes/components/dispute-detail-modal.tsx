@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { iconProps } from "@/lib/icons";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
-import { Avatar, getInitials } from "@/components/ui/avatar";
+import { CreatorAvatar } from "@/components/creator-avatar";
 import { disputeTitle, openedByLabel, postLabel, type DisputeView } from "../lib/dispute-labels";
 import { DisputeEvidence } from "./dispute-evidence";
 import { DisputeStatusTag } from "./dispute-status-tag";
@@ -98,7 +98,7 @@ export function DisputeDetailModal({
           >
             {viewer === "company" ? (
               <Fact label="Creator">
-                <CreatorName name={dispute.creatorName} />
+                <CreatorName name={dispute.creatorName} pictureId={dispute.creatorPictureId} />
               </Fact>
             ) : (
               <Fact label="Company">
@@ -185,11 +185,11 @@ function DisputedPost({ postId }: { postId: Id<"posts"> }) {
 }
 
 /** The creator's name from the dispute itself, so opening it needs no extra lookup. */
-function CreatorName({ name }: { name?: string }) {
+function CreatorName({ name, pictureId }: { name?: string; pictureId?: Id<"mediaUploads"> }) {
   const label = name ?? "Unavailable creator";
   return (
     <span className="flex items-center gap-3 text-body font-medium text-gray-950">
-      <Avatar size={32} initials={getInitials(label)} />
+      <CreatorAvatar name={label} mediaId={pictureId} />
       {label}
     </span>
   );

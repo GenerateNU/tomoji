@@ -64,7 +64,7 @@ test("loads company totals with campaign and period filters and an active global
     "All campaigns",
   );
   await expect(page.getByRole("combobox", { name: "Period", exact: true })).toContainText(
-    "This week",
+    "This month",
   );
   await expect(page.getByRole("group", { name: "Spent", exact: true })).toContainText("$1,068");
   await expect(page.getByRole("table", { name: /By campaign/ })).toBeVisible();
@@ -84,19 +84,19 @@ test("filters real query arguments by campaign and period while weekly spend has
   await expect.poll(overviewCalls).toContainEqual({
     name: "companyAnalytics:overview",
     args: {
-      from: Date.parse("2026-11-30T00:00:00Z"),
+      from: Date.parse("2026-12-01T00:00:00Z"),
       to: Date.parse("2026-12-06T00:00:00Z"),
     },
   });
   await selectOption(page, "Campaign", "Opus 5.5");
   await expect(page.getByRole("group", { name: "Spent", exact: true })).toContainText("$633");
   await expect(page.getByRole("table", { name: /By campaign/ }).locator("tbody tr")).toHaveCount(1);
-  await selectOption(page, "Period", "This month");
+  await selectOption(page, "Period", "This week");
   await expect.poll(overviewCalls).toContainEqual({
     name: "companyAnalytics:overview",
     args: {
       campaignId: "campaign1",
-      from: Date.parse("2026-12-01T00:00:00Z"),
+      from: Date.parse("2026-11-30T00:00:00Z"),
       to: Date.parse("2026-12-06T00:00:00Z"),
     },
   });

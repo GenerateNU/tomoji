@@ -43,13 +43,16 @@ export type DisputeResolution = Infer<typeof disputeResolution>;
 
 /**
  * User IDs are optional because creators never get them (see `toDisputeView`).
- * `companyName` is joined in because creators can't read companies.
+ * `companyName` and `companyLogoMediaId` are joined in because creators can't
+ * read companies; the media itself any signed-in user may fetch.
  */
 export const disputeView = v.union(
   ...disputeShapes(v.optional(v.id("users")), {
     _id: v.id("disputes"),
     _creationTime: v.number(),
     companyName: v.string(),
+    // Absent when the company has no logo on file.
+    companyLogoMediaId: v.optional(v.id("mediaUploads")),
     // The reviewing Tomoji admin's email, for every side, once one claims it.
     reviewerEmail: v.optional(v.string()),
     // Whether the caller has something to do: for the company, email the creator
@@ -58,6 +61,8 @@ export const disputeView = v.union(
     actionNeeded: v.boolean(),
     // The creator's full name, for every side (absent with no name on file).
     creatorName: v.optional(v.string()),
+    // Their picture, so the company sees a face rather than initials.
+    creatorPictureId: v.optional(v.id("mediaUploads")),
     // Company users and operators only: the creator's email.
     creatorEmail: v.optional(v.string()),
   }),
@@ -439,18 +444,21 @@ function disputesOf(
 
 /** Caches the reads a page of disputes repeats. */
 class Lookups {
-  private companies = new Map<Id<"companies">, Promise<string>>();
+  private companies = new Map<
+    Id<"companies">,
+    Promise<{ name: string; logoMediaId?: Id<"mediaUploads"> }>
+  >();
   private creators = new Map<Id<"creators">, Promise<Contact>>();
   private reviewers = new Map<Id<"users">, Promise<string | undefined>>();
 
   constructor(private ctx: QueryCtx) {}
 
   /** Companies are deactivated, never deleted. */
-  companyName(companyId: Id<"companies">): Promise<string> {
+  company(companyId: Id<"companies">): Promise<{ name: string; logoMediaId?: Id<"mediaUploads"> }> {
     return cached(this.companies, companyId, async () => {
       const company = await this.ctx.db.get("companies", companyId);
       if (company === null) throw apiError("misconfigured");
-      return company.name;
+      return { name: company.name, logoMediaId: company.profilePictureMediaId };
     });
   }
 
@@ -459,7 +467,11 @@ class Lookups {
       const creator = await this.ctx.db.get("creators", creatorId);
       const user = creator && (await this.ctx.db.get("users", creator.userId));
       const name = [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim();
-      return { name: name || undefined, email: user?.email };
+      return {
+        name: name || undefined,
+        email: user?.email,
+        pictureId: user?.profilePictureMediaId,
+      };
     });
   }
 
@@ -472,7 +484,7 @@ class Lookups {
   }
 }
 
-type Contact = { name?: string; email?: string };
+type Contact = { name?: string; email?: string; pictureId?: Id<"mediaUploads"> };
 
 function cached<K, T>(map: Map<K, Promise<T>>, key: K, load: () => Promise<T>): Promise<T> {
   let value = map.get(key);
@@ -518,8 +530,8 @@ async function toDisputeView(
 ): Promise<DisputeView> {
   const reviewerId = dispute.status === "open" ? dispute.reviewerId : dispute.resolvedBy;
   const showIds = viewer.role !== "creator";
-  const [companyName, reviewerEmail, creator] = await Promise.all([
-    lookups.companyName(dispute.companyId),
+  const [company, reviewerEmail, creator] = await Promise.all([
+    lookups.company(dispute.companyId),
     reviewerId && lookups.reviewerEmail(reviewerId),
     lookups.creator(dispute.creatorId),
   ]);
@@ -528,7 +540,8 @@ async function toDisputeView(
     _creationTime: dispute._creationTime,
     assignmentId: dispute.assignmentId,
     companyId: dispute.companyId,
-    companyName,
+    companyName: company.name,
+    ...(company.logoMediaId && { companyLogoMediaId: company.logoMediaId }),
     creatorId: dispute.creatorId,
     campaignId: dispute.campaignId,
     postId: dispute.postId,
@@ -541,6 +554,7 @@ async function toDisputeView(
     reviewerEmail: reviewerEmail || undefined,
     actionNeeded: actionNeeded(viewer, callerId, dispute),
     creatorName: creator?.name,
+    creatorPictureId: creator?.pictureId,
     creatorEmail: showIds ? creator?.email : undefined,
   };
   if (dispute.status === "open") {

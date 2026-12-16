@@ -510,9 +510,33 @@ test("the company queue lists the latest round per deliverable and only its own 
   const fixture = await seedAssignmentFixture(t);
   await seedSubmission(t, fixture, "changesRequested");
   const latest = await fixture.asCreator.mutation(api.submissions.create, submissionArgs(fixture));
+  // The queue shows the creator's face beside their draft.
+  const pictureId = await t.run(async (ctx) => {
+    const creator = (await ctx.db.get("creators", fixture.creatorId))!;
+    const mediaId = await ctx.db.insert("mediaUploads", {
+      ownerUserId: creator.userId,
+      kind: "profile-picture",
+      stagingKey: "staging/queue-picture",
+      contentType: "image/png",
+      grantExpiresAt: Date.now() + 60_000,
+      status: "complete",
+      permanentKey: "media/profile-picture/queue",
+    });
+    await ctx.db.patch("users", creator.userId, { profilePictureMediaId: mediaId });
+    return mediaId;
+  });
 
+  // The queue shows each draft's video, so `mediaId` rides along with the row.
   expect(await fixture.asCompany.query(api.submissions.listCompanyQueue, {})).toMatchObject({
-    rows: [{ submissionId: latest, round: 2, status: "pending" }],
+    rows: [
+      {
+        submissionId: latest,
+        round: 2,
+        status: "pending",
+        mediaId: fixture.mediaId,
+        creatorPictureId: pictureId,
+      },
+    ],
     isCapped: false,
   });
 

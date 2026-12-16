@@ -25,6 +25,7 @@ Documentation, style-guides, and best practices should be kept in a repo level f
 your team reference these docs extensively to provide a consistent styling of code across the repo.
 
 - [Backend](docs/BACKEND.md) — conventions for schemas, routes, models, and tests.
+- [Showcase seed](docs/SHOWCASE_SEED.md) — building and clearing the demo world.
 
 ## CI/CD
 

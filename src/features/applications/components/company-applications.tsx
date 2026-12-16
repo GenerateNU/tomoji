@@ -7,7 +7,7 @@ import { RiSearchLine } from "@remixicon/react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
-import { Avatar, getInitials } from "@/components/ui/avatar";
+import { CreatorAvatar } from "@/components/creator-avatar";
 import { Tag } from "@/components/ui/badge";
 import {
   TableBody,
@@ -36,6 +36,7 @@ type Row = {
   applicationId: Id<"applications">;
   creatorId: Id<"creators">;
   creatorName: string;
+  profilePictureMediaId?: Id<"mediaUploads">;
   campaignTitle: string;
   status: Doc<"applications">["status"];
   appliedAt: number;
@@ -181,7 +182,10 @@ export function CompanyApplications({
                     <TableCell type="custom" className="text-body">
                       <div className="flex min-w-0 items-center gap-3">
                         <span className="shrink-0 max-sm:hidden">
-                          <Avatar size={32} initials={getInitials(row.creatorName)} />
+                          <CreatorAvatar
+                            name={row.creatorName}
+                            mediaId={row.profilePictureMediaId}
+                          />
                         </span>
                         <div className="flex min-w-0 flex-col">
                           <span className="truncate font-medium">{row.creatorName}</span>

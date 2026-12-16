@@ -21,6 +21,8 @@ const campaignCreatorOpportunity = v.object({
 const campaignCreatorRow = v.object({
   creatorId: v.id("creators"),
   creatorName: v.string(),
+  /** Absent when the creator has no picture, or their account is gone. */
+  profilePictureMediaId: v.optional(v.id("mediaUploads")),
   /** One entry per assignment, highest earner first. Never empty. */
   opportunities: v.array(campaignCreatorOpportunity),
   /** Sum of `opportunities[].posts`. */
@@ -124,15 +126,15 @@ export async function listCampaignCreators(
     );
   }
 
-  const creatorNames = new Map<Id<"creators">, Promise<string>>();
+  const creatorNames = new Map<Id<"creators">, Promise<CreatorIdentity>>();
   const opportunityTitles = new Map<Id<"opportunities">, Promise<string | null>>();
-  const creatorName = (creatorId: Id<"creators">) => {
-    let name = creatorNames.get(creatorId);
-    if (name === undefined) {
-      name = readCreatorName(ctx, creatorId);
-      creatorNames.set(creatorId, name);
+  const creatorIdentity = (creatorId: Id<"creators">) => {
+    let identity = creatorNames.get(creatorId);
+    if (identity === undefined) {
+      identity = readCreatorIdentity(ctx, creatorId);
+      creatorNames.set(creatorId, identity);
     }
-    return name;
+    return identity;
   };
   const opportunityTitle = (opportunityId: Id<"opportunities">) => {
     let title = opportunityTitles.get(opportunityId);
@@ -146,20 +148,20 @@ export async function listCampaignCreators(
   type Entry = Infer<typeof campaignCreatorOpportunity> & { createdAt: number };
   const byCreator = new Map<
     Id<"creators">,
-    { name: string; entries: Entry[]; likesTotal: number; likedPosts: number }
+    CreatorIdentity & { entries: Entry[]; likesTotal: number; likedPosts: number }
   >();
   await Promise.all(
     assignments.map(async (assignment) => {
       // Fail closed if a legacy row's denormalized owner disagrees with its parent.
       if (assignment.companyId !== companyId) return;
-      const [name, title] = await Promise.all([
-        creatorName(assignment.creatorId),
+      const [identity, title] = await Promise.all([
+        creatorIdentity(assignment.creatorId),
         opportunityTitle(assignment.opportunityId),
       ]);
       if (title === null) return;
       let group = byCreator.get(assignment.creatorId);
       if (group === undefined) {
-        group = { name, entries: [], likesTotal: 0, likedPosts: 0 };
+        group = { ...identity, entries: [], likesTotal: 0, likedPosts: 0 };
         byCreator.set(assignment.creatorId, group);
       }
       group.entries.push({
@@ -184,6 +186,7 @@ export async function listCampaignCreators(
     return {
       creatorId,
       creatorName: group.name,
+      ...(group.pictureId !== undefined && { profilePictureMediaId: group.pictureId }),
       posts: group.entries.reduce((sum, entry) => sum + entry.posts, 0),
       earnings: group.entries.reduce((sum, entry) => sum + entry.earnings, 0),
       avgLikes: group.likedPosts > 0 ? group.likesTotal / group.likedPosts : null,
@@ -200,11 +203,20 @@ export async function listCampaignCreators(
 }
 
 /** Mirrors the creators CSV export: an unavailable user shows a generic name, never their PII. */
-async function readCreatorName(ctx: QueryCtx, creatorId: Id<"creators">): Promise<string> {
+type CreatorIdentity = { name: string; pictureId?: Id<"mediaUploads"> };
+
+/** One read of the user behind a creator, for both their name and their face. */
+async function readCreatorIdentity(
+  ctx: QueryCtx,
+  creatorId: Id<"creators">,
+): Promise<CreatorIdentity> {
   const creator = await ctx.db.get("creators", creatorId);
   const user = creator && (await ctx.db.get("users", creator.userId));
   if (user === null || user === undefined || !user.isActive || user.role !== "creator") {
-    return "Creator";
+    return { name: "Creator" };
   }
-  return [user.firstName.trim(), user.lastName.trim()].filter(Boolean).join(" ") || user.email;
+  return {
+    name: [user.firstName.trim(), user.lastName.trim()].filter(Boolean).join(" ") || user.email,
+    pictureId: user.profilePictureMediaId,
+  };
 }

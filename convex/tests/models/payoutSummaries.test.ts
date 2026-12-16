@@ -120,16 +120,35 @@ describe("getPayoutSummary", () => {
       {
         postId: best,
         url: expect.stringContaining("https://x.com/"),
+        mediaId: expect.any(String),
         amount: 5_000,
         previousAmount: 2_000,
       },
       {
         postId: second,
         url: expect.stringContaining("https://x.com/"),
+        mediaId: expect.any(String),
         amount: 3_000,
         previousAmount: 0,
       },
     ]);
+  });
+
+  // The tile links the post either way; only its thumbnail falls back.
+  test("lists a post whose draft had no video without a media ID", async () => {
+    const { t, fixture, creatorId } = await setup();
+    const postId = await seedPost(t, fixture.assignmentId);
+    await seedPayout(t, fixture.assignmentId, { postId, reviewRequestedAt: FROM });
+    await t.run(async (ctx) => {
+      const post = await ctx.db.get("posts", postId);
+      await ctx.db.patch("submissions", post!.submissionId, { mediaId: undefined });
+    });
+
+    const { topPosts } = await t.run((ctx) =>
+      getPayoutSummary(ctx, creatorId, { from: FROM, previousFrom: null }),
+    );
+
+    expect(topPosts[0].mediaId).toBeNull();
   });
 
   test("keeps at most six top posts", async () => {
@@ -157,6 +176,7 @@ describe("getPayoutSummary", () => {
     );
 
     expect(topPosts[0].url).toBeNull();
+    expect(topPosts[0].mediaId).toBeNull();
   });
 
   test("leaves out other creators' payouts", async () => {

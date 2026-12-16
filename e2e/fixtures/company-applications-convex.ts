@@ -74,6 +74,11 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
   }
 }
 
+export function useAction() {
+  // Private media never loads here, so avatars show initials.
+  return () => new Promise(() => {});
+}
+
 export function usePaginatedQuery() {
   return PAGE;
 }

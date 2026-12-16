@@ -53,6 +53,7 @@ test("seeds demo tables without earnings evidence and preserves existing data on
     "mediaTranscripts",
     "postMetricSnapshots",
     "postVerifications",
+    "showcaseSeeds",
   ]);
   expect(first.created).toBe(true);
 

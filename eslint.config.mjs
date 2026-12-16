@@ -14,6 +14,10 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Convex codegen — regenerated on every `convex dev`, not ours to lint.
     "convex/_generated/**",
+    // Claude Code checks branches out as worktrees under here. They are whole
+    // copies of the repo, so linting from the main checkout would walk into
+    // every one of them and report another branch's findings as this one's.
+    ".claude/worktrees/**",
   ]),
   {
     files: ["src/**/*.{ts,tsx}"],

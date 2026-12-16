@@ -264,6 +264,7 @@ export async function toPostRow(
     id: post._id,
     xPostId: post.xPostId,
     submissionId: post.submissionId,
+    mediaId: identity.submission?.mediaId ?? null,
     assignmentId: identity.assignment?._id ?? null,
     deliverableId: identity.deliverable?._id ?? null,
     title: identity.deliverable?.title ?? "Unavailable assignment",

@@ -7,7 +7,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { RiCakeLine, RiCheckLine, RiCloseLine, RiFlagLine, RiTranslate2 } from "@remixicon/react";
 import { Modal } from "@/components/modal";
-import { Avatar, getInitials } from "@/components/ui/avatar";
+import { CreatorAvatar } from "@/components/creator-avatar";
 import { Tag } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -26,6 +26,7 @@ type Row = {
   applicationId: Id<"applications">;
   creatorId: Id<"creators">;
   creatorName: string;
+  profilePictureMediaId?: Id<"mediaUploads">;
   campaignTitle: string;
   status: Doc<"applications">["status"];
   appliedAt: number;
@@ -136,7 +137,12 @@ export function CompanyApplicationModal({
       leading={
         shown && (
           <span aria-hidden className="flex">
-            <Avatar size={48} tone="neutral" initials={getInitials(shown.creatorName)} />
+            <CreatorAvatar
+              size={48}
+              tone="neutral"
+              name={shown.creatorName}
+              mediaId={shown.profilePictureMediaId}
+            />
           </span>
         )
       }

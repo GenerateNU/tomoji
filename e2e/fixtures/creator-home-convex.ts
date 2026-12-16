@@ -34,12 +34,15 @@ const TOP_POSTS = [
   {
     postId: "post-1" as Id<"posts">,
     url: "https://x.com/zahra/status/1",
+    mediaId: "media-1" as Id<"mediaUploads">,
     amount: 121_100,
     previousAmount: 230_000,
   },
   {
     postId: "post-2" as Id<"posts">,
     url: "https://x.com/zahra/status/2",
+    // A post whose draft carried no video, so its tile shows the placeholder.
+    mediaId: null,
     amount: 64_000,
     previousAmount: null,
   },

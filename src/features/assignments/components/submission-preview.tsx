@@ -3,7 +3,7 @@
 import { api } from "@convex/_generated/api";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { ReactNode } from "react";
-import { Avatar, getInitials } from "@/components/ui/avatar";
+import { CreatorAvatar } from "@/components/creator-avatar";
 import { useMe } from "@/features/users/hooks/use-me";
 import { cn } from "@/lib/utils";
 import { VideoSkeleton } from "./video-preview";
@@ -28,7 +28,11 @@ export function SubmissionPreview({
     <div className="space-y-4 rounded-lg bg-gray-0 p-4 shadow-raised">
       <div className={cn("flex items-center", compact ? "gap-3" : "gap-2.5")}>
         <span aria-hidden>
-          <Avatar size={48} initials={getInitials(name)} />
+          <CreatorAvatar
+            size={48}
+            name={name}
+            mediaId={me?.synced ? me.profilePictureMediaId : undefined}
+          />
         </span>
         <div className="min-w-0">
           <p className="text-body-lg font-medium wrap-anywhere">{name}</p>

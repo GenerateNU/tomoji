@@ -73,6 +73,9 @@ export const analyticsPostRow = v.object({
   assignmentId: v.union(v.id("assignments"), v.null()),
   deliverableId: v.union(v.id("deliverables"), v.null()),
   submissionId: v.id("submissions"),
+  // The approved draft's video, so a row can show a frame rather than a name.
+  // Null when the submission behind the post is gone or out of company scope.
+  mediaId: v.union(v.id("mediaUploads"), v.null()),
   title: v.string(),
   creator: v.object({
     id: v.union(v.id("creators"), v.null()),

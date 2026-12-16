@@ -61,7 +61,10 @@ export function OpportunityTable({
                 />
               </TableCell>
               <TableCell type="custom">
-                <CompanyAvatar name={opportunity.companyName} />
+                <CompanyAvatar
+                  name={opportunity.companyName}
+                  mediaId={opportunity.companyLogoMediaId}
+                />
                 <span className="truncate">{opportunity.companyName}</span>
               </TableCell>
               <TableCell>{formatPostedAgo(opportunity._creationTime, now)}</TableCell>

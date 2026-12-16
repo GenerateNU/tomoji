@@ -6,7 +6,7 @@ import { useMemo, useState } from "react";
 import { RiSearchLine } from "@remixicon/react";
 import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
-import { Avatar, getInitials } from "@/components/ui/avatar";
+import { CreatorAvatar } from "@/components/creator-avatar";
 import { Tag } from "@/components/ui/badge";
 import {
   TableBody,
@@ -33,6 +33,7 @@ type Row = {
   applicationId: Id<"applications">;
   creatorId: Id<"creators">;
   creatorName: string;
+  profilePictureMediaId?: Id<"mediaUploads">;
   campaignTitle: string;
   status: Doc<"applications">["status"];
   appliedAt: number;
@@ -167,7 +168,7 @@ export function CompanyApplications({
                   >
                     <TableCell>
                       <div className="flex min-w-0 items-center gap-3">
-                        <Avatar size={32} initials={getInitials(row.creatorName)} />
+                        <CreatorAvatar name={row.creatorName} mediaId={row.profilePictureMediaId} />
                         <div className="flex min-w-0 flex-col">
                           <span className="truncate font-medium text-gray-950">
                             {row.creatorName}

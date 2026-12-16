@@ -1,10 +1,12 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
+import type { Id } from "@convex/_generated/dataModel";
 import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
 import { useState } from "react";
 import { Spinner } from "@/components/spinner";
-import { Avatar, CompanyAvatar, getInitials } from "@/components/ui/avatar";
+import { CreatorAvatar } from "@/components/creator-avatar";
+import { CompanyAvatar, getInitials } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -15,6 +17,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { DelayedLoading } from "@/features/payouts/components/delayed-loading";
+import { useCompanyLogo } from "@/hooks/use-company-logo";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import {
@@ -129,9 +132,9 @@ export function DisputesTable({
                   : dispute.companyName;
               const avatar =
                 viewer === "company" ? (
-                  <Avatar size={32} initials={getInitials(name)} />
+                  <CreatorAvatar name={name} mediaId={dispute.creatorPictureId} />
                 ) : (
-                  <CompanyAvatar size={32} initials={getInitials(name)} />
+                  <DisputeCompanyLogo name={name} mediaId={dispute.companyLogoMediaId} />
                 );
               return (
                 <TableRow
@@ -183,4 +186,14 @@ export function DisputesTable({
       )}
     </div>
   );
+}
+
+/**
+ * The company's mark on a creator's dispute row. Its own component because the
+ * logo is a hook and the rows are a map; it falls back to the company's
+ * initials while the image loads or when there is none.
+ */
+function DisputeCompanyLogo({ name, mediaId }: { name: string; mediaId?: Id<"mediaUploads"> }) {
+  const logo = useCompanyLogo(mediaId);
+  return <CompanyAvatar size={32} src={logo.url} initials={getInitials(name)} />;
 }

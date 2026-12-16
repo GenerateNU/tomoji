@@ -33,6 +33,7 @@ import {
 } from "@/components/ui/table";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
+import { DeliverableThumbnail } from "./deliverable-thumbnail";
 import { deliverableErrorMessage, type DeliverableRules } from "./lib/deliverable-rules";
 import { formatModalDate } from "./lib/format";
 
@@ -171,6 +172,13 @@ export function DeliverablesTab({
               {sorted.map((deliverable) => (
                 <TableRow key={deliverable._id}>
                   <TableCell type="custom">
+                    <span className="contents max-sm:hidden">
+                      <DeliverableThumbnail
+                        deliverableId={deliverable._id}
+                        title={deliverable.title}
+                        exampleMediaIds={deliverable.exampleMediaIds}
+                      />
+                    </span>
                     <button
                       type="button"
                       data-focus-target={deliverable._id}

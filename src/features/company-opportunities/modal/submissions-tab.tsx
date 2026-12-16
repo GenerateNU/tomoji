@@ -40,8 +40,13 @@ export function SubmissionsTab({
   opportunityId: Id<"opportunities">;
   now: number;
 }) {
-  const queue = useQuery(api.submissions.listOpportunityQueue, { opportunityId });
-  const [sort, setSort] = useState<Sort>({ key: "submitted", direction: "descending" });
+  const queue = useQuery(api.submissions.listOpportunityQueue, {
+    opportunityId,
+  });
+  const [sort, setSort] = useState<Sort>({
+    key: "submitted",
+    direction: "descending",
+  });
   const sorted = useMemo(() => {
     const rows = [...(queue?.rows ?? [])].sort(COMPARE[sort.key]);
     return sort.direction === "ascending" ? rows : rows.reverse();
@@ -105,7 +110,11 @@ export function SubmissionsTab({
               </TableCell>
               <TableCell type="custom">
                 <CreatorIdentityCell
-                  creator={{ name: row.creatorName, handle: row.creatorHandle }}
+                  creator={{
+                    name: row.creatorName,
+                    handle: row.creatorHandle,
+                    pictureId: row.creatorPictureId,
+                  }}
                 />
               </TableCell>
               <TableCell type="custom" className="max-sm:hidden">

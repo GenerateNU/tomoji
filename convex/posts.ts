@@ -132,9 +132,12 @@ export const listMine = creatorQuery({
  * @throws `not_found` if the post doesn't exist, was replaced, or isn't the caller's.
  */
 export const getMine = creatorQuery({
-  args: { postId: v.id("posts") },
+  // A string, not v.id: the ID can come from a link, and a malformed one is not_found.
+  args: { postId: v.string() },
   returns: creatorPostDetail,
-  handler: async (ctx, { postId }) => {
+  handler: async (ctx, args) => {
+    const postId = ctx.db.normalizeId("posts", args.postId);
+    if (postId === null) throw apiError("not_found", { resource: "post" });
     return await getCreatorPost(ctx, await requireCallerCreatorId(ctx, ctx.user), postId);
   },
 });

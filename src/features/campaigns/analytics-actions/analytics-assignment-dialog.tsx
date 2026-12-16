@@ -201,9 +201,7 @@ function SubmissionRounds({ source, creator }: { source: Submission; creator: Pr
                 {active.caption}
               </p>
             )}
-            {active.mediaId && (
-              <SubmittedVideo key={active.mediaId} mediaId={active.mediaId} eager />
-            )}
+            {active.mediaId && <SubmittedVideo key={active.mediaId} mediaId={active.mediaId} />}
             {!active.caption && !active.mediaId && (
               <p className="text-body-sm text-gray-500">Submitted content is unavailable.</p>
             )}

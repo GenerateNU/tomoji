@@ -85,7 +85,7 @@ function ReceiptBody({
     setError(null);
     try {
       await retry({ payoutId: payout._id });
-      toast.success("Trying the charge again. It should go through within a minute.");
+      toast.success("Trying the charge again. It should go through within 15 minutes.");
       onClose();
     } catch (caught) {
       setRetrying(false);

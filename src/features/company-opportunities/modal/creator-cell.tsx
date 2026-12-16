@@ -5,7 +5,8 @@ import type { Id } from "@convex/_generated/dataModel";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import type { ReactNode } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
-import { Avatar, getInitials } from "@/components/ui/avatar";
+import { CreatorAvatar } from "@/components/creator-avatar";
+import { Avatar } from "@/components/ui/avatar";
 import { Skeleton } from "@/components/ui/skeleton";
 
 function Layout({
@@ -54,7 +55,7 @@ function CreatorName({
   const name = `${creator.firstName} ${creator.lastName}`.trim() || creator.email;
   return (
     <Layout
-      avatar={<Avatar size={32} initials={getInitials(name)} />}
+      avatar={<CreatorAvatar name={name} mediaId={creator.profilePictureMediaId} />}
       name={name}
       secondary={secondary}
     />
@@ -92,18 +93,29 @@ export function CreatorCell({
 }
 
 /**
- * A creator's initials, name and @handle for a row that already carries them.
+ * A creator's picture (or initials), name and @handle for a row that already
+ * carries them.
  * A null creator is one the company can no longer see (deactivated or private),
  * shown as a placeholder.
  */
 export function CreatorIdentityCell({
   creator,
 }: {
-  creator: { name: string; handle: string | null } | null;
+  creator: {
+    name: string;
+    handle: string | null;
+    pictureId?: Id<"mediaUploads">;
+  } | null;
 }) {
   return (
     <Layout
-      avatar={<Avatar size={32} initials={creator ? getInitials(creator.name) : undefined} />}
+      avatar={
+        creator ? (
+          <CreatorAvatar name={creator.name} mediaId={creator.pictureId} />
+        ) : (
+          <Avatar size={32} />
+        )
+      }
       name={creator ? creator.name : <span className="text-gray-500">Unavailable creator</span>}
       secondary={creator?.handle ? `@${creator.handle}` : undefined}
     />

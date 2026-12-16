@@ -6,7 +6,7 @@ import { RiSearchLine } from "@remixicon/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { useMemo, useRef, useState, type RefObject } from "react";
 import { TextField } from "@/components/text-field";
-import { Avatar, getInitials } from "@/components/ui/avatar";
+import { CreatorAvatar } from "@/components/creator-avatar";
 import {
   Select,
   SelectContent,
@@ -86,6 +86,7 @@ export function CampaignCreators({ campaignId }: { campaignId: string }) {
     setProfile({
       creatorId: row.creatorId,
       creatorName: row.creatorName,
+      profilePictureMediaId: row.profilePictureMediaId,
       posts: row.posts,
       avgLikes: row.avgLikes,
     });
@@ -203,10 +204,10 @@ export function CampaignCreators({ campaignId }: { campaignId: string }) {
                 <TableRow key={view.row.creatorId}>
                   <TableCell
                     avatar={
-                      <Avatar
-                        size={32}
+                      <CreatorAvatar
                         tone="neutral"
-                        initials={getInitials(view.row.creatorName)}
+                        name={view.row.creatorName}
+                        mediaId={view.row.profilePictureMediaId}
                       />
                     }
                     secondary={

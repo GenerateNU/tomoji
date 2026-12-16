@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState, type RefObject } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { Modal } from "@/components/modal";
 import { StatTile } from "@/components/stat-tile";
-import { Avatar, getInitials } from "@/components/ui/avatar";
+import { CreatorAvatar } from "@/components/creator-avatar";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCatalogLabels } from "@/features/applications/hooks/use-catalog-labels";
@@ -24,6 +24,7 @@ import { iconProps } from "@/lib/icons";
 export type ProfileTarget = {
   creatorId: Id<"creators">;
   creatorName: string;
+  profilePictureMediaId?: Id<"mediaUploads">;
   posts: number;
   avgLikes: number | null;
 };
@@ -150,7 +151,12 @@ export function CreatorProfileModal({
       leading={
         shown && (
           <span aria-hidden className="flex">
-            <Avatar size={64} tone="neutral" initials={getInitials(shown.creatorName)} />
+            <CreatorAvatar
+              size={64}
+              tone="neutral"
+              name={shown.creatorName}
+              mediaId={shown.profilePictureMediaId}
+            />
           </span>
         )
       }

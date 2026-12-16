@@ -8,7 +8,7 @@ import { useState } from "react";
 import { RiCakeLine, RiCheckLine, RiCloseLine, RiFlagLine, RiTranslate2 } from "@remixicon/react";
 import { Modal } from "@/components/modal";
 import { Spinner } from "@/components/spinner";
-import { Avatar, getInitials } from "@/components/ui/avatar";
+import { CreatorAvatar } from "@/components/creator-avatar";
 import { Button } from "@/components/ui/button";
 import {
   ProfileChips,
@@ -23,6 +23,7 @@ type Row = {
   applicationId: Id<"applications">;
   creatorId: Id<"creators">;
   creatorName: string;
+  profilePictureMediaId?: Id<"mediaUploads">;
   campaignTitle: string;
   status: Doc<"applications">["status"];
   appliedAt: number;
@@ -140,7 +141,11 @@ export function CompanyApplicationModal({
       ) : (
         <div className="flex flex-col gap-6">
           <div className="flex items-center gap-3">
-            <Avatar size={48} initials={getInitials(row?.creatorName ?? "")} />
+            <CreatorAvatar
+              size={48}
+              name={row?.creatorName ?? ""}
+              mediaId={row?.profilePictureMediaId}
+            />
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
               {creator.age !== undefined && (
                 <ProfileFact icon={RiCakeLine} value={String(creator.age)} />

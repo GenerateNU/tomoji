@@ -14,7 +14,8 @@ import { AnalyticsLoading, AnalyticsPartial } from "./analytics-shared";
 import { RiSearchLine } from "@remixicon/react";
 import { SelectField } from "@/components/select-field";
 import { TextField } from "@/components/text-field";
-import { Avatar, getInitials } from "@/components/ui/avatar";
+import { CreatorAvatar } from "@/components/creator-avatar";
+import { VideoThumbnail } from "@/features/assignments/components/video-thumbnail";
 import { Button } from "@/components/ui/button";
 import {
   TableBody,
@@ -299,7 +300,14 @@ function AnalyticsPostsTab({
                   openDetails(post, event.currentTarget.querySelector<HTMLButtonElement>("button"));
                 }}
               >
-                <TableCell>
+                <TableCell
+                  avatar={
+                    <VideoThumbnail
+                      mediaId={post.mediaId}
+                      className="aspect-video w-12 shrink-0 rounded"
+                    />
+                  }
+                >
                   <button
                     type="button"
                     aria-haspopup="dialog"
@@ -316,9 +324,9 @@ function AnalyticsPostsTab({
                 <TableCell
                   avatar={
                     <span aria-hidden>
-                      <Avatar
-                        size={32}
-                        initials={getInitials(post.creator.name)}
+                      <CreatorAvatar
+                        name={post.creator.name}
+                        mediaId={post.creator.profilePictureMediaId}
                         className="[&>*]:bg-gray-50 [&>*]:text-gray-700"
                       />
                     </span>

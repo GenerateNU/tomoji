@@ -24,7 +24,7 @@ function Layout({
       <div className="flex min-w-0 flex-col">
         <span className="truncate font-medium">{name}</span>
         {secondary ? (
-          <span className="truncate text-body-xs text-gray-500">{secondary}</span>
+          <span className="truncate text-body-sm text-gray-500">{secondary}</span>
         ) : null}
       </div>
     </div>
@@ -81,7 +81,7 @@ export function CreatorCell({
       key={creatorId}
       fallback={() => (
         <Layout
-          avatar={<Avatar size={32} />}
+          avatar={<Avatar size={32} tone="neutral" />}
           name={<span className="text-gray-500">Unavailable creator</span>}
           secondary={secondary}
         />
@@ -111,7 +111,7 @@ export function CreatorIdentityCell({
     <Layout
       avatar={
         creator ? (
-          <CreatorAvatar name={creator.name} mediaId={creator.pictureId} />
+          <CreatorAvatar name={creator.name} mediaId={creator.pictureId} tone="neutral" />
         ) : (
           <Avatar size={32} />
         )

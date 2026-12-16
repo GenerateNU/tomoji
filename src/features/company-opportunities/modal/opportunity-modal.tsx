@@ -49,7 +49,8 @@ type View =
 /** The assignment form stacked over either view; `deliverableId` is unset for a new one. */
 type FormState = { open: boolean; deliverableId?: Id<"deliverables"> };
 
-const MODAL_CLASS = "h-[min(52rem,calc(100dvh-32px))] sm:max-w-[56rem]";
+const MODAL_CLASS =
+  "h-[min(52rem,calc(100dvh-48px))] sm:max-h-[calc(100dvh-48px)] sm:max-w-[65rem]";
 
 /**
  * The company's view of one opportunity: its assignments (backend
@@ -304,11 +305,13 @@ function OpportunityModalContent({
         />
       }
     >
-      <div className="flex h-full flex-col gap-4">
-        <p className="text-body-sm text-gray-500">
-          Created {formatModalDate(opportunity._creationTime)}
-        </p>
-        <ExpandableText text={opportunity.description} />
+      <div className="flex h-full flex-col gap-3">
+        <div className="flex flex-col gap-1">
+          <p className="text-body-sm text-gray-500">
+            Created {formatModalDate(opportunity._creationTime)}
+          </p>
+          <ExpandableText text={opportunity.description} />
+        </div>
         <Tabs value={tab} onValueChange={setTab} className="min-h-0 flex-1 gap-0">
           <TabsList className="shrink-0 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
             <TabsTrigger value="assignments">
@@ -414,7 +417,7 @@ function ExpandableText({ text }: { text: string }) {
     <div className="flex shrink-0 flex-col items-start gap-1">
       <p
         className={cn(
-          "text-body whitespace-pre-line text-gray-500",
+          "text-body whitespace-pre-line text-gray-800",
           long && !expanded && "line-clamp-2",
           expanded && "max-h-40 overflow-y-auto",
         )}
@@ -427,11 +430,11 @@ function ExpandableText({ text }: { text: string }) {
           aria-expanded={expanded}
           onClick={() => setExpanded((value) => !value)}
           className={cn(
-            "cursor-pointer rounded-xs text-body-sm font-medium text-primary hover:underline",
+            "cursor-pointer rounded-xs text-body font-medium text-primary hover:underline",
             focusRing,
           )}
         >
-          {expanded ? "Show less" : "Show more"}
+          {expanded ? "See less" : "See more"}
         </button>
       ) : null}
     </div>

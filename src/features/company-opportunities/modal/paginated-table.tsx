@@ -66,3 +66,9 @@ export function LoadMore({
     </Button>
   );
 }
+
+/**
+ * The modal's tables set their rows a size up from the shared table's default,
+ * as in the prototype. Header cells keep the smaller size.
+ */
+export const ROWS_CLASS = "self-stretch [&_td]:text-body";

@@ -1,6 +1,7 @@
 "use client";
 
 import type { api } from "@convex/_generated/api";
+import { RiInbox2Line } from "@remixicon/react";
 import type { PaginationStatus } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useMemo, useState } from "react";
@@ -16,7 +17,7 @@ import {
 import { CreatorIdentityCell } from "./creator-cell";
 import { formatModalDate } from "./lib/format";
 import { applicationStatusTag } from "./lib/status-labels";
-import { LoadMore, TableSkeleton, TabMessage } from "./paginated-table";
+import { LoadMore, ROWS_CLASS, TableSkeleton, TabMessage } from "./paginated-table";
 
 type Row = FunctionReturnType<typeof api.applications.list>["page"][number];
 type SortKey = "creator" | "applied" | "status";
@@ -61,19 +62,14 @@ export function ApplicationsTab({ isGated, results, status, loadMore }: Applicat
     return [...results].sort(compare);
   }, [results, sort]);
 
-  if (!isGated) {
-    return (
-      <TabMessage title="No applications needed">
-        Creators join this opportunity directly, without applying. To review creators first, edit
-        the opportunity to require applications.
-      </TabMessage>
-    );
+  // Ungated opportunities never load applications, so skip straight to empty.
+  if (isGated && status === "LoadingFirstPage") {
+    return <TableSkeleton label="Loading applications…" />;
   }
-  if (status === "LoadingFirstPage") return <TableSkeleton label="Loading applications…" />;
-  if (results.length === 0) {
+  if (!isGated || results.length === 0) {
     return (
-      <TabMessage title="No applications yet">
-        Applications appear here as creators apply to this opportunity.
+      <TabMessage icon={RiInbox2Line} title="No applications yet">
+        They appear here once creators apply.
       </TabMessage>
     );
   }
@@ -88,13 +84,7 @@ export function ApplicationsTab({ isGated, results, status, loadMore }: Applicat
 
   return (
     <div className="flex flex-col items-center gap-6">
-      <TableCard
-        title="Applications"
-        count={results.length}
-        hideTitle
-        bare
-        className="self-stretch"
-      >
+      <TableCard title="Applications" count={results.length} hideTitle bare className={ROWS_CLASS}>
         <TableHeader>
           <TableHead sort={sortOf("creator")} onSort={sortBy("creator")}>
             Creator
@@ -102,11 +92,11 @@ export function ApplicationsTab({ isGated, results, status, loadMore }: Applicat
           <TableHead
             sort={sortOf("applied")}
             onSort={sortBy("applied")}
-            className="w-36 max-sm:hidden"
+            className="w-[28%] max-sm:hidden"
           >
             Date applied
           </TableHead>
-          <TableHead sort={sortOf("status")} onSort={sortBy("status")} className="w-30 sm:w-40">
+          <TableHead sort={sortOf("status")} onSort={sortBy("status")} className="w-30 sm:w-[26%]">
             Status
           </TableHead>
         </TableHeader>
@@ -122,7 +112,9 @@ export function ApplicationsTab({ isGated, results, status, loadMore }: Applicat
                 </time>
               </TableCell>
               <TableCell type="custom">
-                <Tag tone="neutral">{statusLabel(application)}</Tag>
+                <Tag tone="neutral" size="md">
+                  {statusLabel(application)}
+                </Tag>
               </TableCell>
             </TableRow>
           ))}

@@ -3,16 +3,9 @@
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import { useMutation } from "convex/react";
-import {
-  RiDeleteBinLine,
-  RiFileCopyLine,
-  RiLockLine,
-  RiMoreLine,
-  RiPencilLine,
-} from "@remixicon/react";
+import { RiDeleteBinLine, RiFileCopyLine, RiMoreLine, RiPencilLine } from "@remixicon/react";
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { toast } from "sonner";
-import { Banner } from "@/components/banner";
 import { Modal } from "@/components/modal";
 import { Spinner } from "@/components/spinner";
 import { Button } from "@/components/ui/button";
@@ -33,9 +26,9 @@ import {
 } from "@/components/ui/table";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
-import { DeliverableThumbnail } from "./deliverable-thumbnail";
 import { deliverableErrorMessage, type DeliverableRules } from "./lib/deliverable-rules";
 import { formatModalDate } from "./lib/format";
+import { ROWS_CLASS } from "./paginated-table";
 
 type SortKey = "title" | "created" | "submissions";
 type Sort = { key: SortKey; direction: "ascending" | "descending" };
@@ -129,12 +122,6 @@ export function DeliverablesTab({
 
   return (
     <div ref={listRef} className="flex flex-col items-center gap-6">
-      {!rules.canChange && rules.changeReason && deliverables.length > 0 ? (
-        <Banner tone="neutral" icon={RiLockLine}>
-          {rules.changeReason}
-        </Banner>
-      ) : null}
-
       {deliverables.length === 0 ? (
         <div className="flex flex-col items-center gap-3 py-16 text-center">
           <p className="text-body-lg font-medium text-gray-950">No assignments yet</p>
@@ -144,7 +131,13 @@ export function DeliverablesTab({
         </div>
       ) : (
         <>
-          <TableCard title="Assignments" count={deliverables.length} bare className="self-stretch">
+          <TableCard
+            title="Assignments"
+            count={deliverables.length}
+            hideTitle
+            bare
+            className={ROWS_CLASS}
+          >
             <TableHeader>
               <TableHead sort={sortOf("title")} onSort={sortBy("title")}>
                 Title
@@ -152,7 +145,7 @@ export function DeliverablesTab({
               <TableHead
                 sort={sortOf("created")}
                 onSort={sortBy("created")}
-                className="w-20 sm:w-36"
+                className="w-20 sm:w-[23%]"
               >
                 <span className="max-sm:hidden">Date created</span>
                 <span className="sm:hidden">Created</span>
@@ -160,7 +153,7 @@ export function DeliverablesTab({
               <TableHead
                 sort={sortOf("submissions")}
                 onSort={sortBy("submissions")}
-                className="w-28 max-sm:hidden"
+                className="w-[21%] max-sm:hidden"
               >
                 Submissions
               </TableHead>
@@ -172,19 +165,12 @@ export function DeliverablesTab({
               {sorted.map((deliverable) => (
                 <TableRow key={deliverable._id}>
                   <TableCell type="custom">
-                    <span className="contents max-sm:hidden">
-                      <DeliverableThumbnail
-                        deliverableId={deliverable._id}
-                        title={deliverable.title}
-                        exampleMediaIds={deliverable.exampleMediaIds}
-                      />
-                    </span>
                     <button
                       type="button"
                       data-focus-target={deliverable._id}
                       onClick={() => onOpen(deliverable._id)}
                       className={cn(
-                        "min-w-0 cursor-pointer truncate rounded-xs text-left font-medium hover:underline",
+                        "min-w-0 cursor-pointer truncate rounded-xs text-left hover:underline",
                         focusRing,
                       )}
                     >
@@ -203,7 +189,7 @@ export function DeliverablesTab({
                         <DropdownMenuTrigger
                           render={
                             <Button
-                              variant="secondary-subtle"
+                              variant="secondary-ghost"
                               size="icon-sm"
                               aria-label={`Actions for ${deliverable.title}`}
                               data-menu-for={deliverable._id}
@@ -247,9 +233,6 @@ export function DeliverablesTab({
               ))}
             </TableBody>
           </TableCard>
-          {rules.canChange && !rules.canRemove && rules.removeReason ? (
-            <p className="-mt-3 text-body-sm text-gray-500">{rules.removeReason}</p>
-          ) : null}
         </>
       )}
 

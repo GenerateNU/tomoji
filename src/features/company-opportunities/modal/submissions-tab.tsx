@@ -19,7 +19,7 @@ import {
 import { labels } from "@/features/submissions/lib/queue";
 import { CreatorIdentityCell } from "./creator-cell";
 import { formatCompactAgo, formatModalDate } from "./lib/format";
-import { TableSkeleton, TabMessage } from "./paginated-table";
+import { ROWS_CLASS, TableSkeleton, TabMessage } from "./paginated-table";
 
 type Row = FunctionReturnType<typeof api.submissions.listOpportunityQueue>["rows"][number];
 type SortKey = "title" | "creator" | "submitted" | "status";
@@ -80,10 +80,10 @@ export function SubmissionsTab({
         count={queue.rows.length}
         hideTitle
         bare
-        className="self-stretch"
+        className={ROWS_CLASS}
       >
         <TableHeader>
-          <TableHead sort={sortOf("title")} onSort={sortBy("title")}>
+          <TableHead sort={sortOf("title")} onSort={sortBy("title")} className="sm:w-[33%]">
             Assignment
           </TableHead>
           <TableHead sort={sortOf("creator")} onSort={sortBy("creator")}>
@@ -92,11 +92,11 @@ export function SubmissionsTab({
           <TableHead
             sort={sortOf("submitted")}
             onSort={sortBy("submitted")}
-            className="w-32 max-sm:hidden"
+            className="w-[20%] max-sm:hidden"
           >
             Submitted
           </TableHead>
-          <TableHead sort={sortOf("status")} onSort={sortBy("status")} className="w-32 sm:w-40">
+          <TableHead sort={sortOf("status")} onSort={sortBy("status")} className="w-32 sm:w-[18%]">
             Status
           </TableHead>
         </TableHeader>
@@ -104,7 +104,7 @@ export function SubmissionsTab({
           {sorted.map((row) => (
             <TableRow key={row.submissionId}>
               <TableCell type="custom">
-                <Link href="/submissions" className="truncate font-medium hover:underline">
+                <Link href="/submissions" className="truncate hover:underline">
                   {row.title}
                 </Link>
               </TableCell>
@@ -120,13 +120,15 @@ export function SubmissionsTab({
               <TableCell type="custom" className="max-sm:hidden">
                 <time dateTime={new Date(row.submittedAt).toISOString()} className="flex flex-col">
                   <span className="text-gray-950">{formatCompactAgo(row.submittedAt, now)}</span>
-                  <span className="text-body-xs text-gray-500">
+                  <span className="text-body-sm text-gray-500">
                     {formatModalDate(row.submittedAt)}
                   </span>
                 </time>
               </TableCell>
               <TableCell type="custom">
-                <Tag tone="neutral">{labels[row.status]}</Tag>
+                <Tag tone="neutral" size="md">
+                  {labels[row.status]}
+                </Tag>
               </TableCell>
             </TableRow>
           ))}

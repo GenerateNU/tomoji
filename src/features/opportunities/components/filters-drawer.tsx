@@ -1,7 +1,12 @@
 "use client";
 
 import { api } from "@convex/_generated/api";
-import { RiCheckboxCircleLine, RiListCheck2, RiStarLine } from "@remixicon/react";
+import {
+  RiCheckboxBlankCircleLine,
+  RiCheckboxCircleLine,
+  RiListCheck2,
+  RiStarLine,
+} from "@remixicon/react";
 import { useQuery } from "convex-helpers/react/cache/hooks";
 import { useState } from "react";
 import { FilterChip } from "@/components/filter-chip";
@@ -53,10 +58,17 @@ export function FiltersDrawer({
         <div className="flex flex-wrap gap-2">
           <FilterChip
             icon={RiCheckboxCircleLine}
-            selected={draft.applied}
-            onPressedChange={(applied) => update({ applied })}
+            selected={draft.applied === "applied"}
+            onPressedChange={(on) => update({ applied: on ? "applied" : "any" })}
           >
             Applied
+          </FilterChip>
+          <FilterChip
+            icon={RiCheckboxBlankCircleLine}
+            selected={draft.applied === "notApplied"}
+            onPressedChange={(on) => update({ applied: on ? "notApplied" : "any" })}
+          >
+            Not applied
           </FilterChip>
           <FilterChip
             icon={RiStarLine}

@@ -154,10 +154,15 @@ export function usePaginatedQuery(reference: FunctionReference<"query">, args: u
   if (params().has("loading")) return { results: [], status: "LoadingFirstPage", loadMore() {} };
   if (params().has("empty")) return { results: [], status: "Exhausted", loadMore() {} };
   // A search or filter that matches nothing.
-  const filters = args as { search?: string; niches?: string[] };
+  const filters = args as { search?: string; niches?: string[]; applied?: boolean };
   if (filters.search || filters.niches) return { results: [], status: "Exhausted", loadMore() {} };
   const name = getFunctionName(reference);
-  const results = name === "opportunities:listStarred" ? FEED.filter((o) => o.isStarred) : FEED;
+  const listed = name === "opportunities:listStarred" ? FEED.filter((o) => o.isStarred) : FEED;
+  // Like the server: any application counts as applied; a claimed spot alone doesn't.
+  const results =
+    filters.applied === undefined
+      ? listed
+      : listed.filter((o) => (o.application !== null) === filters.applied);
   return { results, status: "Exhausted", loadMore() {} };
 }
 

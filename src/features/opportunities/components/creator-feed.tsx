@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  RiCheckboxBlankCircleLine,
   RiCheckboxCircleLine,
   RiEqualizer2Line,
   RiLayoutGridLine,
@@ -102,10 +103,17 @@ export function CreatorFeed({ linkedOpportunityId }: { linkedOpportunityId?: str
         <div className="flex flex-wrap items-center gap-2 pb-2.5">
           <FilterChip
             icon={RiCheckboxCircleLine}
-            selected={filters.applied}
-            onPressedChange={(applied) => update({ applied })}
+            selected={filters.applied === "applied"}
+            onPressedChange={(on) => update({ applied: on ? "applied" : "any" })}
           >
             Applied
+          </FilterChip>
+          <FilterChip
+            icon={RiCheckboxBlankCircleLine}
+            selected={filters.applied === "notApplied"}
+            onPressedChange={(on) => update({ applied: on ? "notApplied" : "any" })}
+          >
+            Not applied
           </FilterChip>
           <FilterChip
             icon={RiStarLine}

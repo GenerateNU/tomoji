@@ -87,7 +87,7 @@ export function CompanyApplicationModal({
   row: Row | null;
   onOpenChange: (open: boolean) => void;
 }) {
-  // Kept after close so the content stays put while the dialog animates out.
+  // Kept while the dialog animates out, then cleared so its queries stop.
   const [shown, setShown] = useState(row);
   if (row !== null && row !== shown) setShown(row);
   const { creator, stats, application, countries, labels, ready } = useApplicantDetails(shown);
@@ -134,6 +134,9 @@ export function CompanyApplicationModal({
     <Modal
       open={row !== null}
       onOpenChange={onOpenChange}
+      onOpenChangeComplete={(open) => {
+        if (!open && row === null) setShown(null);
+      }}
       leading={
         shown && (
           <span aria-hidden className="flex">

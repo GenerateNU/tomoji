@@ -16,7 +16,8 @@ The app has three kinds of accounts. Each one sees its own menu.
 **Creators**
 
 - Sign up, onboard (basic info, skills, niches, languages, portfolio) and link an X account
-- Browse opportunities ranked by how well they match the creator's profile, filter and save them
+- Get recommended opportunities on the home page, ranked by how well they match the creator's
+  profile, and browse, filter and save the rest
 - Claim a spot on an open opportunity, or apply to a gated one and accept or decline the offer
   before it expires
 - Work through assignments: upload a draft video and caption, respond to change requests,
@@ -51,13 +52,13 @@ The app has three kinds of accounts. Each one sees its own menu.
 
 What the Charter describes that works differently, or isn't built yet:
 
-| Charter                                                  | What was built                                                                                           |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Creators publish on their own channels (X, LinkedIn, …)  | **X only.** Posts are verified and measured on X. LinkedIn and other sites appear only as profile links. |
-| Pay can be product credits, cash, or both                | **Cash only** (fixed fee, pay per 1,000 views, or both, with a cap). Product credits are not supported.  |
-| Review can happen before or after publication            | **Before publication only.** Creators post after the company approves the draft.                         |
-| Disclosure requirements, usage rights, prohibited claims | **Not built as dedicated fields or checks.** Companies can write them into the content requirements.     |
-| AI to support matching and content workflows             | **Matching is rule-based** (skills, niches, reach). AI review is built but switched off.                 |
+| Charter                                                  | What was built                                                                                                                                                                                 |
+| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Creators publish on their own channels (X, LinkedIn, …)  | **X only.** Posts are verified and measured on X. LinkedIn and other sites appear only as profile links.                                                                                       |
+| Pay can be product credits, cash, or both                | **Cash only** (fixed fee, pay per 1,000 views, or both, with a cap). Product credits are not supported.                                                                                        |
+| Review can happen before or after publication            | **Before publication only.** Creators post after the company approves the draft.                                                                                                               |
+| Disclosure requirements, usage rights, prohibited claims | **Not built as dedicated fields or checks.** Companies can write them into the content requirements.                                                                                           |
+| AI to support matching and content workflows             | **Recommendations use a weighted match score, not AI.** Opportunities are ranked for each creator by follower count, shared skills and shared niches. AI draft review is built but turned off. |
 
 Other notes:
 
@@ -187,18 +188,3 @@ in GitHub Actions.
 | AI review            | [`docs/AI_REVIEW.md`](docs/AI_REVIEW.md)         |
 | Database changes     | [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md)       |
 | Demo data            | [`docs/SHOWCASE_SEED.md`](docs/SHOWCASE_SEED.md) |
-
-## Contact
-
-The **Product Lead** is the first point of contact. The team's Slack channel is the main way
-to reach us (replies within 48 hours).
-
-| Role                   | Name           | Email                         |
-| ---------------------- | -------------- | ----------------------------- |
-| Primary client contact | Elijah Muraoka | elijah@soshi.io               |
-| Product Lead           | Abby Stevenson | stevenson.ab@northeastern.edu |
-| Technical Lead         | Afnan Tuffaha  | tuffaha.af@northeastern.edu   |
-| Technical Lead         | Karim Camara   | camara.k@northeastern.edu     |
-| Design Lead            | Cole Abrams    | abrams.ni@northeastern.edu    |
-| Software Director      | Harsh Singh    | singh.harsh1@northeastern.edu |
-| Executive Director     | Susan Kim      | kim.susa@northeastern.edu     |

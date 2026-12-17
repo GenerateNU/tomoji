@@ -3,9 +3,7 @@
 import { api } from "@convex/_generated/api";
 import type { Doc, Id } from "@convex/_generated/dataModel";
 import { useMemo, useState } from "react";
-import { RiSearchLine } from "@remixicon/react";
 import { ErrorBoundary } from "@/components/error-boundary";
-import { TextField } from "@/components/text-field";
 import { Button } from "@/components/ui/button";
 import { CreatorAvatar } from "@/components/creator-avatar";
 import { Tag } from "@/components/ui/badge";
@@ -18,7 +16,6 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsCount, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { useStablePaginatedQuery } from "@/hooks/use-stable-paginated-query";
 import { useStableQuery } from "@/hooks/use-stable-query";
 import {
@@ -31,6 +28,7 @@ import { ApplicantPrefetch } from "../hooks/use-applicant-details";
 import { CompanyApplicationModal } from "./company-application-modal";
 
 const PAGE_SIZE = 25;
+const CELL = "px-3 last:pr-3";
 
 type Row = {
   applicationId: Id<"applications">;
@@ -66,7 +64,6 @@ export function CompanyApplications({
   initialTab?: CompanyApplicationTab;
 }) {
   const [tab, setTab] = useState<CompanyApplicationTab>(initialTab);
-  const [search, setSearch] = useState("");
   const [sort, setSort] = useState<Sort>({
     key: "appliedAt",
     direction: "descending",
@@ -76,7 +73,6 @@ export function CompanyApplications({
   // the modal usually opens with the whole profile already in the cache.
   const [warm, setWarm] = useState<Row | null>(null);
 
-  const debouncedSearch = useDebouncedValue(search, 300);
   const { data: counts } = useStableQuery(api.applications.tabCountsForCompany, {});
   const {
     results,
@@ -84,10 +80,7 @@ export function CompanyApplications({
     loadMore,
   } = useStablePaginatedQuery(
     api.applications.listForCompany,
-    {
-      tab,
-      ...(debouncedSearch.trim() === "" ? {} : { search: debouncedSearch }),
-    },
+    { tab },
     { initialNumItems: PAGE_SIZE },
   );
 
@@ -115,15 +108,6 @@ export function CompanyApplications({
         <h1 className="text-heading-lg font-medium text-gray-950">Applications</h1>
       </header>
 
-      <TextField
-        label="Search"
-        placeholder="Search by applicant"
-        value={search}
-        icon={RiSearchLine}
-        className="w-full max-w-xs"
-        onChange={(event) => setSearch(event.target.value)}
-      />
-
       <Tabs
         value={tab}
         onValueChange={(next) => setTab(next as CompanyApplicationTab)}
@@ -145,25 +129,36 @@ export function CompanyApplications({
         </TabsList>
 
         <TabsContent value={tab} className="flex flex-col gap-6">
-          {/* The tab above already names it, so the title is for screen readers. */}
-          <TableCard bare hideTitle title="Applications">
+          {/* The tab above already names it, so the title is for screen readers.
+              Rows hover past the text, so the table reaches 12px into the page
+              margin and the cells pad it back in line with the tabs. */}
+          <TableCard
+            bare
+            hideTitle
+            title="Applications"
+            className="-mx-3 [&_table]:border-separate [&_table]:border-spacing-0"
+          >
             {/* TableHeader renders the row itself; a TableRow here would nest
                 one <tr> in another and break the column widths. */}
             <TableHeader>
-              <TableHead sort={sortState("creatorName")} onSort={() => toggleSort("creatorName")}>
+              <TableHead
+                sort={sortState("creatorName")}
+                onSort={() => toggleSort("creatorName")}
+                className={`w-[44%] ${CELL}`}
+              >
                 Creator
               </TableHead>
               <TableHead
                 sort={sortState("status")}
                 onSort={() => toggleSort("status")}
-                className="w-36 sm:w-64"
+                className={CELL}
               >
                 Status
               </TableHead>
               <TableHead
                 sort={sortState("appliedAt")}
                 onSort={() => toggleSort("appliedAt")}
-                className="w-40 max-sm:hidden"
+                className={`${CELL} max-sm:hidden`}
               >
                 Date
               </TableHead>
@@ -177,17 +172,18 @@ export function CompanyApplications({
                     onClick={() => setOpen(row)}
                     onPointerEnter={() => setWarm(row)}
                     onFocus={() => setWarm(row)}
-                    className="cursor-pointer"
+                    className="cursor-pointer hover:[&>td]:bg-gray-25 [&>td:first-child]:rounded-l [&>td:last-child]:rounded-r max-sm:[&>td:nth-child(2)]:rounded-r"
                   >
-                    <TableCell type="custom" className="text-body">
+                    <TableCell type="custom" className={`text-body ${CELL}`}>
                       <div className="flex min-w-0 items-center gap-3">
                         <span className="shrink-0 max-sm:hidden">
                           <CreatorAvatar
+                            tone="neutral"
                             name={row.creatorName}
                             mediaId={row.profilePictureMediaId}
                           />
                         </span>
-                        <div className="flex min-w-0 flex-col">
+                        <div className="flex min-w-0 flex-col gap-0.5">
                           <span className="truncate font-medium">{row.creatorName}</span>
                           <span className="truncate text-body-sm text-gray-500">
                             {row.campaignTitle}
@@ -195,12 +191,12 @@ export function CompanyApplications({
                         </div>
                       </div>
                     </TableCell>
-                    <TableCell type="custom">
+                    <TableCell type="custom" className={CELL}>
                       <Tag size="md" tone={tag.tone}>
                         {tag.label}
                       </Tag>
                     </TableCell>
-                    <TableCell className="text-body max-sm:hidden">
+                    <TableCell className={`text-body ${CELL} max-sm:hidden`}>
                       <time dateTime={new Date(row.appliedAt).toISOString()}>
                         {formatAppliedDate(row.appliedAt)}
                       </time>
@@ -212,11 +208,7 @@ export function CompanyApplications({
           </TableCard>
 
           {rows.length === 0 && pageStatus !== "LoadingFirstPage" && (
-            <p className="py-8 text-center text-body text-gray-500">
-              {debouncedSearch.trim() === ""
-                ? "Nothing here yet."
-                : `No applicants matching “${debouncedSearch.trim()}”.`}
-            </p>
+            <p className="py-8 text-center text-body text-gray-500">Nothing here yet.</p>
           )}
 
           {pageStatus === "CanLoadMore" && (

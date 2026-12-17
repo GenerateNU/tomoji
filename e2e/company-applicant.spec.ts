@@ -56,11 +56,15 @@ test("figures that have not been recorded read as a dash, not as zero", async ({
   await expect(stats.getByText("—", { exact: true })).toHaveCount(2);
 });
 
-test("the measured figures show a placeholder until they arrive", async ({ page }) => {
+test("the profile waits for the measured figures instead of drawing in parts", async ({ page }) => {
   await serveApplicant(page, "?stats=loading");
 
-  const stats = statistics(page);
-  // The self-reported range comes with the profile, so it is readable at once.
-  await expect(stats.getByText("100K – 500K")).toBeVisible();
-  await expect(stats.getByText("Loading statistic")).toHaveCount(2);
+  const dialog = page.getByRole("dialog", { name: "Jake Shane" });
+  // The modal opens fully loaded: until the figures arrive it holds a single
+  // placeholder rather than showing the self-reported range on its own, and no
+  // decision can be made on a profile that hasn't been shown.
+  await expect(dialog.getByText("Loading applicant…")).toBeVisible();
+  await expect(statistics(page)).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Accept Application" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Reject Application" })).toBeDisabled();
 });

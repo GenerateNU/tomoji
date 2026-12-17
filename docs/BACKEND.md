@@ -312,8 +312,9 @@ and error reasons.
 
 `opportunities.discover` lists open briefs creators can see, in deadline order. Filters
 combine with AND; within `niches` or `skills` a brief needs any one. `isGated` picks
-briefs that need an application (true) or have spots to claim (false), and `applied`
-keeps only briefs the caller applied to. Each item carries the caller's `isStarred`,
+briefs that need an application (true) or have spots to claim (false). `applied` keeps
+only briefs the caller has an application on, in any status (true), or only those they
+don't (false); claiming a spot on an ungated brief doesn't count as applying. Each item carries the caller's `isStarred`,
 `application`, `assignment`, and `match`.
 
 `match` (`models/opportunityMatch.ts`) describes the fit in terms a creator can act on:

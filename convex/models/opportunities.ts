@@ -552,7 +552,8 @@ export const opportunityList = schema
  * Discovery filters. Within niches or skills a brief needs any one of them;
  * across filters it needs all. `isGated` picks briefs that need an
  * application (true) or let creators claim a spot (false). `applied` keeps
- * only briefs the caller has applied to. `actedOn` keeps only briefs the
+ * only briefs the caller has an application on, in any status (true), or only
+ * those they don't (false). `actedOn` keeps only briefs the
  * caller has applied to or claimed (true), or only those they haven't (false),
  * as Home's recommendations do. `eligible` keeps only briefs whose
  * follower minimum and skills the caller meets. `search` matches title words, best
@@ -705,10 +706,10 @@ function discoverFilter(
     ) {
       return null;
     }
-    if (options.applied === true) {
-      if (creatorId === undefined || !(await hasApplied(ctx, creatorId, opportunity._id))) {
-        return null;
-      }
+    if (options.applied !== undefined) {
+      const applied =
+        creatorId !== undefined && (await hasApplied(ctx, creatorId, opportunity._id));
+      if (applied !== options.applied) return null;
     }
     if (options.actedOn !== undefined && creatorId !== undefined) {
       if ((await hasActedOn(ctx, creatorId, opportunity._id)) !== options.actedOn) return null;

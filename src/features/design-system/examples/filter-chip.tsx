@@ -1,7 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { RiCheckboxCircleLine, RiListCheck3, RiStarLine } from "@remixicon/react";
+import {
+  RiCheckboxBlankCircleLine,
+  RiCheckboxCircleLine,
+  RiListCheck3,
+  RiStarLine,
+} from "@remixicon/react";
 import { FilterChip } from "@/components/filter-chip";
 import { Example } from "@/features/design-system/components/docs/example";
 
@@ -28,6 +33,7 @@ export function FilterChipExamples() {
 const toggle = (id: string) => setOn(on.includes(id) ? on.filter((x) => x !== id) : [...on, id]);
 
 <FilterChip icon={RiCheckboxCircleLine} selected={on.includes("applied")} onPressedChange={() => toggle("applied")}>Applied</FilterChip>
+<FilterChip icon={RiCheckboxBlankCircleLine} selected={on.includes("notApplied")} onPressedChange={() => toggle("notApplied")}>Not applied</FilterChip>
 <FilterChip icon={RiStarLine} selected={on.includes("starred")} onPressedChange={() => toggle("starred")}>Starred</FilterChip>
 <FilterChip icon={RiListCheck3} selected={on.includes("eligible")} onPressedChange={() => toggle("eligible")}>Jobs I'm eligible for</FilterChip>`}
       >
@@ -37,6 +43,13 @@ const toggle = (id: string) => setOn(on.includes(id) ? on.filter((x) => x !== id
           onPressedChange={() => toggle("applied")}
         >
           Applied
+        </FilterChip>
+        <FilterChip
+          icon={RiCheckboxBlankCircleLine}
+          selected={on.includes("notApplied")}
+          onPressedChange={() => toggle("notApplied")}
+        >
+          Not applied
         </FilterChip>
         <FilterChip
           icon={RiStarLine}

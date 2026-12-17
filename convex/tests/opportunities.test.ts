@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import type { FunctionArgs } from "convex/server";
+import type { FunctionArgs, FunctionReturnType } from "convex/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
 import { createCampaign } from "../models/campaigns";
@@ -942,6 +942,170 @@ describe("opportunities.discover", () => {
     expect(await ids(true)).toEqual([applied.opportunityId, claimed.opportunityId].sort());
   });
 
+  describe("applied filter", () => {
+    const discoverIds = async (
+      caller: Awaited<ReturnType<typeof seedUser>>,
+      filters: Omit<FunctionArgs<typeof api.opportunities.discover>, "paginationOpts">,
+    ) =>
+      (
+        await caller.query(api.opportunities.discover, {
+          ...filters,
+          paginationOpts: { numItems: 10, cursor: null },
+        })
+      ).page
+        .map((brief) => brief._id)
+        .sort();
+
+    test("applied:false keeps only briefs the caller hasn't applied to, in any status", async () => {
+      const t = convexTest(schema, modules);
+      const pending = await seedOpportunity(t, { subject: "not_applied_pending" });
+      const rejected = await seedOpportunity(t, { subject: "not_applied_rejected" });
+      const untouched = await seedOpportunity(t, { subject: "not_applied_untouched" });
+      const asCreator = await seedUser(t, { subject: "not_applied_creator" });
+      const creatorId = await seedCreatorId(t, "not_applied_creator");
+      await t.run(async (ctx) => {
+        await ctx.db.insert("applications", {
+          opportunityId: pending.opportunityId,
+          creatorId,
+          companyId: pending.membership.companyId,
+          status: "pending",
+        });
+        await ctx.db.insert("applications", {
+          opportunityId: rejected.opportunityId,
+          creatorId,
+          companyId: rejected.membership.companyId,
+          status: "rejected",
+        });
+      });
+
+      expect(await discoverIds(asCreator, { applied: false })).toEqual([untouched.opportunityId]);
+      expect(await discoverIds(asCreator, { applied: true })).toEqual(
+        [pending.opportunityId, rejected.opportunityId].sort(),
+      );
+      expect(await discoverIds(asCreator, {})).toEqual(
+        [pending.opportunityId, rejected.opportunityId, untouched.opportunityId].sort(),
+      );
+    });
+
+    test("applied:false ignores other creators' applications", async () => {
+      const t = convexTest(schema, modules);
+      const brief = await seedOpportunity(t, { subject: "not_applied_others_owner" });
+      const asCreator = await seedUser(t, { subject: "not_applied_others_creator" });
+      const otherId = await seedCreatorId(t, "not_applied_others_other");
+      await t.run(
+        async (ctx) =>
+          await ctx.db.insert("applications", {
+            opportunityId: brief.opportunityId,
+            creatorId: otherId,
+            companyId: brief.membership.companyId,
+            status: "pending",
+          }),
+      );
+
+      expect(await discoverIds(asCreator, { applied: false })).toEqual([brief.opportunityId]);
+      expect(await discoverIds(asCreator, { applied: true })).toEqual([]);
+    });
+
+    test("applied:false keeps briefs the caller claimed without applying", async () => {
+      const t = convexTest(schema, modules);
+      const claimed = await seedOpportunity(
+        t,
+        { subject: "not_applied_claimed_owner" },
+        { isGated: false },
+      );
+      const asCreator = await seedUser(t, { subject: "not_applied_claimed_creator" });
+      const creatorId = await seedCreatorId(t, "not_applied_claimed_creator");
+      const applied = await seedOpportunity(t, { subject: "not_applied_claimed_applied" });
+      await seedAssignment(t, { opportunityId: claimed.opportunityId, creatorId });
+      await t.run(
+        async (ctx) =>
+          await ctx.db.insert("applications", {
+            opportunityId: applied.opportunityId,
+            creatorId,
+            companyId: applied.membership.companyId,
+            status: "accepted",
+          }),
+      );
+
+      expect(await discoverIds(asCreator, { applied: false })).toEqual([claimed.opportunityId]);
+      expect(await discoverIds(asCreator, { applied: true })).toEqual([applied.opportunityId]);
+    });
+
+    test("applied:false leaves applied briefs out of matches and every page", async () => {
+      const t = convexTest(schema, modules);
+      const appliedMatch = await seedOpportunity(t, { subject: "not_applied_page_applied" });
+      const openMatch = await seedOpportunity(t, { subject: "not_applied_page_match" });
+      const unscored = await seedOpportunity(t, { subject: "not_applied_page_unscored" });
+      const asCreator = await seedUser(t, { subject: "not_applied_page_creator" });
+      const creatorId = await seedCreatorId(t, "not_applied_page_creator");
+      await t.run(async (ctx) => {
+        await ctx.db.insert("opportunityScores", {
+          creatorId,
+          opportunityId: appliedMatch.opportunityId,
+          score: 0.9,
+        });
+        await ctx.db.insert("opportunityScores", {
+          creatorId,
+          opportunityId: openMatch.opportunityId,
+          score: 0.8,
+        });
+        await ctx.db.insert("applications", {
+          opportunityId: appliedMatch.opportunityId,
+          creatorId,
+          companyId: appliedMatch.membership.companyId,
+          status: "pending",
+        });
+      });
+
+      const shown: string[] = [];
+      let cursor: string | null = null;
+      for (let request = 0; request < 10; request++) {
+        const result: FunctionReturnType<typeof api.opportunities.discover> = await asCreator.query(
+          api.opportunities.discover,
+          {
+            applied: false,
+            paginationOpts: { numItems: 1, cursor },
+          },
+        );
+        shown.push(...result.page.map((brief) => brief._id));
+        if (result.isDone) break;
+        cursor = result.continueCursor;
+      }
+
+      expect(shown).toHaveLength(new Set(shown).size);
+      expect([...shown].sort()).toEqual([openMatch.opportunityId, unscored.opportunityId].sort());
+    });
+
+    test("applied:false combines with search", async () => {
+      const t = convexTest(schema, modules);
+      const applied = await seedOpportunity(
+        t,
+        { subject: "not_applied_search_x" },
+        { title: "Agent X" },
+      );
+      const open = await seedOpportunity(
+        t,
+        { subject: "not_applied_search_y" },
+        { title: "Agent Y" },
+      );
+      const asCreator = await seedUser(t, { subject: "not_applied_search_creator" });
+      const creatorId = await seedCreatorId(t, "not_applied_search_creator");
+      await t.run(
+        async (ctx) =>
+          await ctx.db.insert("applications", {
+            opportunityId: applied.opportunityId,
+            creatorId,
+            companyId: applied.membership.companyId,
+            status: "pending",
+          }),
+      );
+
+      expect(await discoverIds(asCreator, { search: "agent", applied: false })).toEqual([
+        open.opportunityId,
+      ]);
+    });
+  });
+
   test("says how well each brief matches the caller's profile", async () => {
     const t = convexTest(schema, modules);
     const owner = await seedOpportunity(
@@ -1045,6 +1209,7 @@ describe("opportunities.discover", () => {
     await expectApiError(
       () =>
         t.query(api.opportunities.discover, {
+          applied: false,
           paginationOpts: { numItems: 10, cursor: null },
         }),
       "not_authenticated",

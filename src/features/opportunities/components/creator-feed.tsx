@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  RiCheckboxBlankCircleLine,
   RiCheckboxCircleLine,
   RiEqualizer2Line,
   RiLayoutGridLine,
@@ -54,8 +55,7 @@ export function CreatorFeed({ linkedOpportunityId }: { linkedOpportunityId?: str
     feed.loadMore,
   );
   const loadingMore = pending || feed.status === "LoadingMore";
-  const filtered =
-    JSON.stringify({ ...filters, starred: false }) !== JSON.stringify(NO_FEED_FILTERS);
+  const filtered = JSON.stringify(filters) !== JSON.stringify(NO_FEED_FILTERS);
   // Filters only the drawer shows, so the button can say some are on.
   const drawerCount =
     (filters.type === "all" ? 0 : 1) + filters.niches.length + filters.skills.length;
@@ -102,10 +102,17 @@ export function CreatorFeed({ linkedOpportunityId }: { linkedOpportunityId?: str
         <div className="flex flex-wrap items-center gap-2 pb-2.5">
           <FilterChip
             icon={RiCheckboxCircleLine}
-            selected={filters.applied}
-            onPressedChange={(applied) => update({ applied })}
+            selected={filters.applied === "applied"}
+            onPressedChange={(on) => update({ applied: on ? "applied" : "any" })}
           >
             Applied
+          </FilterChip>
+          <FilterChip
+            icon={RiCheckboxBlankCircleLine}
+            selected={filters.applied === "notApplied"}
+            onPressedChange={(on) => update({ applied: on ? "notApplied" : "any" })}
+          >
+            Not applied
           </FilterChip>
           <FilterChip
             icon={RiStarLine}
@@ -162,11 +169,7 @@ export function CreatorFeed({ linkedOpportunityId }: { linkedOpportunityId?: str
         {loading ? (
           <FeedSkeleton />
         ) : feed.results.length === 0 ? (
-          <NoOpportunities
-            starredOnly={filters.starred}
-            filtered={filtered}
-            onClear={() => setFilters(NO_FEED_FILTERS)}
-          />
+          <NoOpportunities filtered={filtered} onClear={() => setFilters(NO_FEED_FILTERS)} />
         ) : view === "grid" ? (
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {feed.results.map((opportunity) => (

@@ -77,6 +77,29 @@ test("View application opens the creator's own application with their note", asy
   await expect(trigger).toBeFocused();
 });
 
+test("Not applied hides briefs the creator applied to and turns off Applied", async ({ page }) => {
+  await openFeed(page);
+  const notApplied = page.getByRole("button", { name: "Not applied", exact: true });
+  const applied = page.getByRole("button", { name: "Applied", exact: true });
+
+  await notApplied.click();
+  await expect(notApplied).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "View application: Claude Opus 5.5" })).toHaveCount(
+    0,
+  );
+  await expect(page.getByRole("button", { name: "Apply: Copilot Workspace" })).toBeVisible();
+  // A claimed spot with no application still counts as not applied.
+  await expect(page.getByRole("button", { name: "View opportunity: GPT-4 Turbo" })).toBeVisible();
+
+  await applied.click();
+  await expect(applied).toHaveAttribute("aria-pressed", "true");
+  await expect(notApplied).toHaveAttribute("aria-pressed", "false");
+  await expect(
+    page.getByRole("button", { name: "View application: Claude Opus 5.5" }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Apply: Copilot Workspace" })).toHaveCount(0);
+});
+
 test("switches between grid and list views", async ({ page }) => {
   await openFeed(page);
   await page.getByRole("radio", { name: "List view" }).click();

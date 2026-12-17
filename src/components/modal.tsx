@@ -43,6 +43,8 @@ export function ModalIconButton({
 type ModalProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Called once the open or close animation has finished. */
+  onOpenChangeComplete?: (open: boolean) => void;
   title: ReactNode;
   /** Uses the 18px, 28px or 32px heading treatment. Breadcrumbs use at least 28px. */
   titleSize?: "sm" | "lg" | "xl";
@@ -78,6 +80,7 @@ type ModalProps = {
 export function Modal({
   open,
   onOpenChange,
+  onOpenChangeComplete,
   title,
   titleSize = "sm",
   headerAlignment,
@@ -147,7 +150,11 @@ export function Modal({
   );
 
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+    <DialogPrimitive.Root
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={onOpenChangeComplete}
+    >
       <DialogContent
         showCloseButton={false}
         overlayClassName={overlayClassName}

@@ -211,3 +211,80 @@ test("a link to a missing opportunity says it's unavailable", async ({ page }) =
   await expect(dialog.getByText("This opportunity is no longer available.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Try again" })).toHaveCount(0);
 });
+
+/** The confirmation's footer buttons; the brief's and the terms' are gone. */
+async function expectClaimConfirmation(page: Page) {
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "You have 1 new assignment!" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Dismiss", exact: true })).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Go to assignments", exact: true }),
+  ).toBeVisible();
+  for (const name of ["Cancel", "Claim spot", "Deny", "Accept terms & conditions", "Claiming…"])
+    await expect(dialog.getByRole("button", { name, exact: true })).toHaveCount(0);
+}
+
+test("accepting the terms of a claimed spot ends on the new assignment", async ({ page }) => {
+  await openFeed(page);
+  await page.getByRole("button", { name: "Claim spot: Bard AI", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Claim spot", exact: true }).click();
+  await dialog.getByRole("button", { name: "Accept terms & conditions", exact: true }).click();
+  await expectClaimConfirmation(page);
+  await dialog.getByRole("button", { name: "Dismiss", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(
+    page.getByRole("button", {
+      name: "View opportunity: Bard AI",
+      exact: true,
+    }),
+  ).toBeVisible();
+});
+
+test("closing a pop-up mid-claim and reopening it never offers the claim again", async ({
+  page,
+}) => {
+  await openFeed(page);
+  // While the claim runs the card still offers it; afterwards it views the opportunity.
+  const card = page.getByRole("button", {
+    name: /^(Claim spot|View opportunity): Bard AI$/,
+  });
+  await card.click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Claim spot", exact: true }).click();
+  await page.evaluate(() => window.opportunityFeedFixture.hold("assignments:claim"));
+  await dialog.getByRole("button", { name: "Accept terms & conditions", exact: true }).click();
+  await expect(dialog.getByRole("button", { name: "Claiming…", exact: true })).toBeDisabled();
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await card.click();
+  await expect(dialog.getByRole("heading", { name: /Bard AI/ })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Claim spot", exact: true })).toHaveCount(0);
+
+  await page.evaluate(() => window.opportunityFeedFixture.release("assignments:claim"));
+  await expectClaimConfirmation(page);
+  expect(
+    await page.evaluate(() => window.opportunityFeedFixture.calls.map((call) => call.name)),
+  ).toEqual(["assignments:claim", "assignments:acceptTerms"]);
+});
+
+test("an opportunity whose terms the creator denied can't be claimed again", async ({ page }) => {
+  await openFeed(page);
+  await expect(
+    page.getByRole("button", {
+      name: "Claim spot: Mistral Large",
+      exact: true,
+    }),
+  ).toHaveCount(0);
+  const trigger = page.getByRole("button", {
+    name: "View opportunity: Mistral Large",
+    exact: true,
+  });
+  await trigger.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: /Mistral Large/ })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Claim spot", exact: true })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Cancel", exact: true })).toHaveCount(0);
+});

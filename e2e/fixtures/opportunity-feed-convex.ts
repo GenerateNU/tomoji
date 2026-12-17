@@ -1,6 +1,6 @@
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { ConvexError } from "convex/values";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 /** Feed items shaped like `opportunities.discover`; no calls reach a Convex deployment. */
 const DAY = 86_400_000;
@@ -16,7 +16,11 @@ const now = Date.UTC(2026, 9, 1);
 
 function brief(
   index: number,
-  fields: {
+  {
+    application,
+    assignment,
+    ...fields
+  }: {
     title: string;
     companyName: string;
     isGated: boolean;
@@ -25,7 +29,7 @@ function brief(
     fixedFeeCents: number;
     cpmRateCents: number;
     application?: "pending";
-    assignment?: "termsPending";
+    assignment?: "termsPending" | "cancelled";
     isStarred?: boolean;
     niches?: string[];
     skills?: string[];
@@ -52,10 +56,10 @@ function brief(
     skills: fields.skills ?? ["python"],
     languages: ["english"],
     isStarred: fields.isStarred ?? false,
-    application: fields.application
-      ? { _id: `application${index}`, status: fields.application }
-      : null,
-    assignment: fields.assignment ? { _id: `assignment${index}`, status: fields.assignment } : null,
+    application: application ? { _id: `application${index}`, status: application } : null,
+    assignment: assignment
+      ? { _id: `assignment${index}`, status: assignment as string }
+      : (null as { _id: string; status: string } | null),
     ...fields,
     match: { ...NO_MATCH, ...fields.match },
   };
@@ -124,6 +128,60 @@ export const FEED = [
   }),
 ];
 
+/**
+ * Only on this page's live store, not in `FEED` (which other fixtures share): a
+ * claim whose terms the creator denied. The server keeps one assignment per
+ * creator per opportunity, so this brief can't be claimed again.
+ */
+const DENIED_CLAIM = brief(6, {
+  title: "Mistral Large",
+  companyName: "Mistral AI",
+  isGated: false,
+  numFilledSlots: 2,
+  fixedFeeCents: 30_000,
+  cpmRateCents: 200,
+  assignment: "cancelled",
+});
+
+type Brief = (typeof FEED)[number];
+
+/**
+ * The page's briefs. Claiming and accepting terms change them, and, like Convex,
+ * subscribed queries see the change before the mutation's promise resolves.
+ */
+let feed: Brief[] = [...FEED, DENIED_CLAIM];
+const listeners = new Set<() => void>();
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+function updateBrief(opportunityId: string, change: (brief: Brief) => Brief) {
+  feed = feed.map((brief) => (brief._id === opportunityId ? change(brief) : brief));
+  listeners.forEach((listener) => listener());
+}
+
+const holds = new Map<string, { promise: Promise<void>; release: () => void }>();
+
+/** Test controls, on `window.opportunityFeedFixture`. */
+export const fixture = {
+  /** Mutations called, in order, with their arguments. */
+  calls: [] as { name: string; args: unknown }[],
+  /** Holds calls to mutation `name` (e.g. `assignments:claim`) in flight until `release(name)`. */
+  hold(name: string) {
+    let release!: () => void;
+    const promise = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    holds.set(name, { promise, release });
+  },
+  release(name: string) {
+    holds.get(name)?.release();
+    holds.delete(name);
+  },
+};
+
 function params() {
   return new URLSearchParams(location.search);
 }
@@ -138,6 +196,7 @@ const PAGED_FEED = Array.from({ length: 4 * PAGE }, (_, i) => ({
 
 export function usePaginatedQuery(reference: FunctionReference<"query">, args: unknown) {
   const [pages, setPages] = useState(1);
+  const live = useSyncExternalStore(subscribe, () => feed);
   if (args !== "skip" && params().has("paged")) {
     const results = PAGED_FEED.slice(0, pages * PAGE);
     return {
@@ -157,7 +216,7 @@ export function usePaginatedQuery(reference: FunctionReference<"query">, args: u
   const filters = args as { search?: string; niches?: string[]; applied?: boolean };
   if (filters.search || filters.niches) return { results: [], status: "Exhausted", loadMore() {} };
   const name = getFunctionName(reference);
-  const listed = name === "opportunities:listStarred" ? FEED.filter((o) => o.isStarred) : FEED;
+  const listed = name === "opportunities:listStarred" ? live.filter((o) => o.isStarred) : live;
   // Like the server: any application counts as applied; a claimed spot alone doesn't.
   const results =
     filters.applied === undefined
@@ -166,12 +225,22 @@ export function usePaginatedQuery(reference: FunctionReference<"query">, args: u
   return { results, status: "Exhausted", loadMore() {} };
 }
 
+/** Like `useQuery`, re-rendering when a claim changes a brief. */
 export function useQuery(reference: FunctionReference<"query">, args?: unknown) {
+  useSyncExternalStore(subscribe, () => feed);
+  return readQuery(reference, args);
+}
+
+/**
+ * The query results without subscribing, for fixtures that serve these queries
+ * from their own `useQuery` or from outside a component.
+ */
+export function readQuery(reference: FunctionReference<"query">, args?: unknown) {
   switch (getFunctionName(reference)) {
     case "opportunities:get": {
       if (args === "skip") return undefined;
       const { opportunityId } = args as { opportunityId: string };
-      const found = FEED.find((o) => o._id === opportunityId);
+      const found = feed.find((o) => o._id === opportunityId);
       // Like the server: a missing or hidden opportunity reads as not found.
       if (!found) throw new ConvexError({ code: "not_found", reason: "opportunity" });
       return found;
@@ -211,9 +280,39 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
   }
 }
 
-export function useMutation() {
+/** Like the server's `assignments.claim`: one assignment per creator per opportunity, whatever its status. */
+function claim({ opportunityId }: { opportunityId: string }) {
+  const found = feed.find((o) => o._id === opportunityId);
+  if (!found) throw new ConvexError({ code: "not_found", reason: "opportunity" });
+  if (found.assignment) throw new ConvexError({ code: "conflict", reason: "already_assigned" });
+  const assignmentId = `claimed-${opportunityId}`;
+  updateBrief(opportunityId, (o) => ({
+    ...o,
+    numFilledSlots: o.numFilledSlots + 1,
+    assignment: { _id: assignmentId, status: "termsPending" },
+  }));
+  return assignmentId;
+}
+
+function acceptTerms({ assignmentId }: { assignmentId: string }) {
+  const found = feed.find((o) => o.assignment?._id === assignmentId);
+  if (!found) throw new ConvexError({ code: "not_found", reason: "assignment" });
+  updateBrief(found._id, (o) => ({
+    ...o,
+    assignment: { _id: assignmentId, status: "active" },
+  }));
+  return null;
+}
+
+export function useMutation(reference: FunctionReference<"mutation">) {
+  const name = getFunctionName(reference);
   const mutation = Object.assign(
-    async () => {
+    async (args: Record<string, unknown>) => {
+      fixture.calls.push({ name, args });
+      const held = holds.get(name);
+      if (held) await held.promise;
+      if (name === "assignments:claim") return claim(args as { opportunityId: string });
+      if (name === "assignments:acceptTerms") return acceptTerms(args as { assignmentId: string });
       if (params().has("star-error")) throw new ConvexError({ code: "not_synced" });
       return null;
     },

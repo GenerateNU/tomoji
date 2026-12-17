@@ -1,5 +1,13 @@
 import { createRoot } from "react-dom/client";
 import { CreatorFeed } from "@/features/opportunities/components/creator-feed";
+import { fixture } from "./opportunity-feed-convex";
+
+declare global {
+  interface Window {
+    opportunityFeedFixture: typeof fixture;
+  }
+}
+window.opportunityFeedFixture = fixture;
 
 createRoot(document.getElementById("root")!).render(
   <main className="max-w-[1312px]">

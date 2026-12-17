@@ -160,8 +160,8 @@ function Terms({ companyName }: { companyName: string }) {
 /**
  * The pop-up a card opens: the full brief, and the next step for this creator.
  * Applying needs a note; once sent, a confirmation closes itself. Claiming a
- * spot shows the terms first; the spot is only taken once they're accepted.
- * A claim whose terms are still pending reopens on the terms.
+ * spot shows the terms first; accepting them takes the spot, then accepts the
+ * terms on it. A claim whose terms are still pending reopens on the terms.
  *
  * Callers reuse one pop-up for many cards, so each opportunity gets its own
  * instance: a claim or application still running for one can't change the
@@ -178,9 +178,10 @@ function OpportunityContent({ opportunityId, open, onOpenChange }: OpportunityMo
 
   function changeOpen(next: boolean) {
     onOpenChange(next);
-    // Reopening starts from the brief again.
+    // Reopening starts from the brief again, unless a claim is still running:
+    // its result (the confirmation or an error) shows when the pop-up reopens.
     if (!next) {
-      setStep("details");
+      if (!submitting) setStep("details");
       setClaimError(undefined);
     }
   }
@@ -344,7 +345,9 @@ function OpportunityContent({ opportunityId, open, onOpenChange }: OpportunityMo
                 {submitting ? "Applying…" : "Apply"}
               </Button>
             ) : (
-              <Button onClick={() => setStep("terms")}>Claim spot</Button>
+              <Button disabled={submitting} onClick={() => setStep("terms")}>
+                Claim spot
+              </Button>
             )}
           </>
         )

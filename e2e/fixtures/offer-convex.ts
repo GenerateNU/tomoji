@@ -10,7 +10,7 @@ export function useMutation() {
 export function useQuery(reference: FunctionReference<"query">, args?: unknown) {
   if (args === "skip") return undefined;
   if (["niches:list", "skills:list", "languages:list"].includes(getFunctionName(reference)))
-    return feed.useQuery(reference, args);
+    return feed.readQuery(reference, args);
   if (getFunctionName(reference) !== "applications:getMineDetail")
     return session.useQuery(reference, args);
   const state = new URLSearchParams(location.search).get("state") ?? "accepted";

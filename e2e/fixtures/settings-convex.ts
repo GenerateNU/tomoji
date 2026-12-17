@@ -4,7 +4,7 @@ import type { api } from "../../convex/_generated/api";
 import type { Id } from "../../convex/_generated/dataModel";
 import { measureProfileCompletion } from "../../convex/models/profileCompletion";
 // Not a hook here: the feed fixture's useQuery is a plain lookup.
-import { FEED, useQuery as readFeedQuery } from "./opportunity-feed-convex";
+import { FEED, readQuery as readFeedQuery } from "./opportunity-feed-convex";
 import { homeMutation, homePage, homeQuery } from "./creator-home-convex";
 
 const OPPORTUNITY_POPUP_QUERIES = new Set([

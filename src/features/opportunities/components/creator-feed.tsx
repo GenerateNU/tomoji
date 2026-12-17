@@ -55,8 +55,7 @@ export function CreatorFeed({ linkedOpportunityId }: { linkedOpportunityId?: str
     feed.loadMore,
   );
   const loadingMore = pending || feed.status === "LoadingMore";
-  const filtered =
-    JSON.stringify({ ...filters, starred: false }) !== JSON.stringify(NO_FEED_FILTERS);
+  const filtered = JSON.stringify(filters) !== JSON.stringify(NO_FEED_FILTERS);
   // Filters only the drawer shows, so the button can say some are on.
   const drawerCount =
     (filters.type === "all" ? 0 : 1) + filters.niches.length + filters.skills.length;
@@ -170,11 +169,7 @@ export function CreatorFeed({ linkedOpportunityId }: { linkedOpportunityId?: str
         {loading ? (
           <FeedSkeleton />
         ) : feed.results.length === 0 ? (
-          <NoOpportunities
-            starredOnly={filters.starred}
-            filtered={filtered}
-            onClear={() => setFilters(NO_FEED_FILTERS)}
-          />
+          <NoOpportunities filtered={filtered} onClear={() => setFilters(NO_FEED_FILTERS)} />
         ) : view === "grid" ? (
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {feed.results.map((opportunity) => (

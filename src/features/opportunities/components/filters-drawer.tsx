@@ -40,20 +40,20 @@ export function FiltersDrawer({
   const niches = useQuery(api.niches.list, {});
   const skills = useQuery(api.skills.list, {});
   const [draft, setDraft] = useState(filters);
+  // Each opening starts from the filters in use, not a stale draft. The feed opens
+  // the drawer by setting `open` itself, so the Sheet's onOpenChange never sees it.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setDraft(filters);
+  }
 
   function update(changes: Partial<FeedFilters>) {
     setDraft((current) => ({ ...current, ...changes }));
   }
 
   return (
-    <Sheet
-      open={open}
-      onOpenChange={(next) => {
-        // Each opening starts from the filters in use, not a stale draft.
-        if (next) setDraft(filters);
-        onOpenChange(next);
-      }}
-    >
+    <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent title="Filters">
         <div className="flex flex-wrap gap-2">
           <FilterChip

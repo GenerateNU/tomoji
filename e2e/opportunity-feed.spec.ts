@@ -77,6 +77,28 @@ test("View application opens the creator's own application with their note", asy
   await expect(trigger).toBeFocused();
 });
 
+test("More filters opens on the quick filters already in use", async ({ page }) => {
+  await openFeed(page);
+  await page.getByRole("button", { name: "Not applied", exact: true }).click();
+
+  await page.getByRole("button", { name: "More filters" }).click();
+  const drawer = page.getByRole("dialog", { name: "Filters" });
+  await expect(drawer.getByRole("button", { name: "Not applied", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await drawer.getByRole("button", { name: "View results" }).click();
+
+  await expect(drawer).toHaveCount(0);
+  const quickFilters = page.getByRole("region", { name: "Filters" });
+  await expect(
+    quickFilters.getByRole("button", { name: "Not applied", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "View application: Claude Opus 5.5" })).toHaveCount(
+    0,
+  );
+});
+
 test("Not applied hides briefs the creator applied to and turns off Applied", async ({ page }) => {
   await openFeed(page);
   const notApplied = page.getByRole("button", { name: "Not applied", exact: true });

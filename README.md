@@ -52,12 +52,12 @@ The app has three kinds of accounts. Each one sees its own menu.
 
 What the Charter describes that works differently, or isn't built yet:
 
-| Charter                                                  | What was built                                                                                                                                                                                 |
-| -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Creators publish on their own channels (X, LinkedIn, …)  | **X only.** Posts are verified and measured on X. LinkedIn and other sites appear only as profile links.                                                                                       |
-| Pay can be product credits, cash, or both                | **Cash only** (fixed fee, pay per 1,000 views, or both, with a cap). Product credits are not supported.                                                                                        |
-| Review can happen before or after publication            | **Before publication only.** Creators post after the company approves the draft.                                                                                                               |
-| Disclosure requirements, usage rights, prohibited claims | **Not built as dedicated fields or checks.** Companies can write them into the content requirements.                                                                                           |
+| Charter                                                  | What was built                                                                                                                                                                                            |
+| -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Creators publish on their own channels (X, LinkedIn, …)  | **X only.** Posts are verified and measured on X. LinkedIn and other sites appear only as profile links.                                                                                                  |
+| Pay can be product credits, cash, or both                | **Cash only** (fixed fee, pay per 1,000 views, or both, with a cap). Product credits are not supported.                                                                                                   |
+| Review can happen before or after publication            | **Before publication only.** Creators post after the company approves the draft.                                                                                                                          |
+| Disclosure requirements, usage rights, prohibited claims | **Not built as dedicated fields or checks.** Companies can write them into the content requirements.                                                                                                      |
 | AI to support matching and content workflows             | **Recommendations use a weighted match score, not AI.** Opportunities are ranked for each creator by follower count, shared skills and shared niches. AI draft review is built but turned off by default. |
 
 Other notes:

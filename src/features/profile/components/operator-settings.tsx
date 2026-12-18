@@ -7,12 +7,14 @@ import { toast } from "sonner";
 import { TextField } from "@/components/text-field";
 import { Avatar, getInitials } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ImagePickButton } from "@/features/settings/components/photo-picker";
 import { useImagePickUpload } from "@/features/settings/hooks/use-image-pick-upload";
 import { settingsError } from "@/features/settings/lib/settings-errors";
 import type { Me } from "@/features/users/hooks/use-me";
 import { useProfilePicture } from "../hooks/use-profile-picture";
 import { GeneralSettingsSection } from "./general-settings-section";
+import { OperatorInvitations } from "./operator-invitations";
 
 /**
  * The account fields these settings render. `users.me` gives creators and
@@ -34,10 +36,23 @@ function fullName({ firstName, lastName }: Pick<OperatorMe, "firstName" | "lastN
  */
 export function OperatorSettings({ me }: { me: OperatorMe }) {
   return (
-    <div className="space-y-8 sm:space-y-11">
-      <AccountSection me={me} />
-      <GeneralSettingsSection key={me.email} email={me.email} />
-    </div>
+    <Tabs defaultValue="account" className="gap-8 sm:gap-11">
+      <TabsList aria-label="Settings">
+        <TabsTrigger value="account">Account</TabsTrigger>
+        <TabsTrigger value="invitations">Invitations</TabsTrigger>
+      </TabsList>
+      {/* Kept mounted so a half-typed name survives a look at the invitations. */}
+      <TabsContent value="account" keepMounted>
+        <div className="space-y-8 sm:space-y-11">
+          <AccountSection me={me} />
+          <GeneralSettingsSection key={me.email} email={me.email} />
+        </div>
+      </TabsContent>
+      {/* Not kept mounted: invitations are only read once someone asks for them. */}
+      <TabsContent value="invitations">
+        <OperatorInvitations />
+      </TabsContent>
+    </Tabs>
   );
 }
 

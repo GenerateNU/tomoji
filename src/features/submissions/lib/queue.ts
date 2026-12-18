@@ -11,3 +11,12 @@ export const labels = {
   changesRequested: "Changes requested",
   approved: "Approved",
 } as const;
+
+/** "Dec 2, 2026": the day a draft came in, in the viewer's time zone. */
+export function formatSubmittedDate(timestamp: number): string {
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(timestamp);
+}

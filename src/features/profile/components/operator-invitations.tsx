@@ -27,11 +27,8 @@ import { formatRelativeTime } from "@/lib/relative-time";
 
 const PAGE_SIZE = 50;
 
-/**
- * Operator invitations are sent from Users and Companies, which is why only
- * those two kinds are listed. An operator is added by inviting them to the
- * WorkOS operator organization, so no invitation of that kind starts here.
- */
+/** The kinds an operator can send. "company" is not one: it also creates a
+ *  WorkOS organization, so it belongs on the Companies page, not here. */
 const KINDS = [
   {
     id: "creator",
@@ -44,6 +41,12 @@ const KINDS = [
     label: "Company users",
     invite: "Invite company user",
     empty: "No company user invitations are pending.",
+  },
+  {
+    id: "operator",
+    label: "Operators",
+    invite: "Invite operator",
+    empty: "No operator invitations are pending.",
   },
 ] as const;
 
@@ -185,7 +188,7 @@ export function OperatorInvitations() {
         key={kind}
         open={inviting}
         onOpenChange={setInviting}
-        kinds={kind === "creator" ? ["creator", "companyUser"] : ["companyUser", "creator"]}
+        kinds={[kind, ...KINDS.map((option) => option.id).filter((id) => id !== kind)]}
       />
       <ConfirmDialog
         open={target !== null}

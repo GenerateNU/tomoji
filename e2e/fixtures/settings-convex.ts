@@ -76,6 +76,14 @@ let invites: Invite[] = [
     expiresAt: Date.now() + 6 * DAY,
     company: { companyId: "company-fixture", name: "Acme Tools" },
   },
+  {
+    _id: "invite-4",
+    _creationTime: Date.now() - 3 * DAY,
+    workosId: "i_4",
+    email: "kai@ohani.test",
+    kind: "operator",
+    expiresAt: Date.now() + 4 * DAY,
+  },
 ];
 
 const calls: Call[] = [];
@@ -401,22 +409,27 @@ function operation(reference: FunctionReference<"mutation" | "action">) {
         notify();
         return null;
       }
-      if (name === "invites:inviteCreator" || name === "invites:inviteCompanyUser") {
-        const creator = name === "invites:inviteCreator";
+      const INVITE_KINDS: Record<string, Invite["kind"]> = {
+        "invites:inviteCreator": "creator",
+        "invites:inviteCompanyUser": "companyUser",
+        "invites:inviteOperator": "operator",
+      };
+      if (name in INVITE_KINDS) {
+        const kind = INVITE_KINDS[name];
         invites = [
           {
             _id: `invite-${invites.length + 1}`,
             _creationTime: Date.now(),
             workosId: `i_${invites.length + 1}`,
             email: String(args.email),
-            kind: creator ? "creator" : "companyUser",
-            ...(creator
-              ? {}
-              : {
+            kind,
+            ...(kind === "companyUser"
+              ? {
                   companyId: String(args.companyId),
                   role: args.role as "admin" | "member",
                   company: { companyId: String(args.companyId), name: "Acme Tools" },
-                }),
+                }
+              : {}),
             expiresAt: Date.now() + 7 * DAY,
           },
           ...invites,

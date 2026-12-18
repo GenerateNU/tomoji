@@ -17,11 +17,12 @@ import { CompanyPicker } from "./company-picker";
 import type { DirectoryCompany } from "../lib/labels";
 
 /**
- * Which invitations this modal can send. "creator" and "companyUser" are
- * offered from Users; "company" is offered from Companies, because it also
- * creates the WorkOS organization and the `companies` row.
+ * Which invitations this modal can send. "creator", "companyUser" and
+ * "operator" are offered from Users and from Settings; "company" is offered
+ * from Companies, because it also creates the WorkOS organization and the
+ * `companies` row.
  */
-export type InviteKind = "creator" | "companyUser" | "company";
+export type InviteKind = "creator" | "companyUser" | "company" | "operator";
 
 type Draft = {
   email: string;
@@ -32,9 +33,22 @@ type Draft = {
 
 const EMPTY: Draft = { email: "", companyName: "", company: null, role: "admin" };
 
+const LABELS: Record<InviteKind, string> = {
+  creator: "Creator",
+  companyUser: "Company user",
+  company: "Company",
+  operator: "Operator",
+};
+
 const COPY = {
   creator: { title: "Invite a creator" },
   companyUser: { title: "Invite a company user" },
+  operator: {
+    title: "Invite an operator",
+    // Staff see every company's data, so this is worth saying out loud.
+    description:
+      "Whoever accepts joins the Tomoji staff, with access to every company, creator and dispute on the platform.",
+  },
   company: {
     title: "Invite a company",
     // Kept because this kind creates a WorkOS organization the operator cannot undo.
@@ -61,6 +75,7 @@ export function InviteModal({
   kinds: readonly InviteKind[];
 }) {
   const inviteCreator = useAction(api.invites.inviteCreator);
+  const inviteOperator = useAction(api.invites.inviteOperator);
   const inviteCompany = useAction(api.invites.inviteCompany);
   const inviteCompanyUser = useAction(api.invites.inviteCompanyUser);
 
@@ -109,6 +124,8 @@ export function InviteModal({
     try {
       if (kind === "creator") {
         await inviteCreator({ email: address });
+      } else if (kind === "operator") {
+        await inviteOperator({ email: address });
       } else if (kind === "company") {
         await inviteCompany({ companyName: draft.companyName.trim(), email: address });
       } else if (draft.company) {
@@ -170,11 +187,7 @@ export function InviteModal({
             }}
           >
             {kinds.map((option) => (
-              <Segment
-                key={option}
-                value={option}
-                label={option === "creator" ? "Creator" : "Company user"}
-              />
+              <Segment key={option} value={option} label={LABELS[option]} />
             ))}
           </SegmentedControl>
         )}

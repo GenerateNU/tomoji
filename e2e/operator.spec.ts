@@ -151,6 +151,23 @@ test("inviting a company requires a name and an email before it sends", async ({
   ]);
 });
 
+test("inviting from the Operators tab sends an operator invitation", async ({ page }) => {
+  await open(page, "users");
+
+  await page.getByRole("tab", { name: "Operators", exact: true }).click();
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
+  const modal = page.getByRole("dialog");
+  // The form follows the tab, so Invite from Operators does not open a creator form.
+  await expect(modal.getByRole("heading", { name: "Invite an operator" })).toBeVisible();
+  await expect(modal.getByText("joins the Tomoji staff")).toBeVisible();
+
+  await modal.getByLabel("Email").fill("staff@ohani.com");
+  await modal.getByRole("button", { name: "Send invitation", exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.operatorFixture.calls))
+    .toEqual([{ name: "invites:inviteOperator", args: { email: "staff@ohani.com" } }]);
+});
+
 test("an admin claims an open dispute, then resolves it as its reviewer", async ({ page }) => {
   await open(page, "disputes");
 

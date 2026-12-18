@@ -305,7 +305,7 @@ completion or reversal of a fixed-fee obligation. Existing payouts and review de
 stay unchanged. A cutoff exactly at verification remains eligible for the earned fixed
 fee and is scheduled immediately.
 
-The [schedule backfill](MIGRATIONS.md#backfill-earnings-schedules) adds
+The schedule backfill adds
 missing schedules in batches from existing agreements, including ones older than
 30 days. It preserves existing schedules and obligations. Invalid timing or a
 missing assignment parks the new schedule with an explicit reason; legacy posts

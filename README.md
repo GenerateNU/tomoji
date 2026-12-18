@@ -186,5 +186,4 @@ in GitHub Actions.
 | X account linking    | [`docs/X_ACCOUNTS.md`](docs/X_ACCOUNTS.md)       |
 | Media uploads (S3)   | [`docs/S3.md`](docs/S3.md)                       |
 | AI review            | [`docs/AI_REVIEW.md`](docs/AI_REVIEW.md)         |
-| Database changes     | [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md)       |
 | Demo data            | [`docs/SHOWCASE_SEED.md`](docs/SHOWCASE_SEED.md) |

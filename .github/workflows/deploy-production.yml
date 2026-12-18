@@ -8,8 +8,8 @@
 # Vercel's Git integration skips `main` (git.deploymentEnabled in vercel.json),
 # so this workflow is the only path to production.
 #
-# Data migrations are NOT run here. Deploying code does not run them (see
-# docs/MIGRATIONS.md); a TL runs them after the release.
+# Data migrations are NOT run here. Deploying code does not run them; a TL
+# runs them after the release.
 name: Deploy production
 
 on:

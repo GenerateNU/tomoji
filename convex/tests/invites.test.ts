@@ -182,6 +182,45 @@ describe("inviteCreator", () => {
   });
 });
 
+describe("inviteOperator", () => {
+  test("sends an invitation into the operator organization", async () => {
+    const t = convexTest(schema, modules);
+    const asOperator = await seedOperator(t, "op16");
+
+    await asOperator.action(api.invites.inviteOperator, { email: "staff@ohani.com" });
+
+    expect(workos.sendInvitation).toHaveBeenCalledWith({
+      email: "staff@ohani.com",
+      organizationId: "org_tomoji",
+      // The operator role comes from the organization, not the invitation.
+      roleSlug: undefined,
+      expiresInDays: 7,
+    });
+  });
+
+  test("refuses when the deployment names no operator organization", async () => {
+    vi.stubEnv("WORKOS_OPERATOR_ORG_ID", "");
+    const t = convexTest(schema, modules);
+    const asOperator = await seedOperator(t, "op17");
+
+    await expectApiError(
+      () => asOperator.action(api.invites.inviteOperator, { email: "staff@ohani.com" }),
+      "misconfigured",
+    );
+    expect(workos.sendInvitation).not.toHaveBeenCalled();
+  });
+
+  test("rejects a creator", async () => {
+    const t = convexTest(schema, modules);
+    const asCreator = await seedUser(t, { subject: "creator9" });
+
+    await expectApiError(
+      () => asCreator.action(api.invites.inviteOperator, { email: "staff@ohani.com" }),
+      "forbidden",
+    );
+  });
+});
+
 describe("inviteCompany", () => {
   test("creates the organization, the company row, and the first admin's invite", async () => {
     const t = convexTest(schema, modules);

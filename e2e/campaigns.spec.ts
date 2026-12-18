@@ -118,6 +118,9 @@ test("switches to the table view with campaign metrics", async ({ page }) => {
     "href",
     "/campaigns/campaign-1",
   );
+  // Every figure on the row comes from the deployment, roster and posts included.
+  const row = page.getByRole("row").filter({ hasText: "Owala Pastels" });
+  await expect(row.getByRole("cell")).toHaveText([/Owala Pastels/, "$842.50", "12,400", "7", "19"]);
 });
 
 test("does not query company campaigns before auth or for a creator", async ({ page }) => {

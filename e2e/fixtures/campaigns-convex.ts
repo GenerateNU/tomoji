@@ -77,10 +77,31 @@ function counts(): FunctionReturnType<typeof api.campaigns.counts> {
 
 /** Spend and views per campaign, in the shape `campaigns.metrics` returns. */
 const METRICS: Record<string, FunctionReturnType<typeof api.campaigns.metrics>> = {
-  "campaign-1": { views: 12_400, postsWithoutMetrics: 0, spendCents: 84_250, isPartial: false },
-  "campaign-4": { views: 0, postsWithoutMetrics: 2, spendCents: 2_500, isPartial: true },
+  "campaign-1": {
+    views: 12_400,
+    postsWithoutMetrics: 0,
+    spendCents: 84_250,
+    creators: 7,
+    posts: 19,
+    isPartial: false,
+  },
+  "campaign-4": {
+    views: 0,
+    postsWithoutMetrics: 2,
+    spendCents: 2_500,
+    creators: 1,
+    posts: 2,
+    isPartial: true,
+  },
 };
-const NO_METRICS = { views: 0, postsWithoutMetrics: 0, spendCents: 0, isPartial: false };
+const NO_METRICS = {
+  views: 0,
+  postsWithoutMetrics: 0,
+  spendCents: 0,
+  creators: 0,
+  posts: 0,
+  isPartial: false,
+};
 
 function metrics(args: unknown): FunctionReturnType<typeof api.campaigns.metrics> {
   const { campaignId } = args as { campaignId: string };

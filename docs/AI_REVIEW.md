@@ -184,8 +184,8 @@ Before enabling on a deployment:
 - Configure S3 access and both provider keys on that deployment.
 
 There is no automatic historical backfill or replay of existing attempts. Existing
-drafts containing removed fields from before #192 still follow that change’s
-development reseed guidance.
+drafts containing removed fields from before #192 should be deleted by hand on
+development deployments.
 
 ## Verification
 

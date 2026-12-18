@@ -92,30 +92,6 @@ setup:
 convex-env:
     @bun scripts/set-convex-env.ts
 
-# Create the demo workspace on the opted-in dev deployment (optional JSON arguments)
-seed ARGS="{}":
-    @bunx convex run seed:run {{quote(ARGS)}}
-
-# Delete the demo workspace so a later seed can rebuild it for another account
-seed-clear:
-    @bunx convex run seed:clearDemo
-
-# Ensure the demo workspace has enough open briefs to test pagination
-seed-more COUNT="30":
-    @bunx convex run seed:more {{quote('{"count": ' + COUNT + '}')}}
-
-# Add inert creator posts with daily metric history and payouts for the /posts charts
-seed-posts POSTS="12":
-    @bunx convex run seed:more {{quote('{"posts": ' + POSTS + '}')}}
-
-# Fill a company's submission review queue, uploading VIDEOS as the submitted content
-seed-review EMAIL *VIDEOS:
-    @bunx convex run seed:seedReviewQueue "$(bun scripts/seed-review-queue.ts {{quote(EMAIL)}} {{VIDEOS}})"
-
-# Delete that company's review-queue campaigns so it can be rebuilt
-seed-review-clear EMAIL:
-    @bunx convex run seed:clearReviewQueue {{quote('{"companyAdminEmail": "' + EMAIL + '"}')}}
-
 # Build the showcase world (optional JSON: creatorEmail, companyAdminEmail)
 seed-showcase ARGS="{}":
     @bunx convex run seedShowcase:run {{quote(ARGS)}}

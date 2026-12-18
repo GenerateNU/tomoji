@@ -101,7 +101,7 @@ const SUBMISSION_LINKS = {
  *   accepting their offer, claiming one, or accepting or declining its terms.
  *   They open /applications, like applicationDeclined.
  * - payouts: payoutPaymentFailed (to company admins) and the payout alerts
- *   sent to operators (the seed also shows these to the demo company admin).
+ *   sent to operators.
  *   /payouts picks its view by role (arriving in a later PR).
  */
 const ASSIGNMENT_LINKS = {

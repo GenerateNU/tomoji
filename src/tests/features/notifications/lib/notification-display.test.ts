@@ -90,8 +90,7 @@ describe("notificationHref", () => {
     ).toBe("/applications");
   });
 
-  // payoutPaymentFailed goes to company admins, the rest to operators (and, in
-  // the seed, to the demo company admin).
+  // payoutPaymentFailed goes to company admins, the rest to operators.
   test.each([
     "payoutPaymentFailed",
     "payoutChargedTwice",

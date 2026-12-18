@@ -244,11 +244,13 @@ by id; search by `companyId` metadata to find a company.
 
 ## Trying it end to end
 
-Company routes need a company admin. The seed data has one per company (`bunx convex data
-companyUsers`); for the first:
+Company routes need a company admin. Sign up and onboard a test company in the dev app, then
+run the setup from that account (or start it from the company's payment settings in the UI).
+To call it from the CLI, pass that admin's identity, taking the WorkOS user and organization
+ids from `bunx convex data companyUsers`:
 
 ```bash
-bunx convex run stripeCustomers:setupPaymentMethod '{"returnPath":"/campaigns"}' --identity '{"subject":"seed_applications_user_0","org_id":"seed_applications_0","role":"admin"}'
+bunx convex run stripeCustomers:setupPaymentMethod '{"returnPath":"/campaigns"}' --identity '{"subject":"<workos user id>","org_id":"<workos org id>","role":"admin"}'
 ```
 
 Open the URL, enter card `4242 4242 4242 4242` with any future expiry, CVC, and ZIP, and save.

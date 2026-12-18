@@ -75,6 +75,18 @@ function counts(): FunctionReturnType<typeof api.campaigns.counts> {
   };
 }
 
+/** Spend and views per campaign, in the shape `campaigns.metrics` returns. */
+const METRICS: Record<string, FunctionReturnType<typeof api.campaigns.metrics>> = {
+  "campaign-1": { views: 12_400, postsWithoutMetrics: 0, spendCents: 84_250, isPartial: false },
+  "campaign-4": { views: 0, postsWithoutMetrics: 2, spendCents: 2_500, isPartial: true },
+};
+const NO_METRICS = { views: 0, postsWithoutMetrics: 0, spendCents: 0, isPartial: false };
+
+function metrics(args: unknown): FunctionReturnType<typeof api.campaigns.metrics> {
+  const { campaignId } = args as { campaignId: string };
+  return METRICS[campaignId] ?? NO_METRICS;
+}
+
 /** Uses the real public identity shape, including the unsynced window. */
 export function useQuery(
   reference: FunctionReference<"query">,
@@ -82,6 +94,7 @@ export function useQuery(
 ):
   | FunctionReturnType<typeof api.users.me>
   | FunctionReturnType<typeof api.campaigns.counts>
+  | FunctionReturnType<typeof api.campaigns.metrics>
   | undefined {
   useSyncExternalStore(
     (listener) => {
@@ -96,6 +109,7 @@ export function useQuery(
   const name = getFunctionName(reference);
   fixture.queryCalls.push(name);
   if (name === "campaigns:counts") return counts();
+  if (name === "campaigns:metrics") return metrics(args);
   if (name !== "users:me") throw new Error("Unexpected query");
   if (fixture.mode === "unsynced") return { synced: false };
   const base = {

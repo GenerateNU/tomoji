@@ -20,7 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { formatCount } from "@/features/campaigns/lib/mock-analytics";
+import { formatCount } from "@/lib/count";
 import { iconProps } from "@/lib/icons";
 import { useOpportunityStats } from "../hooks/use-opportunity-stats";
 import {

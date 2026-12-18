@@ -29,7 +29,7 @@ import {
   requireRevocableInvite,
   closeInvite,
 } from "./models/invites";
-import { getEmailOwner, isOperatorOrg, normalizeEmail } from "./models/users";
+import { getEmailOwner, isOperatorOrg, normalizeEmail, requireOperatorOrgId } from "./models/users";
 import schema from "./schema";
 import { companyRole } from "./schemas/companyUsers.schema";
 import { inviteKind } from "./schemas/invites.schema";
@@ -45,6 +45,26 @@ export const inviteCreator = operatorAction({
   returns: v.null(),
   handler: async (_ctx, args) => {
     await sendInvite({ email: requireNonBlank(args.email, "email") });
+    return null;
+  },
+});
+
+/**
+ * Invites someone to join as a Tomoji operator. The invitation goes to the
+ * staff organization, and the `organization_membership.created` webhook is
+ * what gives them the operator role once they accept.
+ *
+ * @throws `misconfigured` if the deployment names no operator organization.
+ * @throws `conflict` if WorkOS already has a pending invitation for the email.
+ */
+export const inviteOperator = operatorAction({
+  args: { email: v.string() },
+  returns: v.null(),
+  handler: async (_ctx, args) => {
+    await sendInvite({
+      email: requireNonBlank(args.email, "email"),
+      organizationId: requireOperatorOrgId(),
+    });
     return null;
   },
 });

@@ -10,7 +10,7 @@ import { useQuery } from "convex/react";
 import { useDeferredValue, useState } from "react";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { TextField } from "@/components/text-field";
-import { VideoThumbnail } from "@/features/assignments/components/video-thumbnail";
+import { CreatorAvatar } from "@/components/creator-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PaginationControl } from "@/components/ui/pagination";
@@ -32,24 +32,26 @@ import {
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsCount, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RequireAccount } from "@/features/users/components/require-account";
-import { useNow } from "@/hooks/use-now";
-import { formatRelativeTime } from "@/lib/relative-time";
 import { focusRing } from "@/lib/styles";
 import { cn } from "@/lib/utils";
 import { SubmissionReviewModal } from "./submission-review-modal";
-import { labels, type SubmissionQueueRow } from "../lib/queue";
+import { formatSubmittedDate, labels, type SubmissionQueueRow } from "../lib/queue";
 
 type Row = SubmissionQueueRow;
 type Tab = "all" | Row["status"];
-type SortKey = "title" | "campaignTitle" | "round" | "submittedAt" | "status";
+type SortKey = "title" | "creatorName" | "campaignTitle" | "round" | "submittedAt" | "status";
 
 const tabs: Tab[] = ["all", "pending", "changesRequested", "approved"];
+// Rows hover past the text, so every cell pads 12px on both sides and the
+// table reaches 12px into the page margin to keep the text in line.
+const CELL = "px-3 last:pr-3";
 const columns: { key: SortKey; label: string; width: string }[] = [
-  { key: "title", label: "Submission", width: "w-[58%] md:w-[32%]" },
-  { key: "campaignTitle", label: "Campaign", width: "hidden md:table-cell md:w-[20%]" },
-  { key: "round", label: "Round", width: "hidden md:table-cell md:w-[14%]" },
-  { key: "submittedAt", label: "Submitted", width: "hidden md:table-cell md:w-[17%]" },
-  { key: "status", label: "Status", width: "w-[42%] md:w-[17%]" },
+  { key: "title", label: "Assignment", width: "w-[58%] md:w-[26%]" },
+  { key: "creatorName", label: "Creator", width: "hidden md:table-cell md:w-[22%]" },
+  { key: "campaignTitle", label: "Campaign", width: "hidden md:table-cell md:w-[16%]" },
+  { key: "round", label: "Round", width: "hidden md:table-cell md:w-[12%]" },
+  { key: "submittedAt", label: "Submitted", width: "hidden md:table-cell md:w-[12%]" },
+  { key: "status", label: "Status", width: "w-[42%] md:w-[12%]" },
 ];
 const pageSize = 12;
 
@@ -80,7 +82,6 @@ function SubmissionQueue() {
   });
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Row>();
-  const now = useNow();
   const needle = useDeferredValue(search).trim().toLowerCase();
   const rows = queue?.rows ?? [];
   const reviewRow =
@@ -139,7 +140,7 @@ function SubmissionQueue() {
               type="search"
               aria-label="Search submissions"
               placeholder="Search submissions"
-              className="sm:w-100 [&_svg]:text-gray-400"
+              className="sm:w-88 [&_svg]:text-gray-400"
               icon={RiSearchLine}
               value={search}
               onChange={(event) => {
@@ -155,7 +156,7 @@ function SubmissionQueue() {
                 setPage(1);
               }}
             >
-              <SelectTrigger aria-label="Filter by campaign" className="min-w-0 w-full sm:w-49">
+              <SelectTrigger aria-label="Filter by campaign" className="min-w-0 w-full sm:w-43">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -167,11 +168,6 @@ function SubmissionQueue() {
               </SelectContent>
             </Select>
           </div>
-          {queue?.isCapped && (
-            <p className="text-body-sm text-gray-500">
-              Showing a limited set of recent assignments. Counts reflect these results.
-            </p>
-          )}
           {queue === undefined ? (
             <div className="grid gap-4" role="status" aria-label="Loading submissions">
               {[0, 1, 2].map((index) => (
@@ -186,82 +182,104 @@ function SubmissionQueue() {
             </p>
           ) : (
             <>
-              <Table bare aria-label="Submissions" className="md:min-w-[670px]">
-                <TableHeader>
-                  {columns.map(({ key, label, width }) => (
-                    <TableHead
-                      key={key}
-                      className={width}
-                      sort={
-                        sort.field === key
-                          ? sort.ascending
-                            ? "ascending"
-                            : "descending"
-                          : "unsorted"
-                      }
-                      onSort={() => {
-                        setSort({ field: key, ascending: sort.field !== key || !sort.ascending });
-                        setPage(1);
-                      }}
-                    >
-                      {label}
-                    </TableHead>
-                  ))}
-                </TableHeader>
-                <TableBody>
-                  {visible.map((row) => (
-                    <TableRow key={row.submissionId}>
-                      <TableCell
-                        className="max-md:[&_span]:whitespace-normal"
-                        avatar={
-                          <VideoThumbnail
-                            mediaId={row.mediaId ?? null}
-                            className="aspect-video w-12 shrink-0 rounded"
-                          />
+              <div className="-mx-3">
+                <Table
+                  bare
+                  aria-label="Submissions"
+                  className="border-separate border-spacing-0 md:min-w-[760px]"
+                >
+                  <TableHeader>
+                    {columns.map(({ key, label, width }) => (
+                      <TableHead
+                        key={key}
+                        className={cn(width, CELL)}
+                        sort={
+                          sort.field === key
+                            ? sort.ascending
+                              ? "ascending"
+                              : "descending"
+                            : "unsorted"
                         }
-                        secondary={
-                          <>
-                            {row.creatorName}
-                            <span className="block md:hidden">
-                              {row.campaignTitle} · Round {row.round}
-                              {row.roundIsCapped ? "+" : ""}
-                            </span>
-                          </>
-                        }
+                        onSort={() => {
+                          setSort({ field: key, ascending: sort.field !== key || !sort.ascending });
+                          setPage(1);
+                        }}
                       >
-                        <button
-                          type="button"
-                          className={cn(
-                            "max-w-full cursor-pointer rounded-xs text-left hover:underline",
-                            focusRing,
-                          )}
+                        {label}
+                      </TableHead>
+                    ))}
+                  </TableHeader>
+                  <TableBody>
+                    {visible.map((row) => {
+                      const round = `Round ${row.round}${row.roundIsCapped ? "+" : ""}`;
+                      return (
+                        // The title's button is the keyboard path; the row takes the pointer.
+                        <TableRow
+                          key={row.submissionId}
                           onClick={() => setSelected(row)}
+                          className="cursor-pointer hover:[&>td]:bg-gray-25 [&>td:first-child]:rounded-l [&>td:last-child]:rounded-r"
                         >
-                          {row.title}
-                        </button>
-                      </TableCell>
-                      <TableCell className="hidden md:table-cell">{row.campaignTitle}</TableCell>
-                      <TableCell className="hidden md:table-cell">
-                        Round {row.round}
-                        {row.roundIsCapped ? "+" : ""}
-                      </TableCell>
-                      <TableCell className="hidden md:table-cell">
-                        <time dateTime={new Date(row.submittedAt).toISOString()}>
-                          {formatRelativeTime(row.submittedAt, now)}
-                        </time>
-                      </TableCell>
-                      <TableCell type="custom">
-                        <Badge
-                          className="max-sm:whitespace-normal"
-                          tone={row.status === "pending" ? "primary" : "neutral"}
-                        >
-                          {labels[row.status]}
-                        </Badge>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                          <TableCell type="custom" className={cn("text-body", CELL)}>
+                            <div className="flex min-w-0 flex-col gap-0.5">
+                              <button
+                                type="button"
+                                className={cn(
+                                  "max-w-full cursor-pointer truncate rounded-xs text-left",
+                                  focusRing,
+                                )}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  setSelected(row);
+                                }}
+                              >
+                                {row.title}
+                              </button>
+                              {/* The other columns are hidden on small screens. */}
+                              <span className="text-body-sm whitespace-normal text-gray-500 md:hidden">
+                                {row.creatorName} · {row.campaignTitle} · {round}
+                              </span>
+                            </div>
+                          </TableCell>
+                          <TableCell
+                            type="custom"
+                            className={cn("hidden text-body md:table-cell", CELL)}
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              <CreatorAvatar
+                                tone="neutral"
+                                name={row.creatorName}
+                                mediaId={row.creatorPictureId}
+                                className="shrink-0"
+                              />
+                              <span className="truncate font-medium">{row.creatorName}</span>
+                            </div>
+                          </TableCell>
+                          <TableCell className={cn("hidden text-body md:table-cell", CELL)}>
+                            {row.campaignTitle}
+                          </TableCell>
+                          <TableCell className={cn("hidden text-body md:table-cell", CELL)}>
+                            {round}
+                          </TableCell>
+                          <TableCell className={cn("hidden text-body md:table-cell", CELL)}>
+                            <time dateTime={new Date(row.submittedAt).toISOString()}>
+                              {formatSubmittedDate(row.submittedAt)}
+                            </time>
+                          </TableCell>
+                          <TableCell type="custom" className={CELL}>
+                            <Badge
+                              size="md"
+                              className="max-sm:whitespace-normal"
+                              tone={row.status === "pending" ? "primary" : "neutral"}
+                            >
+                              {labels[row.status]}
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </div>
               {pageCount > 1 && (
                 <PaginationControl
                   pageCount={pageCount}

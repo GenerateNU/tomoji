@@ -13,9 +13,11 @@ import { Tag } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { DisputeEvidence } from "@/features/disputes/components/dispute-evidence";
 import { DisputeStatusTag } from "@/features/disputes/components/dispute-status-tag";
 import { disputeTitle, formatDisputeDate } from "@/features/disputes/lib/dispute-labels";
 import { errorMessage, errorReason } from "@/lib/errors";
+import { cn } from "@/lib/utils";
 
 type Outcome = "approved" | "denied" | "closed";
 
@@ -59,6 +61,7 @@ export function OperatorDisputeModal({
   const resolve = useMutation(api.disputes.resolve);
 
   const [outcome, setOutcome] = useState<Outcome>("approved");
+  const [viewerOpen, setViewerOpen] = useState(false);
   const [note, setNote] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -118,7 +121,7 @@ export function OperatorDisputeModal({
       titleSize="lg"
       title={dispute ? disputeTitle(dispute) : <Skeleton className="h-9 w-72" />}
       titleAddon={dispute ? <DisputeStatusTag dispute={dispute} /> : null}
-      className="sm:max-w-[44rem]"
+      className={cn("sm:max-w-[44rem]", viewerOpen && "invisible")}
       footer={
         open && (
           <>
@@ -178,6 +181,21 @@ export function OperatorDisputeModal({
             <h3 className="text-body font-medium text-gray-500">Dispute description</h3>
             <p className="text-body-sm whitespace-pre-line text-gray-950">{dispute.description}</p>
           </section>
+
+          {dispute.evidenceMediaIds?.length ? (
+            <DisputeEvidence
+              disputeId={dispute._id}
+              mediaIds={dispute.evidenceMediaIds}
+              onViewerChange={setViewerOpen}
+            />
+          ) : (
+            <section aria-labelledby="dispute-evidence" className="flex flex-col gap-3">
+              <h3 id="dispute-evidence" className="text-body font-medium text-gray-500">
+                Evidence
+              </h3>
+              <p className="text-body-sm text-gray-500">No evidence attached.</p>
+            </section>
+          )}
 
           {dispute.status === "resolved" && dispute.note && (
             <section className="flex flex-col gap-3">

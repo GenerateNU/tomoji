@@ -337,6 +337,13 @@ function operation(reference: FunctionReference<"mutation" | "action">) {
         notify();
         return null;
       }
+      if (name === "users:updateMe") {
+        // Like the backend: the first word is the first name and the rest the last.
+        const [first = "", ...rest] = String(args.name).trim().split(/\s+/);
+        profile = { ...profile, firstName: first, lastName: rest.join(" ") };
+        notify();
+        return null;
+      }
       if (name === "xAccounts:start") {
         return {
           authorizationUrl: "https://x.com/i/oauth2/authorize?state=fixture",

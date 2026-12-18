@@ -8,6 +8,31 @@ let fixtureDirectory: string;
 let bundle: string;
 let css: string;
 
+const profilePicture = {
+  name: "avatar.png",
+  mimeType: "image/png",
+  buffer: Buffer.from(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==",
+    "base64",
+  ),
+};
+
+async function choosePhoto(page: Page) {
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Change photo", exact: true }).click();
+  await (await chooser).setFiles(profilePicture);
+}
+
+/** Accepts the direct-to-S3 POST the upload makes, and records it. */
+async function mockPhotoUploads(page: Page) {
+  const posts: string[] = [];
+  await page.route("https://uploads.example.test/photo", async (route) => {
+    posts.push(route.request().postData() ?? "");
+    await route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*" } });
+  });
+  return posts;
+}
+
 test.beforeAll(() => {
   fixtureDirectory = mkdtempSync(join(tmpdir(), "tomoji-settings-hifis-"));
   execFileSync("bun", ["e2e/fixtures/settings-build.mjs", fixtureDirectory]);
@@ -160,20 +185,97 @@ test("logout invokes the existing session action", async ({ page }) => {
     .toEqual([{ name: "signOut" }]);
 });
 
-for (const role of ["company", "operator"]) {
-  test(`${role} accounts cannot access creator Settings`, async ({ page }) => {
-    await openSettings(page, `?role=${role}`);
-    await expect(
-      page.getByText("Profile settings are currently available for creator accounts."),
-    ).toBeVisible();
-    await expect(page.getByRole("tab", { name: "Payment" })).toHaveCount(0);
-    expect(await page.evaluate(() => window.settingsFixture.queries)).toEqual([
-      { name: "users:me", args: {} },
-      ...(role === "company" ? [{ name: "companies:me", args: {} }] : []),
-    ]);
-    expect(await page.evaluate(() => window.settingsAuthFixture.calls)).toEqual([]);
-  });
-}
+test("company accounts cannot access creator Settings", async ({ page }) => {
+  await openSettings(page, "?role=company");
+  await expect(
+    page.getByText("Profile settings are currently available for creator accounts."),
+  ).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Payment" })).toHaveCount(0);
+  expect(await page.evaluate(() => window.settingsFixture.queries)).toEqual([
+    { name: "users:me", args: {} },
+    { name: "companies:me", args: {} },
+  ]);
+  expect(await page.evaluate(() => window.settingsAuthFixture.calls)).toEqual([]);
+});
+
+test("operators get account settings in place of the creator tabs", async ({ page }) => {
+  await openSettings(page, "?role=operator");
+  await expect(page.getByRole("heading", { name: "Account", exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue(
+    "Zahra Wibisana",
+  );
+  await expect(page.getByText("zahra@example.test", { exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Payment" })).toHaveCount(0);
+  await expect(
+    page.getByText("Profile settings are currently available for creator accounts."),
+  ).toHaveCount(0);
+  // Operators have no creator row, so nothing creator-only may be read for them.
+  expect(await page.evaluate(() => window.settingsFixture.queries)).toEqual([
+    { name: "users:me", args: {} },
+  ]);
+});
+
+test("an operator renames their account", async ({ page }) => {
+  await openSettings(page, "?role=operator");
+  const save = page.getByRole("button", { name: "Save changes", exact: true });
+  // The save bar only appears once something actually changed.
+  await expect(save).toHaveCount(0);
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Zahra Putri");
+  await save.click();
+  await expect
+    .poll(() => page.evaluate(() => window.settingsFixture.calls))
+    .toEqual([{ name: "users:updateMe", args: { name: "Zahra Putri" } }]);
+  await expect(page.getByText("Profile updated.")).toBeVisible();
+  await expect(save).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Zahra Putri");
+});
+
+test("a rename in flight does not discard what is typed after it", async ({ page }) => {
+  await openSettings(page, "?role=operator");
+  const field = page.getByRole("textbox", { name: "Name", exact: true });
+  await page.evaluate(() => window.settingsFixture.delayNext("users:updateMe"));
+  await field.fill("Zahra Putri");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Saving…", exact: true })).toBeVisible();
+  await field.fill("Zahra New");
+  await page.evaluate(() => window.settingsFixture.release("users:updateMe"));
+  await expect(page.getByText("Profile updated.")).toBeVisible();
+  // The save landed, but the newer edit is still the operator's to save.
+  await expect(field).toHaveValue("Zahra New");
+  await expect(page.getByRole("button", { name: "Save changes", exact: true })).toBeEnabled();
+});
+
+test("a rename that fails keeps the draft and explains", async ({ page }) => {
+  await openSettings(page, "?role=operator");
+  await page.evaluate(() => window.settingsFixture.failNext("users:updateMe"));
+  await page.getByRole("textbox", { name: "Name", exact: true }).fill("Zahra Putri");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(page.getByRole("alert")).toHaveText("Something went wrong. Try again.");
+  await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Zahra Putri");
+  await expect(page.getByRole("button", { name: "Save changes", exact: true })).toBeEnabled();
+});
+
+test("an operator changes their photo", async ({ page }) => {
+  await openSettings(page, "?role=operator");
+  const posts = await mockPhotoUploads(page);
+  await choosePhoto(page);
+  await expect(page.getByText("Photo updated.")).toBeVisible();
+  expect(posts).toHaveLength(1);
+  // Reserved, completed, then read back as the saved picture.
+  await expect
+    .poll(() => page.evaluate(() => window.settingsFixture.calls.map(({ name }) => name)))
+    .toEqual(["media:requestUpload", "media:completeUpload", "media:getProfilePicture"]);
+});
+
+test("an operator resets their password and logs out", async ({ page }) => {
+  await openSettings(page, "?role=operator");
+  await page.getByRole("button", { name: "Reset password", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Reset link sent", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Log out of account", exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.settingsAuthFixture.calls))
+    .toEqual([{ name: "requestPasswordReset", email: "zahra@example.test" }, { name: "signOut" }]);
+});
 
 test("loading and unsynced accounts do not invoke creator services", async ({ page }) => {
   await openSettings(page, "?account=loading");
@@ -248,6 +350,26 @@ test("Settings tabs work by keyboard and Payment and General fit desktop and mob
   );
   await page.screenshot({
     path: testInfo.outputPath("settings-payment-mobile.png"),
+    fullPage: true,
+    animations: "disabled",
+  });
+});
+
+test("operator settings fit desktop and mobile", async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1512, height: 982 });
+  await openSettings(page, "?role=operator");
+  await expect(page.getByRole("heading", { name: "Account", exact: true })).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("settings-operator-desktop.png"),
+    fullPage: true,
+    animations: "disabled",
+  });
+  await page.setViewportSize({ width: 375, height: 812 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.screenshot({
+    path: testInfo.outputPath("settings-operator-mobile.png"),
     fullPage: true,
     animations: "disabled",
   });

@@ -56,5 +56,3 @@ openapi.yaml
 /test-results/
 /playwright-report/
 
-# Showcase assets are fetched, never committed.
-assets/showcase/

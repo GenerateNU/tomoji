@@ -112,15 +112,6 @@ separate database to install or configure.
 1. Create a free account at [convex.dev](https://convex.dev).
 2. Run `just bd` (see setup below). This creates your own deployment and builds every table
    from the code automatically.
-3. Fill it with realistic demo data:
-
-   ```bash
-   bunx convex env set TOMOJI_SHOWCASE_SEED true
-   just seed-showcase   # 25 companies, 21 creators, briefs, posts, payouts
-   bunx convex env remove TOMOJI_SHOWCASE_SEED   # switch the seed off again
-   ```
-
-   Details: [`docs/SHOWCASE_SEED.md`](docs/SHOWCASE_SEED.md).
 
 **To copy real data from an existing deployment** (for example, production into a new one),
 use Convex's built-in export and import:
@@ -176,15 +167,14 @@ in GitHub Actions.
 
 ## More documentation
 
-| Topic                | Where                                            |
-| -------------------- | ------------------------------------------------ |
-| Hosting and releases | [`DEPLOYMENT.md`](DEPLOYMENT.md)                 |
-| Backend conventions  | [`docs/BACKEND.md`](docs/BACKEND.md)             |
-| Frontend conventions | [`docs/FRONTEND.md`](docs/FRONTEND.md)           |
-| Payment rules        | [`docs/EARNINGS.md`](docs/EARNINGS.md)           |
-| Stripe setup         | [`docs/STRIPE.md`](docs/STRIPE.md)               |
-| X account linking    | [`docs/X_ACCOUNTS.md`](docs/X_ACCOUNTS.md)       |
-| Media uploads (S3)   | [`docs/S3.md`](docs/S3.md)                       |
-| AI review            | [`docs/AI_REVIEW.md`](docs/AI_REVIEW.md)         |
-| Database changes     | [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md)       |
-| Demo data            | [`docs/SHOWCASE_SEED.md`](docs/SHOWCASE_SEED.md) |
+| Topic                | Where                                      |
+| -------------------- | ------------------------------------------ |
+| Hosting and releases | [`DEPLOYMENT.md`](DEPLOYMENT.md)           |
+| Backend conventions  | [`docs/BACKEND.md`](docs/BACKEND.md)       |
+| Frontend conventions | [`docs/FRONTEND.md`](docs/FRONTEND.md)     |
+| Payment rules        | [`docs/EARNINGS.md`](docs/EARNINGS.md)     |
+| Stripe setup         | [`docs/STRIPE.md`](docs/STRIPE.md)         |
+| X account linking    | [`docs/X_ACCOUNTS.md`](docs/X_ACCOUNTS.md) |
+| Media uploads (S3)   | [`docs/S3.md`](docs/S3.md)                 |
+| AI review            | [`docs/AI_REVIEW.md`](docs/AI_REVIEW.md)   |
+| Database changes     | [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md) |

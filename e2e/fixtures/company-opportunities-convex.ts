@@ -232,6 +232,21 @@ export function useQuery(reference: FunctionReference<"query">, args?: unknown) 
         closed: count("closed"),
       };
     }
+    case "opportunities:stats": {
+      if (params().has("loading")) return undefined;
+      return {
+        // The last opportunity is deliberately absent: one with nothing on it
+        // yet has no row, and the list must read that as zero, not as a wait.
+        rows: OPPORTUNITIES.slice(0, -1).map((opportunity, index) => ({
+          opportunityId: opportunity._id,
+          posts: [6, 0, 2, 1][index] ?? 0,
+          views: [48_200, 0, 0, 310][index] ?? 0,
+          postsWithoutMetrics: [0, 0, 2, 0][index] ?? 0,
+          spendCents: [125_000, 0, 4_200, 900][index] ?? 0,
+        })),
+        isPartial: false,
+      };
+    }
     case "opportunities:applicantCount": {
       if (params().has("loading")) return undefined;
       const index = OPPORTUNITIES.findIndex(

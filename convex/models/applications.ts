@@ -823,7 +823,11 @@ export async function acceptApplication(
     });
   }
   const deliverableCount = (await listOpportunityDeliverables(ctx, opportunity._id)).length;
-  return { application: { ...application, ...patch }, assignmentId, deliverableCount };
+  return {
+    application: { ...application, ...patch },
+    assignmentId,
+    deliverableCount,
+  };
 }
 
 /**
@@ -982,6 +986,9 @@ export const companyApplicationRow = v.object({
   /** Already joined, so the table does not read a user per row. */
   creatorName: v.string(),
   profilePictureMediaId: v.optional(v.id("mediaUploads")),
+  /** The brief the creator applied to; a campaign can run several. */
+  opportunityId: v.id("opportunities"),
+  opportunityTitle: v.string(),
   campaignTitle: v.string(),
   status: applicationStatus,
   appliedAt: v.number(),
@@ -998,12 +1005,14 @@ async function toCompanyApplicationRow(
   const user = creator && (await ctx.db.get("users", creator.userId));
   const opportunity = await ctx.db.get("opportunities", application.opportunityId);
   const campaign = opportunity && (await ctx.db.get("campaigns", opportunity.campaignId));
-  if (!creator || !user || !campaign) return null;
+  if (!creator || !user || !opportunity || !campaign) return null;
   return {
     applicationId: application._id,
     creatorId: application.creatorId,
     creatorName: [user.firstName, user.lastName].filter(Boolean).join(" ").trim() || user.email,
     profilePictureMediaId: user.profilePictureMediaId,
+    opportunityId: opportunity._id,
+    opportunityTitle: opportunity.title,
     campaignTitle: campaign.title,
     status: application.status,
     appliedAt: application._creationTime,

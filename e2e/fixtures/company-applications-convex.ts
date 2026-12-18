@@ -14,6 +14,8 @@ const ROWS = [
     applicationId: "application-ruth",
     creatorId: "creator-ruth",
     creatorName: "Ruth Okafor",
+    opportunityId: "opportunity-teaser",
+    opportunityTitle: "Teaser video",
     campaignTitle: "Spring launch",
     status: "pending",
     appliedAt: now - DAY,
@@ -22,12 +24,19 @@ const ROWS = [
     applicationId: "application-nadia",
     creatorId: "creator-nadia",
     creatorName: "Nadia Brooks",
+    opportunityId: "opportunity-teaser",
+    opportunityTitle: "Teaser video",
     campaignTitle: "Spring launch",
     status: "pending",
     appliedAt: now - 2 * DAY,
   },
 ];
-const PAGE = { results: ROWS, status: "Exhausted", isLoading: false, loadMore() {} };
+const PAGE = {
+  results: ROWS,
+  status: "Exhausted",
+  isLoading: false,
+  loadMore() {},
+};
 const COUNTS = {
   applications: { count: 2, isCapped: false },
   offers: { count: 0, isCapped: false },

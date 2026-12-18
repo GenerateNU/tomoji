@@ -35,12 +35,14 @@ type Row = {
   creatorId: Id<"creators">;
   creatorName: string;
   profilePictureMediaId?: Id<"mediaUploads">;
+  opportunityId: Id<"opportunities">;
+  opportunityTitle: string;
   campaignTitle: string;
   status: Doc<"applications">["status"];
   appliedAt: number;
 };
 
-type SortKey = "creatorName" | "status" | "appliedAt";
+type SortKey = "creatorName" | "opportunityTitle" | "status" | "appliedAt";
 type Sort = { key: SortKey; direction: "ascending" | "descending" };
 
 /**
@@ -53,6 +55,8 @@ function sortRows(rows: Row[], sort: Sort): Row[] {
   const sorted = [...rows].sort((a, b) => {
     if (sort.key === "appliedAt") return a.appliedAt - b.appliedAt;
     if (sort.key === "status") return a.status.localeCompare(b.status);
+    if (sort.key === "opportunityTitle")
+      return a.opportunityTitle.localeCompare(b.opportunityTitle);
     return a.creatorName.localeCompare(b.creatorName);
   });
   return sort.direction === "ascending" ? sorted : sorted.reverse();
@@ -156,9 +160,16 @@ export function CompanyApplications({
                 <TableHead
                   sort={sortState("creatorName")}
                   onSort={() => toggleSort("creatorName")}
-                  className={`w-[44%] ${CELL}`}
+                  className={`w-[26%] ${CELL}`}
                 >
                   Creator
+                </TableHead>
+                <TableHead
+                  sort={sortState("opportunityTitle")}
+                  onSort={() => toggleSort("opportunityTitle")}
+                  className={`w-[46%] ${CELL} max-sm:hidden`}
+                >
+                  Opportunity
                 </TableHead>
                 <TableHead
                   sort={sortState("status")}
@@ -184,7 +195,7 @@ export function CompanyApplications({
                       onClick={() => setOpen(row)}
                       onPointerEnter={() => setWarm(row)}
                       onFocus={() => setWarm(row)}
-                      className="cursor-pointer hover:[&>td]:bg-gray-25 [&>td:first-child]:rounded-l [&>td:last-child]:rounded-r max-sm:[&>td:nth-child(2)]:rounded-r"
+                      className="cursor-pointer hover:[&>td]:bg-gray-25 [&>td:first-child]:rounded-l [&>td:last-child]:rounded-r max-sm:[&>td:nth-child(3)]:rounded-r"
                     >
                       <TableCell type="custom" className={`text-body ${CELL}`}>
                         <div className="flex min-w-0 items-center gap-3">
@@ -197,10 +208,19 @@ export function CompanyApplications({
                           </span>
                           <div className="flex min-w-0 flex-col gap-0.5">
                             <span className="truncate font-medium">{row.creatorName}</span>
-                            <span className="truncate text-body-sm text-gray-500">
-                              {row.campaignTitle}
+                            {/* The Opportunity column is hidden on small screens. */}
+                            <span className="truncate text-body-sm text-gray-500 sm:hidden">
+                              {row.opportunityTitle}
                             </span>
                           </div>
+                        </div>
+                      </TableCell>
+                      <TableCell type="custom" className={`text-body ${CELL} max-sm:hidden`}>
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <span className="truncate">{row.opportunityTitle}</span>
+                          <span className="truncate text-body-sm text-gray-500">
+                            {row.campaignTitle}
+                          </span>
                         </div>
                       </TableCell>
                       <TableCell type="custom" className={CELL}>

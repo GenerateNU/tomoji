@@ -414,6 +414,33 @@ test("a revoke that fails leaves the invitation in place", async ({ page }) => {
   await expect(table.getByRole("row", { name: /nadia@example.test/ })).toHaveCount(1);
 });
 
+test("an operator invites a creator from the invitations tab", async ({ page }) => {
+  await openInvitations(page);
+  await page.getByRole("button", { name: "Invite creator", exact: true }).click();
+  const modal = page.getByRole("dialog");
+  await expect(modal.getByRole("heading", { name: "Invite a creator" })).toBeVisible();
+  await modal.getByLabel("Email").fill("wren@example.test");
+  await modal.getByRole("button", { name: "Send invitation", exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.settingsFixture.calls))
+    .toEqual([{ name: "invites:inviteCreator", args: { email: "wren@example.test" } }]);
+  // The list is the same reactive query, so the new invitation shows up in it.
+  await expect(
+    page
+      .getByRole("table", { name: "Pending invitations" })
+      .getByRole("cell", { name: /wren@example.test/ }),
+  ).toBeVisible();
+});
+
+test("the invite button follows the kind being viewed", async ({ page }) => {
+  await openInvitations(page);
+  await page.getByRole("radio", { name: "Company users", exact: true }).click();
+  await page.getByRole("button", { name: "Invite company user", exact: true }).click();
+  const modal = page.getByRole("dialog");
+  await expect(modal.getByRole("heading", { name: "Invite a company user" })).toBeVisible();
+  await expect(modal.getByLabel("Company")).toBeVisible();
+});
+
 test("no pending invitations says so for the kind being viewed", async ({ page }) => {
   await openInvitations(page);
   await page.evaluate(() => window.settingsFixture.setInvites([]));

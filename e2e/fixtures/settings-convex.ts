@@ -244,6 +244,15 @@ export function usePaginatedQuery(
   if (args === "skip") {
     return { results: emptyNotifications, status: "LoadingFirstPage" as const, loadMore() {} };
   }
+  if (name === "companies:list") {
+    return {
+      results: stable("companies:list", () => [
+        { _id: "company-fixture", _creationTime: 0, name: "Acme Tools", isActive: true },
+      ]),
+      status: "Exhausted" as const,
+      loadMore() {},
+    };
+  }
   if (name === "invites:list") {
     const { kind } = args as { kind: Invite["kind"] };
     return {
@@ -389,6 +398,29 @@ function operation(reference: FunctionReference<"mutation" | "action">) {
       const failure = failures.get(name)?.shift();
       if (failure) throw failure;
       if (homeMutation(name, args)) {
+        notify();
+        return null;
+      }
+      if (name === "invites:inviteCreator" || name === "invites:inviteCompanyUser") {
+        const creator = name === "invites:inviteCreator";
+        invites = [
+          {
+            _id: `invite-${invites.length + 1}`,
+            _creationTime: Date.now(),
+            workosId: `i_${invites.length + 1}`,
+            email: String(args.email),
+            kind: creator ? "creator" : "companyUser",
+            ...(creator
+              ? {}
+              : {
+                  companyId: String(args.companyId),
+                  role: args.role as "admin" | "member",
+                  company: { companyId: String(args.companyId), name: "Acme Tools" },
+                }),
+            expiresAt: Date.now() + 7 * DAY,
+          },
+          ...invites,
+        ];
         notify();
         return null;
       }

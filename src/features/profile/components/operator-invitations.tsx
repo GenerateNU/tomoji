@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { RiMailAddLine } from "@remixicon/react";
 import { useAction } from "convex/react";
 import { usePaginatedQuery } from "convex-helpers/react/cache/hooks";
 import { api } from "@convex/_generated/api";
@@ -19,6 +20,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ConfirmDialog } from "@/features/company-opportunities/components/confirm-dialog";
+import { InviteModal } from "@/features/operator/components/invite-modal";
 import { revokeError } from "@/features/settings/lib/settings-errors";
 import { useNow } from "@/hooks/use-now";
 import { formatRelativeTime } from "@/lib/relative-time";
@@ -31,8 +33,18 @@ const PAGE_SIZE = 50;
  * WorkOS operator organization, so no invitation of that kind starts here.
  */
 const KINDS = [
-  { id: "creator", label: "Creators", empty: "No creator invitations are pending." },
-  { id: "companyUser", label: "Company users", empty: "No company user invitations are pending." },
+  {
+    id: "creator",
+    label: "Creators",
+    invite: "Invite creator",
+    empty: "No creator invitations are pending.",
+  },
+  {
+    id: "companyUser",
+    label: "Company users",
+    invite: "Invite company user",
+    empty: "No company user invitations are pending.",
+  },
 ] as const;
 
 type Kind = (typeof KINDS)[number]["id"];
@@ -44,6 +56,7 @@ export function OperatorInvitations() {
   const [kind, setKind] = useState<Kind>("creator");
   const invites = usePaginatedQuery(api.invites.list, { kind }, { initialNumItems: PAGE_SIZE });
   const revoke = useAction(api.invites.revoke);
+  const [inviting, setInviting] = useState(false);
   const [target, setTarget] = useState<InviteDirectoryRow | null>(null);
   const [revoking, setRevoking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,15 +91,20 @@ export function OperatorInvitations() {
       <h2 id={headingId} className="text-body font-medium">
         Invitations
       </h2>
-      <SegmentedControl
-        aria-label="Invitation type"
-        value={kind}
-        onChange={(next: string) => setKind(next as Kind)}
-      >
-        {KINDS.map((option) => (
-          <Segment key={option.id} value={option.id} label={option.label} />
-        ))}
-      </SegmentedControl>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedControl
+          aria-label="Invitation type"
+          value={kind}
+          onChange={(next: string) => setKind(next as Kind)}
+        >
+          {KINDS.map((option) => (
+            <Segment key={option.id} value={option.id} label={option.label} />
+          ))}
+        </SegmentedControl>
+        <Button type="button" size="sm" icon={RiMailAddLine} onClick={() => setInviting(true)}>
+          {selected.invite}
+        </Button>
+      </div>
       {loading ? (
         <div role="status" className="space-y-3">
           <span className="sr-only">Loading invitations…</span>
@@ -163,6 +181,12 @@ export function OperatorInvitations() {
           {invites.status === "LoadingMore" ? "Loading more…" : "Load more"}
         </Button>
       ) : null}
+      <InviteModal
+        key={kind}
+        open={inviting}
+        onOpenChange={setInviting}
+        kinds={kind === "creator" ? ["creator", "companyUser"] : ["companyUser", "creator"]}
+      />
       <ConfirmDialog
         open={target !== null}
         onOpenChange={(open) => {

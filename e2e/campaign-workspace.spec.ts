@@ -79,6 +79,20 @@ test("ordinary campaign visits do not show the creation intro", async ({ page })
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("opportunity confirmations name the action instead of a bare Yes", async ({ page }) => {
+  await openCampaign(page);
+  const menu = page.getByRole("button", { name: "Actions for Opus 5.5 - Web Dev", exact: true });
+  for (const action of ["Pause opportunity", "End opportunity"]) {
+    await menu.click();
+    await page.getByRole("menuitem", { name: action, exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: /Are you sure/ });
+    await expect(dialog.getByRole("button", { name: action, exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Yes", exact: true })).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(dialog).toBeHidden();
+  }
+});
+
 test("the shared workspace keeps the existing campaign actions usable", async ({ page }) => {
   await openCampaign(page);
   await page.getByRole("button", { name: "Actions for Opus 5.5", exact: true }).click();

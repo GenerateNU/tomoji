@@ -1,5 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { AppSidebar, companyNavItems } from "@/components/app-sidebar";
+import { Toaster } from "@/components/ui/sonner";
 import { CampaignAnalytics } from "@/features/campaigns/analytics/campaign-analytics";
 import { fixture } from "./campaign-analytics-convex";
 
@@ -19,5 +20,6 @@ createRoot(document.getElementById("root")!).render(
     <div className="min-w-0 flex-1">
       <CampaignAnalytics campaignId="campaign1" />
     </div>
+    <Toaster />
   </main>,
 );

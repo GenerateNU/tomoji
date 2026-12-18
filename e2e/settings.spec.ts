@@ -230,6 +230,21 @@ test("an operator renames their account", async ({ page }) => {
   await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Zahra Putri");
 });
 
+test("a rename in flight does not discard what is typed after it", async ({ page }) => {
+  await openSettings(page, "?role=operator");
+  const field = page.getByRole("textbox", { name: "Name", exact: true });
+  await page.evaluate(() => window.settingsFixture.delayNext("users:updateMe"));
+  await field.fill("Zahra Putri");
+  await page.getByRole("button", { name: "Save changes", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Saving…", exact: true })).toBeVisible();
+  await field.fill("Zahra New");
+  await page.evaluate(() => window.settingsFixture.release("users:updateMe"));
+  await expect(page.getByText("Profile updated.")).toBeVisible();
+  // The save landed, but the newer edit is still the operator's to save.
+  await expect(field).toHaveValue("Zahra New");
+  await expect(page.getByRole("button", { name: "Save changes", exact: true })).toBeEnabled();
+});
+
 test("a rename that fails keeps the draft and explains", async ({ page }) => {
   await openSettings(page, "?role=operator");
   await page.evaluate(() => window.settingsFixture.failNext("users:updateMe"));

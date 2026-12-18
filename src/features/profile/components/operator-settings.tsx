@@ -57,11 +57,13 @@ function AccountSection({ me }: { me: OperatorMe }) {
   const photo = useImagePickUpload("profile-picture");
 
   async function save() {
+    const submitted = name;
     setSaving(true);
     setError(null);
     try {
-      await updateMe({ name });
-      setDraft(undefined);
+      await updateMe({ name: submitted });
+      // Anything typed while the rename was in flight is still theirs to save.
+      setDraft((current) => (current === submitted ? undefined : current));
       toast.success("Profile updated.");
     } catch (failure) {
       setError(settingsError(failure, "We couldn't save your name. Try again."));

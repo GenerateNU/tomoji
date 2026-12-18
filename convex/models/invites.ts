@@ -124,17 +124,35 @@ export async function listCompanyInvites(
     .paginate(paginationOpts);
 }
 
-/** Outstanding invitations of one kind across every company, newest first. */
+/** An invitation with the company it joins, which only companyUser invites have. */
+export type InviteDirectoryRow = Doc<"invites"> & {
+  company?: { companyId: Id<"companies">; name: string };
+};
+
+/**
+ * Outstanding invitations of one kind across every company, newest first. A
+ * companyUser invite carries the company's name, because its email alone does
+ * not say who invited them or where they are going.
+ */
 export async function listInvitesByKind(
   ctx: QueryCtx,
   kind: Doc<"invites">["kind"],
   paginationOpts: PaginationOptions,
-): Promise<PaginationResult<Doc<"invites">>> {
-  return await ctx.db
+): Promise<PaginationResult<InviteDirectoryRow>> {
+  const result = await ctx.db
     .query("invites")
     .withIndex("by_kind", (q) => q.eq("kind", kind))
     .order("desc")
     .paginate(paginationOpts);
+  return { ...result, page: await Promise.all(result.page.map((row) => withCompany(ctx, row))) };
+}
+
+async function withCompany(ctx: QueryCtx, invite: Doc<"invites">): Promise<InviteDirectoryRow> {
+  if (invite.companyId === undefined) return invite;
+  const company = await ctx.db.get("companies", invite.companyId);
+  // A deleted company leaves the invitation readable rather than hiding it.
+  if (company === null) return invite;
+  return { ...invite, company: { companyId: company._id, name: company.name } };
 }
 
 /**

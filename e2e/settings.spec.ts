@@ -355,6 +355,73 @@ test("Settings tabs work by keyboard and Payment and General fit desktop and mob
   });
 });
 
+async function openInvitations(page: Page) {
+  await openSettings(page, "?role=operator");
+  await page.getByRole("tab", { name: "Invitations", exact: true }).click();
+}
+
+test("operators see pending creator invitations", async ({ page }) => {
+  await openInvitations(page);
+  const table = page.getByRole("table", { name: "Pending invitations" });
+  await expect(table.getByRole("row")).toHaveCount(3); // header plus two invitations
+  await expect(table.getByRole("cell", { name: "nadia@example.test" })).toBeVisible();
+  // WorkOS sends no event when an invitation lapses, so the row stays and is marked.
+  await expect(
+    table.getByRole("row", { name: /lapsed@example.test/ }).getByText("Expired"),
+  ).toBeVisible();
+  await expect(
+    table.getByRole("row", { name: /nadia@example.test/ }).getByText("Pending"),
+  ).toBeVisible();
+});
+
+test("company user invitations name the company they join", async ({ page }) => {
+  await openInvitations(page);
+  await page.getByRole("radio", { name: "Company users", exact: true }).click();
+  const table = page.getByRole("table", { name: "Pending invitations" });
+  await expect(table.getByRole("row")).toHaveCount(2);
+  await expect(table.getByText("Acme Tools", { exact: true })).toBeVisible();
+  // The kind is a server argument, so the creator invitations are not merely hidden.
+  await expect(table.getByRole("cell", { name: /nadia@example.test/ })).toHaveCount(0);
+  await expect(table.getByRole("cell", { name: /lapsed@example.test/ })).toHaveCount(0);
+});
+
+test("revoking an invitation asks first, then removes it", async ({ page }) => {
+  await openInvitations(page);
+  const table = page.getByRole("table", { name: "Pending invitations" });
+  await table
+    .getByRole("row", { name: /nadia@example.test/ })
+    .getByRole("button", { name: "Revoke", exact: true })
+    .click();
+  await expect(page.getByText("nadia@example.test will no longer be able to join")).toBeVisible();
+  await page.getByRole("button", { name: "Revoke invitation", exact: true }).click();
+  await expect(table.getByRole("row", { name: /nadia@example.test/ })).toHaveCount(0);
+  await expect
+    .poll(() => page.evaluate(() => window.settingsFixture.calls))
+    .toEqual([{ name: "invites:revoke", args: { inviteId: "invite-1" } }]);
+});
+
+test("a revoke that fails leaves the invitation in place", async ({ page }) => {
+  await openInvitations(page);
+  await page.evaluate(() => window.settingsFixture.failNext("invites:revoke"));
+  const table = page.getByRole("table", { name: "Pending invitations" });
+  await table
+    .getByRole("row", { name: /nadia@example.test/ })
+    .getByRole("button", { name: "Revoke", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Revoke invitation", exact: true }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(table.getByRole("row", { name: /nadia@example.test/ })).toHaveCount(1);
+});
+
+test("no pending invitations says so for the kind being viewed", async ({ page }) => {
+  await openInvitations(page);
+  await page.evaluate(() => window.settingsFixture.setInvites([]));
+  await expect(page.getByText("No creator invitations are pending.")).toBeVisible();
+  await page.getByRole("radio", { name: "Company users", exact: true }).click();
+  await expect(page.getByText("No company user invitations are pending.")).toBeVisible();
+});
+
 test("operator settings fit desktop and mobile", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1512, height: 982 });
   await openSettings(page, "?role=operator");
@@ -364,10 +431,23 @@ test("operator settings fit desktop and mobile", async ({ page }, testInfo) => {
     fullPage: true,
     animations: "disabled",
   });
+  await page.getByRole("tab", { name: "Invitations", exact: true }).click();
+  await expect(page.getByRole("table", { name: "Pending invitations" })).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("settings-operator-invitations-desktop.png"),
+    fullPage: true,
+    animations: "disabled",
+  });
   await page.setViewportSize({ width: 375, height: 812 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
+  await page.screenshot({
+    path: testInfo.outputPath("settings-operator-invitations-mobile.png"),
+    fullPage: true,
+    animations: "disabled",
+  });
+  await page.getByRole("tab", { name: "Account", exact: true }).click();
   await page.screenshot({
     path: testInfo.outputPath("settings-operator-mobile.png"),
     fullPage: true,

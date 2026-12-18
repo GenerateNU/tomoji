@@ -55,9 +55,8 @@ deploys Convex, builds and publishes the frontend, then checks that the site
 responds.
 
 Deploying code does not run data migrations. If the release includes one, a TL
-runs it against production after the deploy, as described in
-[docs/MIGRATIONS.md](docs/MIGRATIONS.md). Write schema changes so the new schema
-accepts both old and migrated documents.
+runs it against production after the deploy. Write schema changes so the new
+schema accepts both old and migrated documents.
 
 ### Roll back
 

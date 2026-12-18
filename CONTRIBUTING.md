@@ -118,16 +118,6 @@ all four across along with `S3_MEDIA_BUCKET` and `S3_MEDIA_REGION`. If you have 
 shared `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` in `.env.local`, it copies those
 too: Convex signs every upload, so without them uploads fail even on localhost.
 
-The S3 media foundation also requires a bucket and region on **your personal Convex dev
-deployment**. This is a one-time setup for new and existing contributors; pulling the PR
-does not copy deployment variables to your account. `just convex-env` handles all
-five settings in one command.
-
-These are server-side Convex settings. `.env.local` supplies the setup command,
-but the backend reads the copied deployment values. Do not prefix them with
-`NEXT_PUBLIC_`. See [S3 media foundation](docs/S3.md) for production/preview setup
-and the separate credentials and browser-upload prerequisites.
-
 Stripe settings are optional; `just convex-env` copies them only when `STRIPE_SECRET_KEY`
 is set. To work on payments, follow the setup in [Stripe creator payouts](docs/STRIPE.md)
 first.
@@ -229,7 +219,7 @@ Branch from `main`, open a PR, get one approval, squash merge. CI must pass befo
 
 ## Commands
 
-`just` on its own lists all available commands. The five you'll use daily:
+`just` on its own lists all available commands. The six you'll use daily:
 
 ```bash
 just fd        # frontend — localhost:3000
@@ -239,99 +229,3 @@ just ci-full   # just ci, then the Playwright browser tests (not run in CI)
 just test      # tests once
 just format    # format everything in place
 ```
-
-### Demo data for local development
-
-With `just bd` running, confirm Convex is pointed at your local or personal dev deployment,
-then opt that deployment into seeding:
-
-```bash
-bunx convex env set TOMOJI_DEV_SEED true
-just seed
-just seed-more 30 # optional: fill out the opportunity feed for pagination
-```
-
-`just seed` populates every application table under the **[Demo] Northstar Studio launch**
-campaign. It includes an application offer, an assignment to start, a draft waiting for a
-company review, a change request, an approval waiting for a post, and a posted assignment
-with example earnings and a dispute. It also adds three more offers for trying the accept flow:
-one expiring in about 18 hours (shows the live countdown and a four-item terms and conditions
-step), one expiring in about three days with no review policy (accepts in one step), and one
-that has already expired. Countdowns are relative to the time you seed, so refresh them with
-`just seed-clear && just seed`. Run it on a fresh dev deployment if you want an empty
-starting point. Rerunning it reuses the demo campaign, preserves other data, and does not reset
-actions you took while testing. Run `just seed-clear` only when you want to delete the seeded
-campaigns and activity linked to them, then start over.
-
-Synthetic accounts cannot sign in through WorkOS. For browser testing, finish onboarding on your
-dev creator account and pass its email and the email of a dev company admin that has synced to
-Convex. Either field can be omitted to use the synthetic account for that role.
-
-```bash
-just seed '{"creatorEmail":"creator@example.com","companyAdminEmail":"admin@example.com"}'
-```
-
-Use the same arguments on retries. To add pagination data to the signed-in demo, use
-`bunx convex run seed:more` with the same JSON fields and `"count": 30`.
-
-Uploads, X credentials, Stripe records, and invitations are inert fixtures. Seeded drafts contain captions and
-review history; to test playback or AI transcription, upload a real clip to the **Not started**
-assignment using the app and the normal dev S3 configuration. Seeding makes no provider calls
-and does not send invites or initiate payments.
-
-#### Company Analytics demo
-
-For populated Analytics backed by your personal dev database, use the email of an
-existing company admin who can sign in locally. Keep the same development-only
-`TOMOJI_DEV_SEED=true` opt-in above, then run:
-
-```bash
-bunx convex run seedAnalytics:run '{"companyAdminEmail":"admin@example.com"}'
-```
-
-Open the returned campaign at `http://localhost:3000/campaigns/<campaignId>/analytics`.
-The separate **[Demo] Analytics** campaign contains three synthetic creators, three
-opportunities (one empty), three current verified posts, and one removed historical
-post. Its daily observations span the past six weeks. Initially, 16 successful
-payments total **$1,758.40** (**$400 base + $1,358.40 CPM**), including the removed
-post's $140. Two disputed pending payments ($25 and $50) stay excluded from spent.
-Use these to check the cards, shared-budget bars, chart ranges, metric selectors,
-post search/filter/sort, and post/assignment details. The seed returns counts and
-totals from the stored data. Rerunning it preserves the existing demo and edits.
-
-These are database fixtures, not live X or Stripe evidence. Links use `.example`,
-no media is uploaded, no provider accounts are linked, and seeding schedules no
-work. The demo campaign is closed, and every post's earnings
-collection window and schedule are complete. The daily collector therefore leaves
-the fixtures unchanged and makes no provider requests. The Analytics header shows
-the date of the last stored observation and has no manual refresh control.
-Pending payouts remain held by open synthetic disputes; keep those holds in place.
-Performance shows cumulative recorded totals, remaining flat after collection ends.
-Days before a post's first known observation remain unavailable rather than inferred
-from today's total. Provider playback/linking/payment behavior is not tested by this seed.
-
-To remove only this demo, supply its returned ID and the same company admin:
-
-```bash
-bunx convex run seedAnalytics:clear '{"companyAdminEmail":"admin@example.com","campaignId":"<campaignId>"}'
-```
-
-Cleanup requires the internal seed registry entry and matching company, preserves other campaigns
-and your real account, and refuses a demo whose creators were linked to providers,
-reused elsewhere, or whose payouts acquired payment attempts or scheduled work.
-Clear and rerun to rebuild the dates relative to today.
-
-Campaign titles and descriptions do not establish seed ownership. Demos created
-before the registry was introduced remain untouched: `clear` rejects them with
-`not_analytics_demo`, and `run` reports `analytics_demo_title_in_use` if an
-unregistered campaign already uses the reserved demo title. Use a fresh personal
-dev dataset, or inspect the old campaign and its related records before arranging
-manual cleanup. Do not register an existing campaign merely because its description
-matches the demo marker.
-
-Campaigns can close immediately through the normal confirmation. There is no
-32-day closing warning or separate closing-rule seed. Each post instead collects
-metrics for 32 days from its original first verification, even after campaign
-closure; accepted creators can still finish and verify their work. The separate
-30-day earnings window is unchanged. Backend regressions cover closing with recent
-posts, verification after closing, and the exact per-post collection boundary.

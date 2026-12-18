@@ -142,3 +142,35 @@ test("a card's menu offers Edit and Preview only", async ({ page }) => {
   await page.getByRole("menuitem", { name: "Preview" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
 });
+
+test("a card's spend and views come from the deployment", async ({ page }) => {
+  await openCampaign(page);
+  const card = page.getByRole("article").filter({ hasText: "Opus 5.5 - Web Dev" });
+  await expect(card.getByText("$1,250", { exact: true })).toBeVisible();
+  await expect(card.getByText("48.2k", { exact: true })).toBeVisible();
+});
+
+test("views nobody has measured read as unknown rather than zero", async ({ page }) => {
+  await openCampaign(page);
+  const card = page.getByRole("article").filter({ hasText: "Opus 5.5 - Data Science" });
+  await expect(card.getByText("$42", { exact: true })).toBeVisible();
+  await expect(card.getByText("—", { exact: true })).toBeVisible();
+});
+
+test("an opportunity with nothing on it yet shows zeros, not a stuck placeholder", async ({
+  page,
+}) => {
+  await openCampaign(page);
+  await page.getByRole("tab", { name: /Past/ }).click();
+  const card = page.getByRole("article").filter({ hasText: "Opus 5.5 - Launch Week" });
+  await expect(card.getByText("$0", { exact: true })).toBeVisible();
+  await expect(card.getByText("0", { exact: true }).first()).toBeVisible();
+});
+
+test("the table reports the same figures as the cards", async ({ page }) => {
+  await openCampaign(page);
+  await page.getByRole("radio", { name: "List view" }).click();
+  const row = page.getByRole("row").filter({ hasText: "Opus 5.5 - Web Dev" });
+  await expect(row.getByRole("cell").nth(2)).toHaveText("6");
+  await expect(row.getByRole("cell").nth(3)).toHaveText("48.2k");
+});

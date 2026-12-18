@@ -18,6 +18,7 @@ createRoot(document.getElementById("root")!).render(
           applicationId: "application-1" as never,
           creatorId: "creator-1" as never,
           creatorName: "Jake Shane",
+          opportunityTitle: "Launch day explainer",
           campaignTitle: "Claude Opus 5.5",
           status: (flags.get("status") ?? "pending") as "pending",
           appliedAt: Date.UTC(2026, 11, 1, 12),

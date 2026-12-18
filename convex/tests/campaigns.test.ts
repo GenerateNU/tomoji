@@ -13,8 +13,10 @@ import {
   expectApiError,
   campaignArgs,
   opportunityArgs,
+  seedAssignment,
   seedAssignmentFixture,
   seedCampaign,
+  seedCreatorId,
   seedOperator,
   seedPayout,
   seedPost,
@@ -312,8 +314,51 @@ describe("campaigns.metrics", () => {
       views: 1_200,
       postsWithoutMetrics: 1,
       spendCents: 3_000,
+      creators: 1,
+      posts: 3,
       isPartial: false,
     });
+  });
+
+  test("counts the roster and its live posts, the way the creators page does", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const live = await seedPost(t, fixture.assignmentId);
+    const removed = await seedPost(t, fixture.assignmentId);
+    const replaced = await seedPost(t, fixture.assignmentId);
+    // A second creator on the same campaign, so the roster is not one row.
+    const { campaignId, opportunityId } = await t.run(async (ctx) => {
+      await ctx.db.patch("posts", removed, { removedAt: Date.now() });
+      await ctx.db.patch("posts", replaced, { isActive: false });
+      const assignment = (await ctx.db.get("assignments", fixture.assignmentId))!;
+      return { campaignId: assignment.campaignId, opportunityId: assignment.opportunityId };
+    });
+    const second = await seedCreatorId(t, "cm-roster-second");
+    const secondAssignment = await seedAssignment(t, {
+      opportunityId,
+      creatorId: second,
+      status: "completed",
+    });
+    await seedPost(t, secondAssignment);
+
+    const metrics = await fixture.asCompany.query(api.campaigns.metrics, { campaignId });
+
+    expect(metrics.creators).toBe(2);
+    // The removed one and the replaced one are both off the count.
+    expect(metrics.posts).toBe(2);
+    expect(live).toBeDefined();
+  });
+
+  test("counts a creator once however many assignments they hold", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const { campaignId, opportunityId } = await t.run(async (ctx) => {
+      const assignment = (await ctx.db.get("assignments", fixture.assignmentId))!;
+      return { campaignId: assignment.campaignId, opportunityId: assignment.opportunityId };
+    });
+    await seedAssignment(t, { opportunityId, creatorId: fixture.creatorId, status: "completed" });
+
+    expect((await fixture.asCompany.query(api.campaigns.metrics, { campaignId })).creators).toBe(1);
   });
 
   test("reports zeros for a campaign with no posts or payouts", async () => {
@@ -328,6 +373,8 @@ describe("campaigns.metrics", () => {
       views: 0,
       postsWithoutMetrics: 0,
       spendCents: 0,
+      creators: 0,
+      posts: 0,
       isPartial: false,
     });
   });

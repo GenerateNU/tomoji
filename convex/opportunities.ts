@@ -18,6 +18,7 @@ import {
   closeWaitingApplicationsBatch,
   countApplications,
   countCampaignOpportunities,
+  getCampaignOpportunityStats,
   countPendingApplications,
   createOpportunity,
   discoverOpportunities,
@@ -27,6 +28,7 @@ import {
   listOpportunities,
   opportunityCount,
   opportunityCounts,
+  opportunityStats,
   opportunityCreate,
   opportunityDiscover,
   opportunityList,
@@ -231,6 +233,20 @@ export const counts = companyQuery({
   returns: opportunityCounts,
   handler: async (ctx, args) => {
     return await countCampaignOpportunities(ctx, ctx.membership.companyId, args.campaignId);
+  },
+});
+
+/**
+ * Per-opportunity posts, views and transferred spend across one campaign.
+ * One row per opportunity, including those with nothing on them yet.
+ *
+ * @throws `not_found` if the campaign is missing or belongs to another company.
+ */
+export const stats = companyQuery({
+  args: { campaignId: v.id("campaigns") },
+  returns: opportunityStats,
+  handler: async (ctx, args) => {
+    return await getCampaignOpportunityStats(ctx, ctx.membership.companyId, args.campaignId);
   },
 });
 

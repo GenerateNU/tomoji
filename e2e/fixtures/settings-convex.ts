@@ -35,6 +35,57 @@ let profile: Profile = {
   skills: [],
   languages: [],
 };
+type Invite = {
+  _id: string;
+  _creationTime: number;
+  workosId: string;
+  email: string;
+  kind: "creator" | "companyUser" | "operator";
+  companyId?: string;
+  role?: "admin" | "member";
+  expiresAt: number;
+  company?: { companyId: string; name: string };
+};
+
+const DAY = 24 * 60 * 60 * 1000;
+let invites: Invite[] = [
+  {
+    _id: "invite-1",
+    _creationTime: Date.now() - 2 * DAY,
+    workosId: "i_1",
+    email: "nadia@example.test",
+    kind: "creator",
+    expiresAt: Date.now() + 5 * DAY,
+  },
+  {
+    _id: "invite-2",
+    _creationTime: Date.now() - 20 * DAY,
+    workosId: "i_2",
+    email: "lapsed@example.test",
+    kind: "creator",
+    expiresAt: Date.now() - DAY,
+  },
+  {
+    _id: "invite-3",
+    _creationTime: Date.now() - DAY,
+    workosId: "i_3",
+    email: "rico@acme.test",
+    kind: "companyUser",
+    companyId: "company-fixture",
+    role: "admin",
+    expiresAt: Date.now() + 6 * DAY,
+    company: { companyId: "company-fixture", name: "Acme Tools" },
+  },
+  {
+    _id: "invite-4",
+    _creationTime: Date.now() - 3 * DAY,
+    workosId: "i_4",
+    email: "kai@ohani.test",
+    kind: "operator",
+    expiresAt: Date.now() + 4 * DAY,
+  },
+];
+
 const calls: Call[] = [];
 const queries: Call[] = [];
 const failures = new Map<string, Error[]>();
@@ -79,6 +130,10 @@ export const fixture = {
   },
   setProfile(updates: Partial<Profile>) {
     profile = { ...profile, ...updates };
+    notify();
+  },
+  setInvites(next: Invite[]) {
+    invites = next;
     notify();
   },
   setXAccount(account: XAccount) {
@@ -196,6 +251,23 @@ export function usePaginatedQuery(
   if (session.failedQuery === name) throw new Error("Simulated query failure");
   if (args === "skip") {
     return { results: emptyNotifications, status: "LoadingFirstPage" as const, loadMore() {} };
+  }
+  if (name === "companies:list") {
+    return {
+      results: stable("companies:list", () => [
+        { _id: "company-fixture", _creationTime: 0, name: "Acme Tools", isActive: true },
+      ]),
+      status: "Exhausted" as const,
+      loadMore() {},
+    };
+  }
+  if (name === "invites:list") {
+    const { kind } = args as { kind: Invite["kind"] };
+    return {
+      results: stable(`invites:${kind}`, () => invites.filter((invite) => invite.kind === kind)),
+      status: "Exhausted" as const,
+      loadMore() {},
+    };
   }
   // Notifications and Home's assignment list come from the Home sample data.
   const { initialNumItems = 20 } = (options ?? {}) as { initialNumItems?: number };
@@ -334,6 +406,46 @@ function operation(reference: FunctionReference<"mutation" | "action">) {
       const failure = failures.get(name)?.shift();
       if (failure) throw failure;
       if (homeMutation(name, args)) {
+        notify();
+        return null;
+      }
+      const INVITE_KINDS: Record<string, Invite["kind"]> = {
+        "invites:inviteCreator": "creator",
+        "invites:inviteCompanyUser": "companyUser",
+        "invites:inviteOperator": "operator",
+      };
+      if (name in INVITE_KINDS) {
+        const kind = INVITE_KINDS[name];
+        invites = [
+          {
+            _id: `invite-${invites.length + 1}`,
+            _creationTime: Date.now(),
+            workosId: `i_${invites.length + 1}`,
+            email: String(args.email),
+            kind,
+            ...(kind === "companyUser"
+              ? {
+                  companyId: String(args.companyId),
+                  role: args.role as "admin" | "member",
+                  company: { companyId: String(args.companyId), name: "Acme Tools" },
+                }
+              : {}),
+            expiresAt: Date.now() + 7 * DAY,
+          },
+          ...invites,
+        ];
+        notify();
+        return null;
+      }
+      if (name === "invites:revoke") {
+        invites = invites.filter((invite) => invite._id !== args.inviteId);
+        notify();
+        return null;
+      }
+      if (name === "users:updateMe") {
+        // Like the backend: the first word is the first name and the rest the last.
+        const [first = "", ...rest] = String(args.name).trim().split(/\s+/);
+        profile = { ...profile, firstName: first, lastName: rest.join(" ") };
         notify();
         return null;
       }

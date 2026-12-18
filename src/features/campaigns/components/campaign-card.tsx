@@ -11,9 +11,9 @@ import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { campaignStatusLabel, campaignTiming } from "../lib/campaign-status";
 import { useCampaignMetrics } from "../hooks/use-campaign-metrics";
-import { formatCount } from "../lib/mock-analytics";
+import { formatCount } from "@/lib/count";
 
-/** A campaign in the company's list, with its views and spend (mock data for now). */
+/** A campaign in the company's list, with its views and spend. */
 export function CampaignCard({ campaign, now }: { campaign: Doc<"campaigns">; now: number }) {
   const isDraft = campaign.status === "draft";
   const metrics = useCampaignMetrics(campaign._id, isDraft);

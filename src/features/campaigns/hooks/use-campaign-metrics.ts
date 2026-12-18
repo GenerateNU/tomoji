@@ -1,16 +1,15 @@
+import { api } from "@convex/_generated/api";
 import type { Id } from "@convex/_generated/dataModel";
-import { mockCampaignMetrics } from "../lib/mock-analytics";
+import { useQuery } from "convex-helpers/react/cache/hooks";
 
 /**
- * NOT HOOKED UP YET: returns mock numbers. The backend query `campaigns.metrics`
- * is built and tested, but views stay empty until the daily X sync is enabled
- * on the deployment. To connect it, replace the body with:
+ * A campaign's views and spend. Undefined while it loads, and for a draft,
+ * which has no posts or payouts to count yet.
  *
- *   return useQuery(api.campaigns.metrics, isDraft ? "skip" : { campaignId });
- *
- * `CampaignCard` already handles its loading, "—", and "not counted yet" states.
+ * Views come from the daily X sync, so they stay 0 on a deployment where the
+ * sync is off. `CampaignCard` reads `postsWithoutMetrics` to tell that apart
+ * from a campaign nobody watched.
  */
 export function useCampaignMetrics(campaignId: Id<"campaigns">, isDraft: boolean) {
-  // Drafts have no posts or payouts yet.
-  return isDraft ? undefined : mockCampaignMetrics(campaignId);
+  return useQuery(api.campaigns.metrics, isDraft ? "skip" : { campaignId });
 }

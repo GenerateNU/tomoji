@@ -5,7 +5,14 @@ import type { Doc, Id } from "@convex/_generated/dataModel";
 import { useMutation } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { RiCakeLine, RiCheckLine, RiCloseLine, RiFlagLine, RiTranslate2 } from "@remixicon/react";
+import {
+  RiBriefcaseLine,
+  RiCakeLine,
+  RiCheckLine,
+  RiCloseLine,
+  RiFlagLine,
+  RiTranslate2,
+} from "@remixicon/react";
 import { Modal } from "@/components/modal";
 import { CreatorAvatar } from "@/components/creator-avatar";
 import { Tag } from "@/components/ui/badge";
@@ -27,6 +34,7 @@ type Row = {
   creatorId: Id<"creators">;
   creatorName: string;
   profilePictureMediaId?: Id<"mediaUploads">;
+  opportunityTitle: string;
   campaignTitle: string;
   status: Doc<"applications">["status"];
   appliedAt: number;
@@ -195,6 +203,27 @@ export function CompanyApplicationModal({
         ) : undefined
       }
     >
+      {/* What they applied to comes first, and before the profile loads: a
+          creator can apply to several opportunities, and the decision is about
+          this one. */}
+      {shown && (
+        <section
+          aria-label="Opportunity"
+          className="mb-6 flex items-start gap-3 rounded-sm border border-gray-200 p-4"
+        >
+          <RiBriefcaseLine aria-hidden className="mt-0.5 size-5 shrink-0 text-gray-500" />
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <p className="text-body-sm text-gray-500">Applied to</p>
+            <p className="text-body-lg font-medium break-words text-gray-950">
+              {shown.opportunityTitle}
+            </p>
+            <p className="text-body-sm break-words text-gray-500">
+              {shown.campaignTitle} · Applied {formatAppliedDate(shown.appliedAt)}
+            </p>
+          </div>
+        </section>
+      )}
+
       {!ready || creator === undefined ? (
         <ApplicantSkeleton />
       ) : (
@@ -227,12 +256,7 @@ export function CompanyApplicationModal({
           />
 
           <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-body-lg font-medium text-gray-950">Application note</p>
-              <p className="text-body-sm text-gray-500">
-                {shown?.campaignTitle} · Applied {shown && formatAppliedDate(shown.appliedAt)}
-              </p>
-            </div>
+            <p className="text-body-lg font-medium text-gray-950">Application note</p>
             <div className="rounded-sm bg-gray-50 p-4">
               <p className="text-body whitespace-pre-wrap text-gray-700">
                 {application?.note?.trim() || "No note was left with this application."}

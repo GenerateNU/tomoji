@@ -28,7 +28,11 @@ async function seedApplicants(
     const subject = `applicant_${index}`;
     // seedCreatorId upserts the user with default names, so name it after.
     const creatorId = await seedCreatorId(t, subject);
-    await seedUser(t, { subject, firstName: applicant.name, lastName: "Tester" });
+    await seedUser(t, {
+      subject,
+      firstName: applicant.name,
+      lastName: "Tester",
+    });
     await t.run(async (ctx) => {
       await ctx.db.insert("applications", {
         opportunityId,
@@ -139,10 +143,29 @@ describe("applications.listForCompany", () => {
     expect(page.page[0]?.campaignTitle).toBeTruthy();
   });
 
+  test("rows name the opportunity the creator applied to", async () => {
+    const t = convexTest(schema, modules);
+    const asCompany = await seedApplicants(t, [{ name: "Pending", status: "pending" }]);
+    const opportunity = await t.run(async (ctx) => await ctx.db.query("opportunities").first());
+
+    const page = await asCompany.query(api.applications.listForCompany, {
+      tab: "applications",
+      paginationOpts: PAGE,
+    });
+
+    expect(page.page[0]).toMatchObject({
+      opportunityId: opportunity?._id,
+      opportunityTitle: opportunity?.title,
+    });
+  });
+
   test("another company sees none of it", async () => {
     const t = convexTest(schema, modules);
     await seedApplicants(t, [{ name: "Pending", status: "pending" }]);
-    const asOther = await seedUser(t, { subject: "other_co", org: { id: "org_other" } });
+    const asOther = await seedUser(t, {
+      subject: "other_co",
+      org: { id: "org_other" },
+    });
 
     const page = await asOther.query(api.applications.listForCompany, {
       tab: "applications",

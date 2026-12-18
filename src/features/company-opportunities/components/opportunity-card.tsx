@@ -9,11 +9,11 @@ import { StatTile } from "@/components/stat-tile";
 import { Tag } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatCount } from "@/features/campaigns/lib/mock-analytics";
+import { formatCount } from "@/lib/count";
 import { iconProps } from "@/lib/icons";
 import { formatMoney } from "@/lib/money";
 import { useCatalogOptions } from "../hooks/use-catalog-options";
-import { useOpportunityStats } from "../hooks/use-opportunity-stats";
+import { useOpportunityStats, type OpportunityPerformance } from "../hooks/use-opportunity-stats";
 import type { OpportunityInput } from "../lib/opportunity-form";
 import { opportunityCountLabel, opportunityStatusLabel } from "../lib/opportunity-status";
 import { OpportunityActions } from "./opportunity-actions";
@@ -25,17 +25,20 @@ type CardOpportunity = Doc<"opportunities">;
 /** An opportunity on its campaign's page. Drafts open in the editor. */
 export function OpportunityCard({
   opportunity,
+  performance,
   now,
   onOpen,
   onEdit,
 }: {
   opportunity: CardOpportunity;
+  /** The campaign's figures for this opportunity; undefined while they load. */
+  performance: OpportunityPerformance | undefined;
   now: number;
   onOpen: (opportunityId: Id<"opportunities">) => void;
   onEdit: (opportunityId: Id<"opportunities">) => void;
 }) {
   const isDraft = opportunity.status === "draft";
-  const stats = useOpportunityStats(opportunity);
+  const stats = useOpportunityStats(opportunity, performance);
   const status = opportunityStatusLabel(opportunity.status);
   const [previewing, setPreviewing] = useState(false);
 
@@ -92,9 +95,28 @@ export function OpportunityCard({
         <StatTile
           icon={<RiWallet3Line aria-hidden />}
           label="Spending"
-          value={formatMoney(stats.spendCents)}
+          value={
+            stats.performance === undefined ? (
+              <Skeleton className="h-6 w-20" />
+            ) : (
+              formatMoney(stats.performance.spendCents)
+            )
+          }
         />
-        <StatTile icon={<RiEyeLine aria-hidden />} label="Views" value={formatCount(stats.views)} />
+        <StatTile
+          icon={<RiEyeLine aria-hidden />}
+          label="Views"
+          value={
+            stats.performance === undefined ? (
+              <Skeleton className="h-6 w-16" />
+            ) : // Nothing measured yet; 0 would read as no one watching.
+            stats.performance.views === 0 && stats.performance.postsWithoutMetrics > 0 ? (
+              "—"
+            ) : (
+              formatCount(stats.performance.views)
+            )
+          }
+        />
       </div>
 
       <Button

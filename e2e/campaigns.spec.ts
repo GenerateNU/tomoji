@@ -85,7 +85,27 @@ test("shows spend and views on each card, without a menu", async ({ page }) => {
   const card = page.getByRole("article").filter({ hasText: "Owala Pastels" });
   await expect(card.getByText("Total Spend")).toBeVisible();
   await expect(card.getByText("Total Views")).toBeVisible();
+  // The figures the deployment reports, not numbers invented on the client.
+  await expect(card.getByText("$842.50", { exact: true })).toBeVisible();
+  await expect(card.getByText("12.4k", { exact: true })).toBeVisible();
   await expect(card.getByRole("button", { name: /Actions for/ })).toHaveCount(0);
+});
+
+test("posts the sync has not measured read as unknown, not as nobody watching", async ({
+  page,
+}) => {
+  await openCampaigns(page);
+  const card = page.getByRole("article").filter({ hasText: "Winter launch" });
+  await expect(card.getByText("—", { exact: true })).toBeVisible();
+  await expect(
+    card.getByText("2 new posts aren’t counted yet. Views from X update daily."),
+  ).toBeVisible();
+});
+
+test("a capped read marks its total as partial", async ({ page }) => {
+  await openCampaigns(page);
+  const card = page.getByRole("article").filter({ hasText: "Winter launch" });
+  await expect(card.getByText("$25+", { exact: true })).toBeVisible();
 });
 
 test("switches to the table view with campaign metrics", async ({ page }) => {
@@ -98,6 +118,9 @@ test("switches to the table view with campaign metrics", async ({ page }) => {
     "href",
     "/campaigns/campaign-1",
   );
+  // Every figure on the row comes from the deployment, roster and posts included.
+  const row = page.getByRole("row").filter({ hasText: "Owala Pastels" });
+  await expect(row.getByRole("cell")).toHaveText([/Owala Pastels/, "$842.50", "12,400", "7", "19"]);
 });
 
 test("does not query company campaigns before auth or for a creator", async ({ page }) => {

@@ -345,6 +345,20 @@ export function isOperatorOrg(organizationId: string): boolean {
   return operatorOrgId !== undefined && operatorOrgId === organizationId;
 }
 
+/**
+ * The staff organization, for inviting into it. Membership of it is what
+ * `applyMembership` turns into the operator role.
+ *
+ * @throws `misconfigured` if the deployment names no operator organization,
+ * which would otherwise send the invitation to no organization at all and
+ * quietly create a creator.
+ */
+export function requireOperatorOrgId(): string {
+  const operatorOrgId = env.WORKOS_OPERATOR_ORG_ID;
+  if (operatorOrgId === undefined || operatorOrgId === "") throw apiError("misconfigured");
+  return operatorOrgId;
+}
+
 export async function applyMembership(ctx: MutationCtx, event: MembershipEvent): Promise<void> {
   const user = await getUserByWorkosId(ctx, event.workosUserId);
   if (user === null) {

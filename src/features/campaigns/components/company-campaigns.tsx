@@ -30,7 +30,6 @@ import {
   type CampaignTab,
 } from "../lib/campaign-status";
 import { useCampaignMetrics } from "../hooks/use-campaign-metrics";
-import { mockAnalytics } from "../lib/mock-analytics";
 import { CampaignCard } from "./campaign-card";
 import { CreateCampaignModal } from "./create-campaign-modal";
 
@@ -43,8 +42,6 @@ const HEAD = "text-body font-normal";
 function CampaignRow({ campaign, now }: { campaign: Doc<"campaigns">; now: number }) {
   const isDraft = campaign.status === "draft";
   const metrics = useCampaignMetrics(campaign._id, isDraft);
-  // NOT HOOKED UP YET: creators and posts are mock numbers.
-  const { creators, posts } = isDraft ? { creators: 0, posts: 0 } : mockAnalytics(campaign._id);
   return (
     <TableRow className="relative cursor-pointer hover:bg-gray-50">
       <TableCell
@@ -62,8 +59,8 @@ function CampaignRow({ campaign, now }: { campaign: Doc<"campaigns">; now: numbe
       </TableCell>
       <TableCell className={NUMBER_CELL}>{formatMoney(metrics?.spendCents ?? 0)}</TableCell>
       <TableCell className={NUMBER_CELL}>{number.format(metrics?.views ?? 0)}</TableCell>
-      <TableCell className={NUMBER_CELL}>{creators}</TableCell>
-      <TableCell className={NUMBER_CELL}>{posts}</TableCell>
+      <TableCell className={NUMBER_CELL}>{metrics?.creators ?? 0}</TableCell>
+      <TableCell className={NUMBER_CELL}>{metrics?.posts ?? 0}</TableCell>
     </TableRow>
   );
 }

@@ -182,6 +182,45 @@ describe("inviteCreator", () => {
   });
 });
 
+describe("inviteOperator", () => {
+  test("sends an invitation into the operator organization", async () => {
+    const t = convexTest(schema, modules);
+    const asOperator = await seedOperator(t, "op16");
+
+    await asOperator.action(api.invites.inviteOperator, { email: "staff@ohani.com" });
+
+    expect(workos.sendInvitation).toHaveBeenCalledWith({
+      email: "staff@ohani.com",
+      organizationId: "org_tomoji",
+      // The operator role comes from the organization, not the invitation.
+      roleSlug: undefined,
+      expiresInDays: 7,
+    });
+  });
+
+  test("refuses when the deployment names no operator organization", async () => {
+    vi.stubEnv("WORKOS_OPERATOR_ORG_ID", "");
+    const t = convexTest(schema, modules);
+    const asOperator = await seedOperator(t, "op17");
+
+    await expectApiError(
+      () => asOperator.action(api.invites.inviteOperator, { email: "staff@ohani.com" }),
+      "misconfigured",
+    );
+    expect(workos.sendInvitation).not.toHaveBeenCalled();
+  });
+
+  test("rejects a creator", async () => {
+    const t = convexTest(schema, modules);
+    const asCreator = await seedUser(t, { subject: "creator9" });
+
+    await expectApiError(
+      () => asCreator.action(api.invites.inviteOperator, { email: "staff@ohani.com" }),
+      "forbidden",
+    );
+  });
+});
+
 describe("inviteCompany", () => {
   test("creates the organization, the company row, and the first admin's invite", async () => {
     const t = convexTest(schema, modules);
@@ -401,6 +440,34 @@ describe("list", () => {
     });
 
     expect(page.map((invite) => invite.workosId)).toEqual(["i_creator"]);
+  });
+
+  test("names the company a company-user invite is for", async () => {
+    const t = convexTest(schema, modules);
+    const asOperator = await seedOperator(t, "op14");
+    const companyId = await seedCompany(t, "org_acme");
+    await seedInvite(t, "i_company", "org_acme", { roleSlug: "admin" });
+
+    const { page } = await asOperator.query(api.invites.list, {
+      kind: "companyUser",
+      paginationOpts: { cursor: null, numItems: 10 },
+    });
+
+    expect(page).toHaveLength(1);
+    expect(page[0].company).toEqual({ companyId, name: "Acme" });
+  });
+
+  test("a creator invite belongs to no company", async () => {
+    const t = convexTest(schema, modules);
+    const asOperator = await seedOperator(t, "op15");
+    await seedInvite(t, "i_creator");
+
+    const { page } = await asOperator.query(api.invites.list, {
+      kind: "creator",
+      paginationOpts: { cursor: null, numItems: 10 },
+    });
+
+    expect(page[0].company).toBeUndefined();
   });
 
   test("rejects a company admin", async () => {

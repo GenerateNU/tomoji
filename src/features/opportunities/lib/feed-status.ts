@@ -58,7 +58,13 @@ export function feedAction(opportunity: FeedOpportunity): FeedAction {
   }
   if (opportunity.isGated) return { kind: "apply", label: "Apply" };
   // Claiming skips company review, so it needs the follower minimum and every skill.
-  if (spotsLeft(opportunity) === 0 || !opportunity.match.isEligible) {
+  // A creator gets one assignment per opportunity, so one who denied the terms
+  // (a cancelled assignment) can't claim it again.
+  if (
+    opportunity.assignment !== null ||
+    spotsLeft(opportunity) === 0 ||
+    !opportunity.match.isEligible
+  ) {
     return { kind: "view", label: "View opportunity" };
   }
   return { kind: "claim", label: "Claim spot" };

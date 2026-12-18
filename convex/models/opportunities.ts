@@ -1103,3 +1103,113 @@ export async function requireOpportunity(
   }
   return opportunity;
 }
+
+const STATS_POST_LIMIT = 500;
+const STATS_PAYOUT_LIMIT = 1_000;
+const STATS_ASSIGNMENT_LIMIT = 500;
+
+export const opportunityStats = v.object({
+  rows: v.array(
+    v.object({
+      opportunityId: v.id("opportunities"),
+      /** Live posts: active, and not taken down from X. */
+      posts: v.number(),
+      /** Latest X views across those posts; 0 until the daily sync measures them. */
+      views: v.number(),
+      /** Live posts the sync hasn't measured, so `views` is an undercount. */
+      postsWithoutMetrics: v.number(),
+      /** USD cents transferred to creators. */
+      spendCents: v.number(),
+    }),
+  ),
+  isPartial: v.boolean(),
+});
+
+/**
+ * Per-opportunity posts, views and spend for one campaign, in a single pass.
+ *
+ * Neither posts nor payouts carry an `opportunityId`, so both are attributed
+ * through the assignment: a payout names its assignment directly, and a post
+ * reaches one through its submission. Reading the campaign's rows once and
+ * grouping them here keeps this to a handful of indexed reads however many
+ * opportunities the campaign holds.
+ *
+ * @throws `not_found` if the campaign is missing or belongs to another company.
+ */
+export async function getCampaignOpportunityStats(
+  ctx: QueryCtx,
+  companyId: Id<"companies">,
+  campaignId: Id<"campaigns">,
+): Promise<Infer<typeof opportunityStats>> {
+  const campaign = await ctx.db.get("campaigns", campaignId);
+  if (campaign === null || campaign.companyId !== companyId) {
+    throw apiError("not_found", { resource: "campaign" });
+  }
+
+  const [assignments, posts, payouts] = await Promise.all([
+    ctx.db
+      .query("assignments")
+      .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+      .take(STATS_ASSIGNMENT_LIMIT + 1),
+    ctx.db
+      .query("posts")
+      .withIndex("by_campaignId_and_isActive", (q) =>
+        q.eq("campaignId", campaignId).eq("isActive", true),
+      )
+      .take(STATS_POST_LIMIT + 1),
+    ctx.db
+      .query("payouts")
+      .withIndex("by_campaignId_and_paymentStatus", (q) =>
+        q.eq("campaignId", campaignId).eq("paymentStatus", "transferred"),
+      )
+      .take(STATS_PAYOUT_LIMIT + 1),
+  ]);
+  const isPartial =
+    assignments.length > STATS_ASSIGNMENT_LIMIT ||
+    posts.length > STATS_POST_LIMIT ||
+    payouts.length > STATS_PAYOUT_LIMIT;
+
+  const opportunityOf = new Map(
+    assignments
+      .slice(0, STATS_ASSIGNMENT_LIMIT)
+      .map((assignment) => [assignment._id, assignment.opportunityId]),
+  );
+  const rows = new Map<Id<"opportunities">, Infer<typeof opportunityStats>["rows"][number]>();
+  const row = (opportunityId: Id<"opportunities">) => {
+    const existing = rows.get(opportunityId);
+    if (existing !== undefined) return existing;
+    const blank = { opportunityId, posts: 0, views: 0, postsWithoutMetrics: 0, spendCents: 0 };
+    rows.set(opportunityId, blank);
+    return blank;
+  };
+  // Every opportunity on the campaign reports, so one with no posts yet still
+  // reads as zero rather than going missing from the list.
+  for (const opportunityId of opportunityOf.values()) row(opportunityId);
+
+  const live = posts.slice(0, STATS_POST_LIMIT).filter((post) => post.removedAt === undefined);
+  const submissions = await Promise.all(
+    [...new Set(live.map((post) => post.submissionId))].map((id) => ctx.db.get("submissions", id)),
+  );
+  const assignmentOf = new Map(
+    submissions
+      .filter((submission) => submission !== null)
+      .map((submission) => [submission._id, submission.assignmentId]),
+  );
+  for (const post of live) {
+    const assignmentId = assignmentOf.get(post.submissionId);
+    const opportunityId = assignmentId && opportunityOf.get(assignmentId);
+    if (opportunityId === undefined) continue;
+    const entry = row(opportunityId);
+    entry.posts += 1;
+    entry.views += post.views ?? 0;
+    if (post.views === undefined) entry.postsWithoutMetrics += 1;
+  }
+  for (const payout of payouts.slice(0, STATS_PAYOUT_LIMIT)) {
+    // Charging only accepts USD payouts.
+    if (payout.currency !== "usd") continue;
+    const opportunityId = opportunityOf.get(payout.assignmentId);
+    if (opportunityId === undefined) continue;
+    row(opportunityId).spendCents += payout.amount;
+  }
+  return { rows: [...rows.values()], isPartial };
+}

@@ -5,7 +5,7 @@ import type { Doc, Id } from "@convex/_generated/dataModel";
 import { RiAddLine, RiArrowRightSLine, RiLayoutGridLine, RiListUnordered } from "@remixicon/react";
 import { usePaginatedQuery, useQuery } from "convex-helpers/react/cache/hooks";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/table";
 import { formatCount } from "@/lib/count";
 import { iconProps } from "@/lib/icons";
-import { useOpportunityStats } from "../hooks/use-opportunity-stats";
+import { useOpportunityStats, type OpportunityPerformance } from "../hooks/use-opportunity-stats";
 import {
   addOpportunityCounts,
   OPPORTUNITY_TABS,
@@ -46,21 +46,34 @@ const EMPTY: Record<OpportunityTab, string> = {
 };
 
 const CELL = "py-4 text-body";
+const EMPTY_PERFORMANCE: OpportunityPerformance = {
+  posts: 0,
+  views: 0,
+  postsWithoutMetrics: 0,
+  spendCents: 0,
+};
+
+/** Holds a cell's height while the campaign's figures load. */
+function Loading() {
+  return <Skeleton className="h-4 w-10" />;
+}
 
 type RowOpportunity = Parameters<typeof OpportunityCard>[0]["opportunity"];
 
 function OpportunityRow({
   opportunity,
+  performance,
   now,
   onOpen,
   onEdit,
 }: {
   opportunity: RowOpportunity;
+  performance: OpportunityPerformance | undefined;
   now: number;
   onOpen: (opportunityId: Id<"opportunities">) => void;
   onEdit: (opportunityId: Id<"opportunities">) => void;
 }) {
-  const stats = useOpportunityStats(opportunity);
+  const stats = useOpportunityStats(opportunity, performance);
   const status = opportunityStatusLabel(opportunity.status);
   const isDraft = opportunity.status === "draft";
   const open = () => (isDraft ? onEdit(opportunity._id) : onOpen(opportunity._id));
@@ -84,8 +97,12 @@ function OpportunityRow({
         </button>
       </TableCell>
       <TableCell className={CELL}>{opportunity.numFilledSlots}</TableCell>
-      <TableCell className={CELL}>{stats.posts}</TableCell>
-      <TableCell className={CELL}>{formatCount(stats.views)}</TableCell>
+      <TableCell className={CELL}>
+        {stats.performance === undefined ? <Loading /> : stats.performance.posts}
+      </TableCell>
+      <TableCell className={CELL}>
+        {stats.performance === undefined ? <Loading /> : formatCount(stats.performance.views)}
+      </TableCell>
       <TableCell className={CELL} type="custom">
         {status && <Badge>{status}</Badge>}
       </TableCell>
@@ -138,6 +155,14 @@ export function CampaignOpportunities({
       : paused.status;
   const loadMore = withPaused ? paused.loadMore : listed.loadMore;
   const counts = useQuery(api.opportunities.counts, { campaignId });
+  const stats = useQuery(api.opportunities.stats, { campaignId });
+  const performance = useMemo(
+    () => stats && new Map(stats.rows.map((row) => [row.opportunityId, row])),
+    [stats],
+  );
+  // An opportunity with nothing on it yet has no row, which is a zero, not a wait.
+  const performanceOf = (opportunityId: Id<"opportunities">) =>
+    performance && (performance.get(opportunityId) ?? EMPTY_PERFORMANCE);
   const tabCount = (value: OpportunityTab) =>
     counts && (value === "open" ? addOpportunityCounts(counts.open, counts.paused) : counts[value]);
   const [editing, setEditing] = useState<Id<"opportunities"> | null>(null);
@@ -206,6 +231,7 @@ export function CampaignOpportunities({
                 <OpportunityCard
                   key={opportunity._id}
                   opportunity={opportunity}
+                  performance={performanceOf(opportunity._id)}
                   now={now}
                   onOpen={onOpen}
                   onEdit={edit}
@@ -229,6 +255,7 @@ export function CampaignOpportunities({
                   <OpportunityRow
                     key={opportunity._id}
                     opportunity={opportunity}
+                    performance={performanceOf(opportunity._id)}
                     now={now}
                     onOpen={onOpen}
                     onEdit={edit}

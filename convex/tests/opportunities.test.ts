@@ -14,10 +14,13 @@ import {
   removeSavedCard,
   seedCampaign,
   seedAssignment,
+  seedAssignmentFixture,
   seedCreatorId,
   seedOperator,
   seedOpportunity,
   seedOpportunityHistory,
+  seedPayout,
+  seedPost,
   seedSavedCard,
   seedUser,
   seedWrongOrgCaller,
@@ -2026,5 +2029,95 @@ describe("opening an opportunity needs a saved card", () => {
     expect(
       await t.run(async (ctx) => await ctx.db.get("opportunities", owner.opportunityId)),
     ).toMatchObject({ status: "paused" });
+  });
+});
+
+describe("opportunities.stats", () => {
+  test("attributes posts, views and transferred spend to each opportunity", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const { campaignId, opportunityId } = await t.run(async (ctx) => {
+      const assignment = (await ctx.db.get("assignments", fixture.assignmentId))!;
+      return { campaignId: assignment.campaignId, opportunityId: assignment.opportunityId };
+    });
+    const synced = await seedPost(t, fixture.assignmentId);
+    const removed = await seedPost(t, fixture.assignmentId);
+    await t.run(async (ctx) => {
+      await ctx.db.patch("posts", synced, { views: 2_000 });
+      await ctx.db.patch("posts", removed, { views: 90, removedAt: Date.now() });
+    });
+    await seedPayout(t, fixture.assignmentId, {
+      postId: synced,
+      amount: 4_500,
+      paymentStatus: "transferred",
+    });
+    // Not transferred yet, so it is not money the company has spent.
+    await seedPayout(t, fixture.assignmentId, { postId: synced, amount: 7_000 });
+
+    const stats = await fixture.asCompany.query(api.opportunities.stats, { campaignId });
+
+    expect(stats.rows).toEqual([
+      { opportunityId, posts: 1, views: 2_000, spendCents: 4_500, postsWithoutMetrics: 0 },
+    ]);
+    expect(stats.isPartial).toBe(false);
+  });
+
+  test("keeps each opportunity's figures to itself", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const { campaignId, opportunityId } = await t.run(async (ctx) => {
+      const assignment = (await ctx.db.get("assignments", fixture.assignmentId))!;
+      return { campaignId: assignment.campaignId, opportunityId: assignment.opportunityId };
+    });
+    const first = await seedPost(t, fixture.assignmentId);
+    await t.run(async (ctx) => await ctx.db.patch("posts", first, { views: 100 }));
+    // A second opportunity on the same campaign, with its own creator and post.
+    const other = await seedOpportunity(
+      t,
+      { subject: "op-stats-company", orgId: "org_fixture", role: "member" },
+      { campaignId },
+    );
+    const otherCreator = await seedCreatorId(t, "op-stats-creator");
+    const otherAssignment = await seedAssignment(t, {
+      opportunityId: other.opportunityId,
+      creatorId: otherCreator,
+      status: "active",
+    });
+    const second = await seedPost(t, otherAssignment);
+    await t.run(async (ctx) => await ctx.db.patch("posts", second, { views: 7 }));
+
+    const stats = await fixture.asCompany.query(api.opportunities.stats, { campaignId });
+    const byId = new Map(stats.rows.map((row) => [row.opportunityId, row]));
+
+    expect(byId.get(opportunityId)).toMatchObject({ posts: 1, views: 100 });
+    expect(byId.get(other.opportunityId)).toMatchObject({ posts: 1, views: 7 });
+  });
+
+  test("counts a verified post the sync has not measured without guessing its views", async () => {
+    const t = convexTest(schema, modules);
+    const fixture = await seedAssignmentFixture(t);
+    const campaignId = await t.run(
+      async (ctx) => (await ctx.db.get("assignments", fixture.assignmentId))!.campaignId,
+    );
+    await seedPost(t, fixture.assignmentId);
+
+    const stats = await fixture.asCompany.query(api.opportunities.stats, { campaignId });
+
+    expect(stats.rows[0]).toMatchObject({ posts: 1, views: 0, postsWithoutMetrics: 1 });
+  });
+
+  test("rejects another company's campaign", async () => {
+    const t = convexTest(schema, modules);
+    const asOwner = await seedUser(t, {
+      subject: "op-stats-owner",
+      org: { id: "org_acme", role: "admin" },
+    });
+    const asOther = await seedUser(t, {
+      subject: "op-stats-other",
+      org: { id: "org_other", role: "admin" },
+    });
+    const campaignId = await asOwner.mutation(api.campaigns.create, campaignArgs());
+
+    await expectApiError(() => asOther.query(api.opportunities.stats, { campaignId }), "not_found");
   });
 });

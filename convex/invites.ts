@@ -242,10 +242,15 @@ export const listMine = companyAdminQuery({
   },
 });
 
+/** A pending invitation, with the company a companyUser invite joins. */
+const inviteDirectoryRow = schema.doc("invites").extend({
+  company: v.optional(v.object({ companyId: v.id("companies"), name: v.string() })),
+});
+
 /** Outstanding invitations of one kind, newest first. Operator-only. */
 export const list = operatorQuery({
   args: { kind: inviteKind, paginationOpts: paginationOptsValidator },
-  returns: paginationResultValidator(schema.doc("invites")),
+  returns: paginationResultValidator(inviteDirectoryRow),
   handler: async (ctx, args) => {
     return await listInvitesByKind(ctx, args.kind, args.paginationOpts);
   },

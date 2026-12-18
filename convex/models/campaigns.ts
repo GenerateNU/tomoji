@@ -83,6 +83,10 @@ export async function countCampaigns(
 
 const METRICS_POST_LIMIT = 500;
 const METRICS_PAYOUT_LIMIT = 1_000;
+const METRICS_ASSIGNMENT_LIMIT = 500;
+
+/** Holding one of these puts a creator on the campaign's roster. */
+const ROSTER_STATUSES = new Set<Doc<"assignments">["status"]>(["active", "completed", "cancelled"]);
 
 export const campaignMetrics = v.object({
   /** Latest X views across verified, active posts that have synced. */
@@ -91,6 +95,10 @@ export const campaignMetrics = v.object({
   postsWithoutMetrics: v.number(),
   /** USD cents transferred to creators. */
   spendCents: v.number(),
+  /** Creators holding an accepted assignment, counted once each. */
+  creators: v.number(),
+  /** Live posts: active, and not taken down from X. */
+  posts: v.number(),
   isPartial: v.boolean(),
 });
 
@@ -101,7 +109,7 @@ export async function getCampaignMetrics(
   companyId: Id<"companies">,
 ): Promise<Infer<typeof campaignMetrics>> {
   await requireCampaign(ctx, campaignId, companyId);
-  const [posts, payouts] = await Promise.all([
+  const [posts, payouts, assignments] = await Promise.all([
     ctx.db
       .query("posts")
       .withIndex("by_campaignId_and_isActive", (q) =>
@@ -114,8 +122,19 @@ export async function getCampaignMetrics(
         q.eq("campaignId", campaignId).eq("paymentStatus", "transferred"),
       )
       .take(METRICS_PAYOUT_LIMIT + 1),
+    ctx.db
+      .query("assignments")
+      .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+      .take(METRICS_ASSIGNMENT_LIMIT + 1),
   ]);
-  const verified = posts.slice(0, METRICS_POST_LIMIT).filter((post) => post.isVerified);
+  const active = posts.slice(0, METRICS_POST_LIMIT);
+  const verified = active.filter((post) => post.isVerified);
+  const roster = new Set(
+    assignments
+      .slice(0, METRICS_ASSIGNMENT_LIMIT)
+      .filter((assignment) => ROSTER_STATUSES.has(assignment.status))
+      .map((assignment) => assignment.creatorId),
+  );
   return {
     views: verified.reduce((sum, post) => sum + (post.views ?? 0), 0),
     postsWithoutMetrics: verified.filter((post) => post.views === undefined).length,
@@ -124,7 +143,13 @@ export async function getCampaignMetrics(
       .slice(0, METRICS_PAYOUT_LIMIT)
       .filter((payout) => payout.currency === "usd")
       .reduce((sum, payout) => sum + payout.amount, 0),
-    isPartial: posts.length > METRICS_POST_LIMIT || payouts.length > METRICS_PAYOUT_LIMIT,
+    creators: roster.size,
+    // A post taken down from X still has its row; the roster page skips those too.
+    posts: active.filter((post) => post.removedAt === undefined).length,
+    isPartial:
+      posts.length > METRICS_POST_LIMIT ||
+      payouts.length > METRICS_PAYOUT_LIMIT ||
+      assignments.length > METRICS_ASSIGNMENT_LIMIT,
   };
 }
 

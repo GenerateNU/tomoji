@@ -3,6 +3,7 @@
 import type { ComponentProps } from "react";
 import { Modal } from "@/components/modal";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 
 /**
  * A short yes/no question before a lifecycle change. It stays open while the
@@ -17,9 +18,11 @@ export function ConfirmDialog({
   cancelLabel = "Cancel",
   confirmVariant = "primary",
   cancelVariant = "secondary-ghost",
+  pendingLabel = "Saving…",
   pending,
   error,
   onConfirm,
+  className,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -29,9 +32,12 @@ export function ConfirmDialog({
   cancelLabel?: string;
   confirmVariant?: ComponentProps<typeof Button>["variant"];
   cancelVariant?: ComponentProps<typeof Button>["variant"];
+  /** Replaces the confirm label while the change saves. */
+  pendingLabel?: string;
   pending: boolean;
   error: string | null;
   onConfirm: () => void;
+  className?: string;
 }) {
   return (
     <Modal
@@ -40,14 +46,14 @@ export function ConfirmDialog({
         if (!pending) onOpenChange(next);
       }}
       title={title}
-      className="sm:max-w-md"
+      className={cn("sm:max-w-md", className)}
       footer={
         <>
           <Button variant={cancelVariant} onClick={() => onOpenChange(false)} disabled={pending}>
             {cancelLabel}
           </Button>
           <Button variant={confirmVariant} onClick={onConfirm} disabled={pending}>
-            {pending ? "Saving…" : confirmLabel}
+            {pending ? pendingLabel : confirmLabel}
           </Button>
         </>
       }

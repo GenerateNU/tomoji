@@ -1,6 +1,3 @@
-import type { api } from "@convex/_generated/api";
-import type { FunctionReturnType } from "convex/server";
-
 /**
  * DEMO ONLY: made-up campaign and opportunity performance numbers. Numbers
  * are derived from the ID, so a card shows the same figures on every render.
@@ -48,20 +45,4 @@ export function mockAnalytics(id: string): Analytics {
     weeklyViews,
     weekLabels,
   };
-}
-
-/**
- * DEMO ONLY: mock numbers in the shape `campaigns.metrics` returns, so the
- * campaign card can switch to the real query without other changes.
- */
-export function mockCampaignMetrics(id: string): FunctionReturnType<typeof api.campaigns.metrics> {
-  const { views, spendCents } = mockAnalytics(id);
-  return { views, postsWithoutMetrics: 0, spendCents, isPartial: false };
-}
-
-/** `200k`, `1.2M`. */
-export function formatCount(value: number): string {
-  return new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 })
-    .format(value)
-    .toLowerCase();
 }

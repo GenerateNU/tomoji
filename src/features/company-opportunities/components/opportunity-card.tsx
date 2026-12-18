@@ -9,7 +9,7 @@ import { StatTile } from "@/components/stat-tile";
 import { Tag } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatCount } from "@/features/campaigns/lib/mock-analytics";
+import { formatCount } from "@/lib/count";
 import { iconProps } from "@/lib/icons";
 import { formatMoney } from "@/lib/money";
 import { useCatalogOptions } from "../hooks/use-catalog-options";

@@ -31,7 +31,7 @@ import {
   OperatorHeader,
   TablePager,
 } from "./directory-chrome";
-import { InviteModal } from "./invite-modal";
+import { InviteModal, type InviteKind } from "./invite-modal";
 import { UserDetailModal } from "./user-detail-modal";
 
 const PAGE_SIZE = 10;
@@ -46,6 +46,12 @@ const TABS = [
 ] as const;
 
 type Role = (typeof TABS)[number]["role"];
+
+/** Every kind an operator can send, the viewed tab's first. */
+function inviteKindsFor(role: Role): InviteKind[] {
+  const kind: InviteKind = role === "company" ? "companyUser" : role;
+  return [kind, ...(["creator", "companyUser", "operator"] as const).filter((k) => k !== kind)];
+}
 
 /** The directory: one tab per account type, searched by name or email. */
 export function OperatorUsers() {
@@ -110,7 +116,14 @@ export function OperatorUsers() {
         ))}
       </Tabs>
 
-      <InviteModal open={inviting} onOpenChange={setInviting} kinds={["creator", "companyUser"]} />
+      {/* Keyed on the tab so Invite opens the kind being looked at; the others
+          stay switchable inside the modal. */}
+      <InviteModal
+        key={role}
+        open={inviting}
+        onOpenChange={setInviting}
+        kinds={inviteKindsFor(role)}
+      />
       <UserDetailModal user={viewing} onClose={() => setViewing(null)} />
     </div>
   );

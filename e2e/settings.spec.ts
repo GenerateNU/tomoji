@@ -441,12 +441,32 @@ test("the invite button follows the kind being viewed", async ({ page }) => {
   await expect(modal.getByLabel("Company")).toBeVisible();
 });
 
+test("operator invitations are listed and sent from the same tab", async ({ page }) => {
+  await openInvitations(page);
+  await page.getByRole("radio", { name: "Operators", exact: true }).click();
+  const table = page.getByRole("table", { name: "Pending invitations" });
+  await expect(table.getByRole("cell", { name: /kai@ohani.test/ })).toBeVisible();
+  await expect(table.getByRole("cell", { name: /nadia@example.test/ })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Invite operator", exact: true }).click();
+  const modal = page.getByRole("dialog");
+  await expect(modal.getByRole("heading", { name: "Invite an operator" })).toBeVisible();
+  await modal.getByLabel("Email").fill("sora@ohani.test");
+  await modal.getByRole("button", { name: "Send invitation", exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.settingsFixture.calls))
+    .toEqual([{ name: "invites:inviteOperator", args: { email: "sora@ohani.test" } }]);
+  await expect(table.getByRole("cell", { name: /sora@ohani.test/ })).toBeVisible();
+});
+
 test("no pending invitations says so for the kind being viewed", async ({ page }) => {
   await openInvitations(page);
   await page.evaluate(() => window.settingsFixture.setInvites([]));
   await expect(page.getByText("No creator invitations are pending.")).toBeVisible();
   await page.getByRole("radio", { name: "Company users", exact: true }).click();
   await expect(page.getByText("No company user invitations are pending.")).toBeVisible();
+  await page.getByRole("radio", { name: "Operators", exact: true }).click();
+  await expect(page.getByText("No operator invitations are pending.")).toBeVisible();
 });
 
 test("operator settings fit desktop and mobile", async ({ page }, testInfo) => {

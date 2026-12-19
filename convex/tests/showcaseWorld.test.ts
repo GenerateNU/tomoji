@@ -11,7 +11,7 @@ import {
   MARKETPLACE_BRIEFS,
   type BriefSpec,
   type CreatorSpec,
-} from "../models/showcase/world";
+} from "../../seed/world";
 
 const creators: CreatorSpec[] = [HOST_CREATOR, ...FILLER_CREATORS];
 

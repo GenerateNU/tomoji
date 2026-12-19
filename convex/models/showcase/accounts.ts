@@ -18,7 +18,7 @@ import {
   HOST_CREATOR,
   type CompanySpec,
   type CreatorSpec,
-} from "./world";
+} from "../../../seed/world";
 
 /** Synthetic accounts share this domain, so none can ever receive mail. */
 const DEMO_DOMAIN = "tomoji-showcase.example";

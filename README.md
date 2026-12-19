@@ -4,8 +4,9 @@ Tomoji is a user-generated content marketplace for DevTool and DevRel teams. Com
 paid opportunities, technical creators claim or apply for them and make content, companies
 review it, and creators are paid automatically based on how their posts perform on X.
 
-This page is the handoff summary. Deeper technical guides live in [`docs/`](docs/) and
-[`CONTRIBUTING.md`](CONTRIBUTING.md).
+Start with the [client setup checklist](docs/CLIENT_SETUP.md) to extract the code, 
+create company-owned accounts, configure [WorkOS](docs/WORKOS.md) and verify the first deployment. 
+Developers joining an existing installation can use [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
@@ -62,8 +63,8 @@ What the Charter describes that works differently, or isn't built yet:
 
 Other notes:
 
-- **Google sign-in** is hidden in production until Google approves the consent screen
-  (needs a custom domain and a privacy policy page).
+- Keep **Google sign-in** hidden in production until the
+  [Google OAuth client is configured in WorkOS](docs/WORKOS.md#optional-google-sign-in).
 - **Tomoji fee** is set to $0; creators pay Stripe's normal processing fees.
 
 ## Things you should know
@@ -84,22 +85,23 @@ Other notes:
 
 ## Third-party services and keys
 
-The full template with comments is [`.env.template`](.env.template). Copy it to
-`.env.local` and fill it in. Never commit real keys.
+Use [`.env.template`](.env.template) for local development. The
+[client setup checklist](docs/CLIENT_SETUP.md) explains where to get the
+values and which services need them. Never commit real keys.
 
-| Service                                | What it does                          | Keys / settings                                                                                                                                             | Required?                 |
-| -------------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| [Convex](https://convex.dev)           | Database and backend                  | `CONVEX_DEPLOYMENT`, `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CONVEX_SITE_URL` (filled in for you)                                                            | Yes                       |
-| [WorkOS](https://workos.com)           | Sign-in and teams                     | `WORKOS_API_KEY`, `WORKOS_CLIENT_ID`, `WORKOS_WEBHOOK_SECRET`, `WORKOS_OPERATOR_ORG_ID`, `WORKOS_COOKIE_PASSWORD`, `NEXT_PUBLIC_WORKOS_REDIRECT_URI`        | Yes                       |
-| [AWS S3](https://aws.amazon.com/s3/)   | Stores uploaded videos and images     | `S3_MEDIA_BUCKET`, `S3_MEDIA_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`                                                                          | Yes                       |
-| [Stripe](https://stripe.com) (Connect) | Charges companies, pays creators      | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PLATFORM_WEBHOOK_SECRET`, `SITE_URL`                                                                  | For payments              |
-| [X Developer](https://developer.x.com) | Links creator accounts, reads metrics | `X_CLIENT_ID`, `X_CLIENT_SECRET`, `X_REDIRECT_URI`, `X_BEARER_TOKEN`, `X_TOKEN_ENCRYPTION_KEYS`, `X_TOKEN_ENCRYPTION_KEY_VERSION`, `X_METRICS_SYNC_ENABLED` | For X linking and metrics |
-| [AssemblyAI](https://assemblyai.com)   | Transcribes submitted videos          | `ASSEMBLYAI_API_KEY`                                                                                                                                        | Only with AI review       |
-| TypeSafe                               | AI review of submissions              | `TYPESAFE_API_KEY`, `AI_REVIEW_ENABLED`                                                                                                                     | Only with AI review       |
-| [Vercel](https://vercel.com)           | Hosts the website                     | `CONVEX_DEPLOY_KEY`, plus the WorkOS values above (set in Vercel's dashboard)                                                                               | For hosting               |
+| Service                                  | What it does                          | Keys / settings                                                                                                                                                                            | Required?                   |
+| ---------------------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
+| [Convex](https://convex.dev)             | Database and backend                  | `CONVEX_DEPLOYMENT`, `NEXT_PUBLIC_CONVEX_URL`, `NEXT_PUBLIC_CONVEX_SITE_URL` (filled in for you)                                                                                           | Yes                         |
+| [WorkOS](docs/WORKOS.md)                 | Sign-in and teams                     | `WORKOS_API_KEY`, `WORKOS_CLIENT_ID`, `WORKOS_WEBHOOK_SECRET`, `WORKOS_OPERATOR_ORG_ID`, `WORKOS_COOKIE_PASSWORD`, `NEXT_PUBLIC_WORKOS_REDIRECT_URI`, `NEXT_PUBLIC_GOOGLE_SIGN_IN_ENABLED` | Yes                         |
+| [AWS S3](https://aws.amazon.com/s3/)     | Stores uploaded videos and images     | `S3_MEDIA_BUCKET`, `S3_MEDIA_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`                                                                                                         | Yes                         |
+| [Stripe](https://stripe.com) (Connect)   | Charges companies, pays creators      | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PLATFORM_WEBHOOK_SECRET`, `SITE_URL`                                                                                                 | For payments                |
+| [X Developer](https://developer.x.com)   | Links creator accounts, reads metrics | `X_CLIENT_ID`, `X_CLIENT_SECRET`, `X_REDIRECT_URI`, `X_BEARER_TOKEN`, `X_TOKEN_ENCRYPTION_KEYS`, `X_TOKEN_ENCRYPTION_KEY_VERSION`, `X_METRICS_SYNC_ENABLED`                                | For X linking and metrics   |
+| [AssemblyAI](https://assemblyai.com)     | Transcribes submitted videos          | `ASSEMBLYAI_API_KEY`, `VIDEO_FINGERPRINT_ENABLED`                                                                                                                                          | AI review or video matching |
+| [TypeSafe](https://console.typesafe.ai/) | AI review of submissions              | `TYPESAFE_API_KEY`, `AI_REVIEW_ENABLED`                                                                                                                                                    | Only with AI review         |
+| [Vercel](https://vercel.com)             | Hosts the website                     | [Frontend settings](DEPLOYMENT.md#vercel) and the preview deploy key                                                                                                                       | For hosting                 |
 
-Backend keys are copied from `.env.local` to Convex with `just convex-env`. Hosting keys and
-GitHub release secrets are listed in [`DEPLOYMENT.md`](DEPLOYMENT.md#setup).
+For development, `just convex-env` copies supported settings to the selected Convex
+deployment. Set production values separately using [deployment setup](DEPLOYMENT.md#setup).
 
 ## Database
 
@@ -135,12 +137,13 @@ Browse data and logs anytime with `just dashboard`.
 
 ## Setup
 
+For a ZIP handoff, follow the [extraction and setup instructions](docs/CLIENT_SETUP.md#2-extract-the-source-zip-and-set-up-development).
+For an existing installation, open your team's working copy in the folder containing `package.json`.
+
 You need [Bun](https://bun.sh), [Node 22+](https://nodejs.org) and
 [Just](https://github.com/casey/just#installation). On Windows, use Git Bash.
 
 ```bash
-git clone https://github.com/GenerateNU/tomoji.git
-cd tomoji
 just setup          # installs packages and creates .env.local
 ```
 
@@ -176,14 +179,16 @@ in GitHub Actions.
 
 ## More documentation
 
-| Topic                | Where                                      |
-| -------------------- | ------------------------------------------ |
-| Hosting and releases | [`DEPLOYMENT.md`](DEPLOYMENT.md)           |
-| Backend conventions  | [`docs/BACKEND.md`](docs/BACKEND.md)       |
-| Frontend conventions | [`docs/FRONTEND.md`](docs/FRONTEND.md)     |
-| Payment rules        | [`docs/EARNINGS.md`](docs/EARNINGS.md)     |
-| Stripe setup         | [`docs/STRIPE.md`](docs/STRIPE.md)         |
-| X account linking    | [`docs/X_ACCOUNTS.md`](docs/X_ACCOUNTS.md) |
-| Media uploads (S3)   | [`docs/S3.md`](docs/S3.md)                 |
-| AI review            | [`docs/AI_REVIEW.md`](docs/AI_REVIEW.md)   |
-| Demo data            | [`docs/SEED.md`](docs/SEED.md)             |
+| Topic                | Where                                          |
+| -------------------- | ---------------------------------------------- |
+| Client setup         | [`docs/CLIENT_SETUP.md`](docs/CLIENT_SETUP.md) |
+| WorkOS and sign-in   | [`docs/WORKOS.md`](docs/WORKOS.md)             |
+| Hosting and releases | [`DEPLOYMENT.md`](DEPLOYMENT.md)               |
+| Backend conventions  | [`docs/BACKEND.md`](docs/BACKEND.md)           |
+| Frontend conventions | [`docs/FRONTEND.md`](docs/FRONTEND.md)         |
+| Payment rules        | [`docs/EARNINGS.md`](docs/EARNINGS.md)         |
+| Stripe setup         | [`docs/STRIPE.md`](docs/STRIPE.md)             |
+| X account linking    | [`docs/X_ACCOUNTS.md`](docs/X_ACCOUNTS.md)     |
+| Media uploads (S3)   | [`docs/S3.md`](docs/S3.md)                     |
+| AI review            | [`docs/AI_REVIEW.md`](docs/AI_REVIEW.md)       |
+| Demo data            | [`docs/SEED.md`](docs/SEED.md)                 |

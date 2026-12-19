@@ -13,10 +13,11 @@ failed charges, and recording disputes and refunds made outside Tomoji.
 
 ## Setup on your dev deployment
 
-Stripe is optional. Without `STRIPE_SECRET_KEY`, everything else works and the Stripe routes
-fail with `misconfigured`. To work on payments:
+For a new platform, start with [client Stripe setup](CLIENT_SETUP.md#stripe-payments).
+Use your own sandbox or an existing team sandbox for development. Without
+`STRIPE_SECRET_KEY`, payment routes fail with `misconfigured`.
 
-1. In the shared Stripe **sandbox**, copy a test secret key (`sk_test_…`) from
+1. In the Stripe **sandbox**, copy a test secret key (`sk_test_…`) from
    **Developers → API keys**. Live keys are refused by `just convex-env`.
 2. Add a webhook destination in **Developers → Webhooks → Add destination**:
    - Scope: **Connected accounts** (creators are Connect v1 accounts).
@@ -28,8 +29,8 @@ fail with `misconfigured`. To work on payments:
      destination earlier, edit it and add the ones it's missing.
    - Type: **Webhook endpoint**, URL `https://<your-deployment>.convex.site/stripe/webhook`.
      Running `just convex-env` with an empty secret prints your exact URL.
-   - Name it after yourself (`<name>-dev-creator-onboarding`). The sandbox is shared, so
-     every teammate has their own destination.
+   - Name it after yourself (`<name>-dev-creator-onboarding`). Use a separate
+     destination for each development deployment.
 3. Add a second destination the same way for company cards, because Stripe sends events on
    Tomoji's own account separately from Connect events:
    - Scope: **Your account**.
@@ -41,7 +42,7 @@ fail with `misconfigured`. To work on payments:
    and `SITE_URL=http://localhost:3000`.
 5. Run `just convex-env`.
 
-Every teammate's destinations receive everyone's events. The webhooks answer 200 to accounts
+In a shared sandbox, each destination receives everyone's events. The webhooks answer 200 to accounts
 and customers they don't know, so other people's test data is ignored, not retried.
 
 ## Creator status

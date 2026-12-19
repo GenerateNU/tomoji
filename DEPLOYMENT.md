@@ -34,8 +34,8 @@ targets:
 - **Production** uses the Convex **production** deploy key, stored only in
   GitHub's `production` environment. The
   [deploy workflow](.github/workflows/deploy-production.yml) runs
-  `vercel build --prod` and `vercel deploy --prebuilt --prod` with it after a TL
-  approves.
+  `vercel build --prod` and `vercel deploy --prebuilt --prod` with it after a release approver
+  authorizes the run.
 
 `git.deploymentEnabled` in `vercel.json` turns off Vercel's Git deploys for
 `main`, so merges don't publish anything. Every other branch still gets a
@@ -50,7 +50,7 @@ git checkout main && git pull
 gh release create v1.2.0 --generate-notes
 ```
 
-A TL approves the run under **Actions → Deploy production**. The workflow
+A release approver authorizes the run under **Actions → Deploy production**. The workflow
 deploys Convex, builds and publishes the frontend, then checks that the site
 responds.
 
@@ -101,31 +101,37 @@ These are follow-ups and are not handled yet:
 
 ## Setup
 
-You only need to do this once. Nothing here is automated.
+For a new installation, start with the [client setup checklist](docs/CLIENT_SETUP.md).
 
 ### Convex
 
 1. In the Convex dashboard, create the project's **production** deployment if
    it doesn't exist yet.
-2. Set production's environment variables (`WORKOS_CLIENT_ID`,
-   `WORKOS_API_KEY`, `WORKOS_WEBHOOK_SECRET`, `S3_MEDIA_BUCKET`,
-   `S3_MEDIA_REGION`, and AWS credentials per [docs/S3.md](docs/S3.md)) with
-   `bunx convex env set <NAME> <value> --prod`. The deploy fails without
-   `WORKOS_CLIENT_ID`; [convex/auth.config.ts](convex/auth.config.ts) checks it.
-3. Point a production WorkOS webhook at `<production CONVEX_SITE_URL>/workos/webhook`.
+2. Follow [WorkOS setup](docs/WORKOS.md) in **Production**. Register the
+   website URLs and all ten events on the endpoint
+   `https://<production-deployment>.convex.site/workos/webhook`.
+3. In the production deployment's environment settings, save `WORKOS_CLIENT_ID`,
+   `WORKOS_API_KEY`, `WORKOS_WEBHOOK_SECRET` and `WORKOS_OPERATOR_ORG_ID`.
+   Check that the ID belongs to the staff organization before inviting anyone.
+   Add `S3_MEDIA_BUCKET`, `S3_MEDIA_REGION` and [AWS credentials](docs/S3.md).
+   Configure [enabled integrations](docs/CLIENT_SETUP.md#4-connect-the-features-you-plan-to-use)
+   on this same deployment.
 4. Under the production deployment's **Settings → General**, generate a
    **production deploy key**.
 5. Under **Project Settings**, generate a **preview deploy key**.
 6. Under **Project Settings → Environment Variables**, set the default
-   variables for preview deployments: the same names as step 2, with WorkOS
-   staging values and the dev/QA bucket. Without `WORKOS_CLIENT_ID`, every
+   variables for preview deployments: the WorkOS and S3 names from step 3 with
+   staging credentials, the staging staff organization and the dev/QA bucket.
+   Keep production secrets out of previews. Without `WORKOS_CLIENT_ID`, every
    preview build fails.
 
 ### Vercel
 
-1. Import the repository as a new project. Vercel reads [vercel.json](vercel.json)
-   for the framework and build command, and installs with Bun because of
-   `bun.lock`.
+1. Open the Vercel project linked to your company's repository, or import the
+   repository if you haven't connected it yet. For a ZIP handoff,
+   [create your own repository first](docs/CLIENT_SETUP.md#publish-the-extracted-code-to-your-own-repository).
+   Vercel reads [vercel.json](vercel.json) for the framework and build command
+   and installs with Bun because of `bun.lock`.
 2. Under **Settings → Environment Variables**, add:
 
    | Variable                             | Production                      | Preview                            |
@@ -135,19 +141,11 @@ You only need to do this once. Nothing here is automated.
    | `WORKOS_CLIENT_ID`                   | Production client ID            | Staging client ID                  |
    | `WORKOS_COOKIE_PASSWORD`             | `openssl rand -hex 32`          | A different `openssl rand -hex 32` |
    | `NEXT_PUBLIC_WORKOS_REDIRECT_URI`    | `https://<site>/auth/callback`  | See "Known preview limitations"    |
-   | `NEXT_PUBLIC_GOOGLE_SIGN_IN_ENABLED` | `false`                         | _leave unset_                      |
+   | `NEXT_PUBLIC_GOOGLE_SIGN_IN_ENABLED` | `false`                         | `false`                            |
 
-   Also add `https://<site>/auth/callback` as a redirect URI in WorkOS
-   production.
-
-   `NEXT_PUBLIC_GOOGLE_SIGN_IN_ENABLED=false` hides Google sign-in in
-   production. Ohani's Google consent screen is still in Testing, so outside
-   the test-user list the button reaches Google's error page rather than a
-   sign-in. Publishing it needs a domain we own, a homepage and a privacy
-   policy served from it, and Search Console verification; the site is on
-   `*.vercel.app`, which Google may not accept as an authorized domain.
-   Delete the variable and the flag once that is sorted. It is read at build
-   time, so changing it needs a redeploy.
+   The redirect URI must match the [WorkOS application settings](docs/WORKOS.md#2-register-the-website-urls).
+   Keep Google hidden until the [Google OAuth setup](docs/WORKOS.md#optional-google-sign-in)
+   is complete. Changing a `NEXT_PUBLIC_` value requires a new build.
 
 3. Create an access token under **Account Settings → Tokens**. Run
    `bunx vercel link` locally once; `.vercel/project.json` then shows the
@@ -155,8 +153,8 @@ You only need to do this once. Nothing here is automated.
 
 ### GitHub
 
-**Settings → Environments → `production`.** Add the TLs as required
-reviewers, then add these to the environment:
+Under **Settings → Environments**, create `production`. Add the
+release approvers as required reviewers and configure these settings.
 
 | Kind     | Name                  | Value                               |
 | -------- | --------------------- | ----------------------------------- |
@@ -181,7 +179,7 @@ subject to its usage limits.
 
 **A build fails with `WORKOS_CLIENT_ID is not set on this Convex deployment`.**
 For previews, set the project's default preview environment variables (Convex
-step 6). For production, set it with `--prod` (Convex step 2).
+step 6). For production, check the deployment settings (Convex step 3).
 
 **A preview build fails at `convex deploy` with an auth error.** Vercel's
 Preview environment is missing `CONVEX_DEPLOY_KEY`, or it holds the production

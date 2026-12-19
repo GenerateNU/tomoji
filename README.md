@@ -4,8 +4,8 @@ Tomoji is a user-generated content marketplace for DevTool and DevRel teams. Com
 paid opportunities, technical creators claim or apply for them and make content, companies
 review it, and creators are paid automatically based on how their posts perform on X.
 
-Start with the [client setup checklist](docs/CLIENT_SETUP.md) to extract the code, 
-create company-owned accounts, configure [WorkOS](docs/WORKOS.md) and verify the first deployment. 
+Start with the [client setup checklist](docs/CLIENT_SETUP.md) to extract the code,
+create company-owned accounts, configure [WorkOS](docs/WORKOS.md) and verify the first deployment.
 Developers joining an existing installation can use [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---

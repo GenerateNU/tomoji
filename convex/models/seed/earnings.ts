@@ -4,19 +4,18 @@ import { apiError } from "../../lib/errors";
 import { POST_METRICS_WINDOW_MS } from "../../lib/metricCollection";
 import { createPayout } from "../payouts";
 import type { SeededAssignment } from "./pipeline";
-import { SHOWCASE_WORKOS_PREFIX, track } from "./registry";
+import { SEED_WORKOS_PREFIX, track } from "./registry";
 
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 
-/** Days the creator's activity grid draws: 24 weeks of 7. */
 /**
- * Where every seeded post's "View post on X" goes. A real, public post, so the
- * link resolves at the showcase; it is nobody's work in this world, and the
- * handle in it is not the creator the post is attached to.
+ * The demo links to one public post. Its author is unrelated to the seeded
+ * creators. The non-numeric ID stored on each row keeps X sync inactive.
  */
-const SHOWCASE_POST_URL = "https://x.com/daoho04/status/2114490773043388518";
+const SEED_POST_URL = "https://x.com/daoho04/status/2114490773043388518";
 
+/** Days the creator's activity grid draws: 24 weeks of 7. */
 const ACTIVITY_DAYS = 168;
 /** How old the demo creator's newest post is. */
 const HOST_FIRST_POST_AGE = 3;
@@ -169,10 +168,7 @@ function engagement(views: number, seed: number) {
  * what stops a credit being spent on it, and a numeric one would be a live
  * lookup against a post that is not ours.
  *
- * The link is a real post, by the showcase's own request, so that following it
- * lands somewhere rather than on an error page. It is deliberately the same
- * one everywhere and is not built from the id beside it: nothing reads the
- * two as a pair, and the sync keys on the id alone.
+ * The link is shared across posts. Sync uses only the stored ID.
  */
 async function seedPost(
   ctx: MutationCtx,
@@ -183,13 +179,13 @@ async function seedPost(
   now: number,
 ): Promise<SeededPost | null> {
   if (submission.status !== "approved") return null;
-  const xPostId = `${SHOWCASE_WORKOS_PREFIX}${index}`;
+  const xPostId = `${SEED_WORKOS_PREFIX}${index}`;
   const views = spread(index + 977, 18_000, 540_000);
   const postId = await ctx.db.insert("posts", {
     submissionId: submission._id,
     campaignId: assignment.campaignId,
     creatorId: assignment.creatorId,
-    url: SHOWCASE_POST_URL,
+    url: SEED_POST_URL,
     xPostId,
     isActive: true,
     postedAt,
@@ -234,19 +230,26 @@ export async function seedPostHistory(
     .withIndex("by_postId_and_observedAt", (q) => q.eq("postId", post._id))
     .first();
   if (existing !== null) return 0;
-  const views = post.views ?? 0;
   const start = post.firstVerifiedAt ?? post.postedAt ?? post._creationTime;
   const endsAt = Math.min(now, start + POST_METRICS_WINDOW_MS);
-  // One rate for the post, held across every reading of it.
-  let seed = 0;
-  for (const ch of post._id) seed = (seed * 31 + ch.charCodeAt(0)) % 100_000;
+  // Scale the curve to the last scheduled reading, even for a post only a
+  // few hours old. The chart must finish at the totals on the post itself.
+  const lastStep = Math.floor((endsAt - start) / (stepDays * DAY)) * stepDays;
+  const finalFraction = reachedByDay(Math.max(FIRST_READING_DAYS, lastStep));
   let written = 0;
   async function reading(day: number): Promise<boolean> {
     const observedAt = start + day * DAY;
     if (observedAt > endsAt) return false;
-    const cumulative = Math.round(views * reachedByDay(day));
-    const sourceKey = `${SHOWCASE_WORKOS_PREFIX}hour_${Math.round(day * 24)}`;
-    const counters = { views: cumulative, ...engagement(cumulative, seed) };
+    const fraction = reachedByDay(day) / finalFraction;
+    const cumulative = (total = 0) => Math.round(total * fraction);
+    const sourceKey = `${SEED_WORKOS_PREFIX}hour_${Math.round(day * 24)}`;
+    const counters = {
+      views: cumulative(post.views),
+      likes: cumulative(post.likes),
+      comments: cumulative(post.comments),
+      reposts: cumulative(post.reposts),
+      quotes: cumulative(post.quotes),
+    };
     const viewId = await ctx.db.insert("postViewSnapshots", {
       postId: post._id,
       observedAt,
@@ -401,7 +404,7 @@ async function settlePayout(
   if (state === "pending" || state === "approvable") {
     // Left for the company to approve — the approvable one is the live-charge
     // demo. The deadline is far enough out that the auto-approval sweep will
-    // not reach it during the showcase.
+    // not reach it during the demo.
     await ctx.db.patch("payouts", payout._id, { approvalDueAt: now + 40 * DAY });
     return;
   }
@@ -423,8 +426,8 @@ async function settlePayout(
     payoutId: payout._id,
     attempt: 1,
     stripeAccountId,
-    paymentMethodId: `pm_${SHOWCASE_WORKOS_PREFIX}${payout.companyId}`,
-    stripePaymentIntentId: `pi_${SHOWCASE_WORKOS_PREFIX}${payout._id}`,
+    paymentMethodId: `pm_${SEED_WORKOS_PREFIX}${payout.companyId}`,
+    stripePaymentIntentId: `pi_${SEED_WORKOS_PREFIX}${payout._id}`,
     status: state === "transferred" ? "succeeded" : "processing",
     settlementCurrency: "usd",
     lastCheckedAt: approvedAt + 2 * HOUR,
@@ -452,13 +455,13 @@ async function seedStripeAccount(
   const user = await ctx.db.get("creators", creatorId);
   const owner = user && (await ctx.db.get("users", user.userId));
   if (owner === null || owner === undefined) throw apiError("not_found", { resource: "creator" });
-  if (!owner.workosId.startsWith(SHOWCASE_WORKOS_PREFIX)) {
+  if (!owner.workosId.startsWith(SEED_WORKOS_PREFIX)) {
     throw apiError("invalid_state", {
-      reason: "showcase_stripe_account_required",
+      reason: "seed_stripe_account_required",
       creatorId,
     });
   }
-  const stripeAccountId = `acct_${SHOWCASE_WORKOS_PREFIX}${creatorId}`;
+  const stripeAccountId = `acct_${SEED_WORKOS_PREFIX}${creatorId}`;
   const id = await ctx.db.insert("stripeAccounts", {
     creatorId,
     stripeAccountId,
@@ -507,7 +510,7 @@ async function seedPayouts(
     if (share <= 0) break;
     const payout = await createPayout(ctx, {
       assignmentId: assignment._id,
-      sourceKey: `${SHOWCASE_WORKOS_PREFIX}settlement_${period}`,
+      sourceKey: `${SEED_WORKOS_PREFIX}settlement_${period}`,
       amount: share,
       currency: "usd",
       postId: post.postId,
@@ -550,7 +553,7 @@ async function seedPayouts(
  *
  * Every state here is the business working. The failure modes the product can
  * also produce — a declined card, a payout needing attention, a post X says is
- * gone — are left out on purpose: a showcase should not be a tour of errors.
+ * gone — are left out on purpose: a demo should not be a tour of errors.
  */
 async function publish(
   ctx: MutationCtx,

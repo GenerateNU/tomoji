@@ -56,5 +56,6 @@ openapi.yaml
 /test-results/
 /playwright-report/
 
-# Showcase assets are fetched, never committed.
-assets/showcase/
+# Locally fetched seed media (including previous asset folders).
+/assets/seed/
+/assets/showcase/

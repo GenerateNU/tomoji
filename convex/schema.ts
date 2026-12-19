@@ -37,8 +37,7 @@ import { postViewSnapshotsTable } from "./schemas/postViewSnapshots.schema";
 import { postMetricSnapshotsTable } from "./schemas/postMetricSnapshots.schema";
 import { earningCalculationsTable } from "./schemas/earningCalculations.schema";
 import { earningsSchedulesTable } from "./schemas/earningsSchedules.schema";
-import { analyticsDemoSeedsTable } from "./schemas/analyticsDemoSeeds.schema";
-import { showcaseSeedsTable } from "./schemas/showcaseSeeds.schema";
+import { seedReceiptsTable } from "./schemas/seedReceipts.schema";
 
 export default defineSchema({
   users: usersTable,
@@ -50,8 +49,7 @@ export default defineSchema({
   companies: companiesTable,
   invites: invitesTable,
   campaigns: campaignsTable,
-  analyticsDemoSeeds: analyticsDemoSeedsTable,
-  showcaseSeeds: showcaseSeedsTable,
+  seedReceipts: seedReceiptsTable,
   opportunities: opportunitiesTable,
   opportunityNiches: opportunityNichesTable,
   opportunityLanguages: opportunityLanguagesTable,

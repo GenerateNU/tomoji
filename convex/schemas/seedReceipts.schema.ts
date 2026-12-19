@@ -2,18 +2,16 @@ import { defineTable } from "convex/server";
 import { v } from "convex/values";
 
 /**
- * A receipt for one row the showcase seeder wrote.
+ * A receipt for one row the seeder wrote.
  *
- * The clear deletes exactly the rows named here and nothing else, so demo data
- * is never found by guessing at titles or walking a campaign tree. A row with
- * no receipt cannot be deleted, which is what makes the seeder safe to run on a
- * deployment that already holds real data.
+ * Cleanup uses these receipts to identify inserts. They do not store previous
+ * profile values for existing accounts linked to the seed.
  *
  * `docId` is the id as a string rather than a typed id: one table cannot hold a
  * column that is an id into thirty different tables. `table` is checked against
  * the seeder's own allowlist before anything is deleted.
  */
-export const showcaseSeedsTable = defineTable({
+export const seedReceiptsTable = defineTable({
   runId: v.string(),
   table: v.string(),
   docId: v.string(),

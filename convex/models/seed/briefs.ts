@@ -4,7 +4,7 @@ import { apiError } from "../../lib/errors";
 import { createCampaign } from "../campaigns";
 import { createOpportunity } from "../opportunities";
 import { getStripeCustomerByCompanyId } from "../stripeCustomers";
-import { SHOWCASE_WORKOS_PREFIX, track } from "./registry";
+import { SEED_WORKOS_PREFIX, track } from "./registry";
 import {
   GENERATE_CAMPAIGNS,
   MARKETPLACE_BRIEFS,
@@ -30,7 +30,7 @@ export type SeededBrief = {
 };
 
 /**
- * A deadline the expiry cron will not reach during the showcase, rounded down
+ * A deadline the expiry cron will not reach during the demo, rounded down
  * to an exact half hour because the model only accepts those.
  */
 function deadline(now: number, days: number): number {
@@ -50,17 +50,17 @@ export async function seedPaymentMethod(
 ): Promise<void> {
   const existing = await getStripeCustomerByCompanyId(ctx, company._id);
   if (existing !== null) return;
-  if (!company.workosId.startsWith(SHOWCASE_WORKOS_PREFIX)) {
+  if (!company.workosId.startsWith(SEED_WORKOS_PREFIX)) {
     throw apiError("invalid_state", {
-      reason: "showcase_payment_method_required",
+      reason: "seed_payment_method_required",
       company: company.name,
     });
   }
   const id = await ctx.db.insert("stripeCustomers", {
     companyId: company._id,
-    stripeCustomerId: `cus_${SHOWCASE_WORKOS_PREFIX}${company._id}`,
+    stripeCustomerId: `cus_${SEED_WORKOS_PREFIX}${company._id}`,
     card: {
-      paymentMethodId: `pm_${SHOWCASE_WORKOS_PREFIX}${company._id}`,
+      paymentMethodId: `pm_${SEED_WORKOS_PREFIX}${company._id}`,
       brand: "visa",
       last4: "4242",
       expMonth: 8,
@@ -254,7 +254,7 @@ export async function seedMarketplaceBriefs(
             .withIndex("by_companyId", (q) => q.eq("companyId", company._id))
             .first();
     if (company === null || admin === null)
-      throw apiError("invalid_state", { reason: "showcase_company_admin_missing" });
+      throw apiError("invalid_state", { reason: "seed_company_admin_missing" });
     await seedPaymentMethod(ctx, company, now);
     // Two briefs each, offset through the catalogue so neighbouring companies
     // do not post the same pair.

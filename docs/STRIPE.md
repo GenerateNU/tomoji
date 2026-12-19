@@ -244,11 +244,13 @@ by id; search by `companyId` metadata to find a company.
 
 ## Trying it end to end
 
-Company routes need a company admin. The seed data has one per company (`bunx convex data
-companyUsers`); for the first:
+Use a dedicated test company with an active WorkOS admin and Stripe test keys.
+Replace the two placeholders with the admin's WorkOS user ID and the company's
+WorkOS organization ID. Synthetic [seed accounts](SEED.md) have fabricated
+Stripe customers and cannot complete Checkout.
 
 ```bash
-bunx convex run stripeCustomers:setupPaymentMethod '{"returnPath":"/campaigns"}' --identity '{"subject":"seed_applications_user_0","org_id":"seed_applications_0","role":"admin"}'
+bunx convex run stripeCustomers:setupPaymentMethod '{"returnPath":"/campaigns"}' --identity '{"subject":"<user_id>","org_id":"<org_id>","role":"admin"}'
 ```
 
 Open the URL, enter card `4242 4242 4242 4242` with any future expiry, CVC, and ZIP, and save.

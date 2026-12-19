@@ -1,9 +1,9 @@
 import { v, type Infer } from "convex/values";
-import type { Id } from "../../_generated/dataModel";
+import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import { apiError } from "../../lib/errors";
 import { mediaKind } from "../../schemas/mediaUploads.schema";
-import { track } from "./registry";
+import { receiptsFor, SEED_RUN, track } from "./registry";
 
 /**
  * One file already in S3, named by the permanent key the uploader wrote it to.
@@ -11,7 +11,7 @@ import { track } from "./registry";
  * inspection; a seed has no browser to grant one to, so the row is written
  * complete and the file is put straight at its permanent key.
  */
-export const showcaseMedia = v.object({
+export const seedMedia = v.object({
   kind: mediaKind,
   permanentKey: v.string(),
   contentType: v.string(),
@@ -19,13 +19,28 @@ export const showcaseMedia = v.object({
   /** Which slot this file fills: a company domain, a creator handle, or `video`. */
   slot: v.string(),
 });
-export type ShowcaseMedia = Infer<typeof showcaseMedia>;
+export type SeedMedia = Infer<typeof seedMedia>;
+
+/** Only the current seed's records can supply media slots. */
+async function mediaRows<T extends "campaigns" | "xAccounts" | "submissions" | "deliverables">(
+  ctx: MutationCtx,
+  table: T,
+): Promise<Doc<T>[]> {
+  const { docIds, hasMore } = await receiptsFor(ctx, table, 0, 500);
+  if (hasMore) throw apiError("invalid_state", { reason: "seed_media_limit", table });
+  const rows: Doc<T>[] = [];
+  for (const docId of docIds) {
+    const row = await ctx.db.get(table, docId as Id<T>);
+    if (row !== null) rows.push(row);
+  }
+  return rows;
+}
 
 /** Inserts the finished media row and records it. */
 async function attach(
   ctx: MutationCtx,
   ownerUserId: Id<"users">,
-  file: ShowcaseMedia,
+  file: SeedMedia,
   companyId?: Id<"companies">,
 ): Promise<Id<"mediaUploads">> {
   const now = Date.now();
@@ -51,18 +66,28 @@ async function attach(
  * `creators.bannerMediaId` and `deliverables.exampleMediaIds` have no write
  * path of their own, so those two are patched directly.
  */
-export async function attachShowcaseMedia(
+export async function attachSeedMedia(
   ctx: MutationCtx,
-  files: ShowcaseMedia[],
+  files: SeedMedia[],
 ): Promise<{ companies: number; creators: number; videos: number }> {
   const videos = files.filter((file) => file.kind === "video-submission");
+  // A linked host company has no company receipt, but its demo campaigns do.
+  const campaigns = await mediaRows(ctx, "campaigns");
+  const companyIds = new Set(campaigns.map((campaign) => campaign.companyId));
+  const byDomain = new Map<string, Id<"companies">>();
+  for (const companyId of companyIds) {
+    const company = await ctx.db.get("companies", companyId);
+    if (company?.website) byDomain.set(new URL(company.website).hostname, companyId);
+  }
+  const accounts = await mediaRows(ctx, "xAccounts");
+  const byHandle = new Map(accounts.map((account) => [account.username, account.creatorId]));
   let companies = 0;
   let creators = 0;
 
   for (const file of files) {
     if (file.kind === "company-profile-picture" || file.kind === "company-banner") {
-      const company = await companyByWebsite(ctx, file.slot);
-      if (company === null) continue;
+      const company = byDomain.get(file.slot);
+      if (company === undefined) continue;
       const admin = await ctx.db
         .query("companyUsers")
         .withIndex("by_companyId", (q) => q.eq("companyId", company))
@@ -81,7 +106,9 @@ export async function attachShowcaseMedia(
       continue;
     }
     if (file.kind === "profile-picture") {
-      const creator = await creatorByHandle(ctx, file.slot);
+      const creatorId = byHandle.get(file.slot);
+      if (creatorId === undefined) continue;
+      const creator = await ctx.db.get("creators", creatorId);
       if (creator === null) continue;
       const mediaId = await attach(ctx, creator.userId, file);
       // The picture hangs on the user, not the creator row; the banner is the
@@ -103,45 +130,27 @@ export async function attachShowcaseMedia(
 async function replacePrevious(
   ctx: MutationCtx,
   companyId: Id<"companies">,
-  kind: ShowcaseMedia["kind"],
+  kind: SeedMedia["kind"],
 ): Promise<void> {
   const company = await ctx.db.get("companies", companyId);
   const previous =
     kind === "company-banner" ? company?.bannerMediaId : company?.profilePictureMediaId;
   if (previous === undefined) return;
   const receipt = await ctx.db
-    .query("showcaseSeeds")
+    .query("seedReceipts")
     .withIndex("by_docId", (q) => q.eq("docId", previous))
     .first();
-  if (receipt === null) return;
+  if (receipt?.runId !== SEED_RUN || receipt.table !== "mediaUploads") return;
   await ctx.db.delete("mediaUploads", previous);
-  await ctx.db.delete("showcaseSeeds", receipt._id);
-}
-
-/** A company by the website the fetcher pulled its assets from. */
-async function companyByWebsite(ctx: MutationCtx, domain: string): Promise<Id<"companies"> | null> {
-  for await (const company of ctx.db.query("companies")) {
-    if (company.website?.includes(domain) === true) return company._id;
-  }
-  return null;
-}
-
-async function creatorByHandle(ctx: MutationCtx, handle: string) {
-  const account = await ctx.db
-    .query("xAccounts")
-    .withIndex("by_creatorId")
-    .filter((q) => q.eq(q.field("username"), handle))
-    .first();
-  if (account === null) return null;
-  return await ctx.db.get("creators", account.creatorId);
+  await ctx.db.delete("seedReceipts", receipt._id);
 }
 
 /**
  * Gives every submission a video to play and every deliverable an example to
  * compare against, cycling through the clips on hand.
  */
-async function attachVideos(ctx: MutationCtx, videos: ShowcaseMedia[]): Promise<void> {
-  const submissions = await ctx.db.query("submissions").take(500);
+async function attachVideos(ctx: MutationCtx, videos: SeedMedia[]): Promise<void> {
+  const submissions = await mediaRows(ctx, "submissions");
   for (const [index, submission] of submissions.entries()) {
     if (submission.mediaId !== undefined) continue;
     const assignment = await ctx.db.get("assignments", submission.assignmentId);
@@ -157,7 +166,7 @@ async function attachVideos(ctx: MutationCtx, videos: ShowcaseMedia[]): Promise<
     await ctx.db.patch("submissions", submission._id, { mediaId });
   }
 
-  const deliverables = await ctx.db.query("deliverables").take(500);
+  const deliverables = await mediaRows(ctx, "deliverables");
   for (const [index, deliverable] of deliverables.entries()) {
     if (deliverable.exampleMediaIds !== undefined) continue;
     const opportunity = await ctx.db.get("opportunities", deliverable.opportunityId);
@@ -174,10 +183,10 @@ async function attachVideos(ctx: MutationCtx, videos: ShowcaseMedia[]): Promise<
 }
 
 /** Refuses a file whose key is not where the seeder puts its uploads. */
-export function requireShowcaseKey(file: ShowcaseMedia): ShowcaseMedia {
+export function requireSeedKey(file: SeedMedia): SeedMedia {
   if (!file.permanentKey.startsWith(`media/${file.kind}/`)) {
     throw apiError("invalid_state", {
-      reason: "showcase_media_key_invalid",
+      reason: "seed_media_key_invalid",
       key: file.permanentKey,
     });
   }

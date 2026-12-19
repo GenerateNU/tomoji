@@ -3,14 +3,14 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { apiError } from "../../lib/errors";
 
 /** One world. Bump it when the shape of the seeded data changes enough to matter. */
-export const SHOWCASE_RUN = "showcase-v1";
+export const SEED_RUN = "seed-v1";
 
 /**
  * Every synthetic account the seeder creates carries this on its `workosId`.
  * Nothing real can, because WorkOS issues those ids, so it tells a seeded
  * account apart from a person's even if a receipt is wrong.
  */
-export const SHOWCASE_WORKOS_PREFIX = "showcase_";
+export const SEED_WORKOS_PREFIX = "seed_";
 
 /**
  * Tables the seeder may write, in roughly the order it writes them. The clear
@@ -72,7 +72,7 @@ export async function track<T extends SeededTable>(
   table: T,
   docId: Id<T>,
 ): Promise<Id<T>> {
-  await ctx.db.insert("showcaseSeeds", { runId: SHOWCASE_RUN, table, docId });
+  await ctx.db.insert("seedReceipts", { runId: SEED_RUN, table, docId });
   return docId;
 }
 
@@ -84,10 +84,10 @@ export async function track<T extends SeededTable>(
 export async function receipts(
   ctx: QueryCtx,
   limit: number,
-): Promise<{ rows: Doc<"showcaseSeeds">[]; isPartial: boolean }> {
+): Promise<{ rows: Doc<"seedReceipts">[]; isPartial: boolean }> {
   const rows = await ctx.db
-    .query("showcaseSeeds")
-    .withIndex("by_runId", (q) => q.eq("runId", SHOWCASE_RUN))
+    .query("seedReceipts")
+    .withIndex("by_runId", (q) => q.eq("runId", SEED_RUN))
     .order("desc")
     .take(limit + 1);
   return { rows: rows.slice(0, limit), isPartial: rows.length > limit };
@@ -105,8 +105,8 @@ export async function receiptsFor(
   limit: number,
 ): Promise<{ docIds: string[]; hasMore: boolean }> {
   const rows = await ctx.db
-    .query("showcaseSeeds")
-    .withIndex("by_runId_and_table", (q) => q.eq("runId", SHOWCASE_RUN).eq("table", table))
+    .query("seedReceipts")
+    .withIndex("by_runId_and_table", (q) => q.eq("runId", SEED_RUN).eq("table", table))
     .take(offset + limit + 1);
   return {
     docIds: rows.slice(offset, offset + limit).map((row) => row.docId),
@@ -115,7 +115,7 @@ export async function receiptsFor(
 }
 
 /** How many rows the current run holds, by table. Empty when nothing is seeded. */
-export async function showcaseStatus(
+export async function seedStatus(
   ctx: QueryCtx,
   limit: number,
 ): Promise<{ total: number; byTable: Record<string, number>; isPartial: boolean }> {
@@ -125,11 +125,26 @@ export async function showcaseStatus(
   return { total: rows.length, byTable, isPartial };
 }
 
+function notificationTargetId(target: Doc<"notifications">["target"]): string {
+  switch (target.kind) {
+    case "application":
+      return target.applicationId;
+    case "assignment":
+      return target.assignmentId;
+    case "submission":
+      return target.submissionId;
+    case "opportunity":
+      return target.opportunityId;
+    case "campaign":
+      return target.campaignId;
+    case "dispute":
+      return target.disputeId;
+  }
+}
+
 /**
- * Records the notifications the run's model calls wrote on their own. They are
- * swept at the end rather than tracked one by one: notifications are a side
- * effect of a dozen different model functions, and a sweep cannot miss one the
- * way a hand-placed `track` can.
+ * Model calls create notifications as a side effect. Other users can also
+ * receive notifications during the run, so require a receipt for the target.
  *
  * `_creationTime` is the whole transaction's time, so `since` has to be the
  * moment before the run began, not a timestamp taken inside it.
@@ -144,11 +159,18 @@ export async function trackNotifications(
     .query("notifications")
     .withIndex("by_creation_time", (q) => q.gte("_creationTime", since))
     .take(offset + limit + 1);
-  for (const row of rows.slice(offset, offset + limit)) await track(ctx, "notifications", row._id);
-  return {
-    tracked: Math.max(Math.min(rows.length, offset + limit) - offset, 0),
-    hasMore: rows.length > offset + limit,
-  };
+  let tracked = 0;
+  for (const row of rows.slice(offset, offset + limit)) {
+    const docId = notificationTargetId(row.target);
+    const receipt = await ctx.db
+      .query("seedReceipts")
+      .withIndex("by_docId", (q) => q.eq("docId", docId))
+      .first();
+    if (receipt?.runId !== SEED_RUN) continue;
+    await track(ctx, "notifications", row._id);
+    tracked++;
+  }
+  return { tracked, hasMore: rows.length > offset + limit };
 }
 
 /**
@@ -158,10 +180,10 @@ export async function trackNotifications(
 async function isSynthetic(ctx: MutationCtx, table: string, docId: string): Promise<boolean> {
   if (table === "users") {
     const user = await ctx.db.get("users", docId as Id<"users">);
-    return user !== null && user.workosId.startsWith(SHOWCASE_WORKOS_PREFIX);
+    return user !== null && user.workosId.startsWith(SEED_WORKOS_PREFIX);
   }
   const company = await ctx.db.get("companies", docId as Id<"companies">);
-  return company !== null && company.workosId.startsWith(SHOWCASE_WORKOS_PREFIX);
+  return company !== null && company.workosId.startsWith(SEED_WORKOS_PREFIX);
 }
 
 /**
@@ -173,21 +195,20 @@ async function isSynthetic(ctx: MutationCtx, table: string, docId: string): Prom
  * `isDone` is false when receipts remain: the world is bigger than one
  * transaction may delete, so the caller runs this until it says otherwise.
  */
-export async function clearShowcase(
+export async function clearSeed(
   ctx: MutationCtx,
   limit: number,
 ): Promise<{ deleted: number; keptAccounts: number; isDone: boolean }> {
   const all = await ctx.db
-    .query("showcaseSeeds")
-    .withIndex("by_runId", (q) => q.eq("runId", SHOWCASE_RUN))
+    .query("seedReceipts")
+    .withIndex("by_runId", (q) => q.eq("runId", SEED_RUN))
     .order("desc")
     .take(limit + 1);
   const rows = all.slice(0, limit);
   let deleted = 0;
   let keptAccounts = 0;
   for (const row of rows) {
-    if (!SEEDED.has(row.table))
-      throw apiError("invalid_state", { reason: "showcase_unknown_table" });
+    if (!SEEDED.has(row.table)) throw apiError("invalid_state", { reason: "seed_unknown_table" });
     if (ACCOUNT_TABLES.has(row.table) && !(await isSynthetic(ctx, row.table, row.docId))) {
       keptAccounts++;
       continue;
@@ -203,7 +224,7 @@ export async function clearShowcase(
       await ctx.db.delete(table, docId);
       deleted++;
     }
-    await ctx.db.delete("showcaseSeeds", row._id);
+    await ctx.db.delete("seedReceipts", row._id);
   }
   return { deleted, keptAccounts, isDone: all.length <= limit };
 }

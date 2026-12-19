@@ -10,7 +10,7 @@ import {
 import { getCompanyUser, getCompanyUserByUserId } from "../companyUsers";
 import { completeCreatorOnboarding, getCreatorByUserId, updateCreatorProfile } from "../creators";
 import { applyMembership, getEmailOwner, normalizeEmail, upsertUser } from "../users";
-import { SHOWCASE_WORKOS_PREFIX, track } from "./registry";
+import { SEED_WORKOS_PREFIX, track } from "./registry";
 import {
   ALL_COMPANIES,
   FILLER_CREATORS,
@@ -21,7 +21,7 @@ import {
 } from "../../../seed/world";
 
 /** Synthetic accounts share this domain, so none can ever receive mail. */
-const DEMO_DOMAIN = "tomoji-showcase.example";
+const DEMO_DOMAIN = "tomoji-seed.example";
 
 export type HostAccounts = {
   creatorUser: Doc<"users">;
@@ -41,7 +41,7 @@ function slug(value: string): string {
 }
 
 /**
- * Creates a user nobody can sign in as, and records it. The `showcase_` prefix
+ * Creates a user nobody can sign in as, and records it. The `seed_` prefix
  * is what lets the clear tell this row from a real person's, so every synthetic
  * account must go through here.
  */
@@ -53,9 +53,9 @@ async function createSyntheticUser(
 ): Promise<Doc<"users">> {
   const email = `${key}@${DEMO_DOMAIN}`;
   const existing = await getEmailOwner(ctx, email);
-  if (existing !== null) throw apiError("conflict", { reason: "showcase_email_in_use", email });
+  if (existing !== null) throw apiError("conflict", { reason: "seed_email_in_use", email });
   const userId = await upsertUser(ctx, {
-    workosId: `${SHOWCASE_WORKOS_PREFIX}${key}`,
+    workosId: `${SEED_WORKOS_PREFIX}${key}`,
     email,
     firstName,
     lastName,
@@ -133,7 +133,7 @@ async function connectX(
   if (existing !== null) return;
   const id = await ctx.db.insert("xAccounts", {
     creatorId,
-    xUserId: `${SHOWCASE_WORKOS_PREFIX}x_${spec.handle}`,
+    xUserId: `${SEED_WORKOS_PREFIX}x_${spec.handle}`,
     username: spec.handle,
     displayName: `${spec.firstName} ${spec.lastName}`,
     linkedAt: now,
@@ -159,7 +159,7 @@ async function resolveCreator(ctx: MutationCtx, email: string | undefined, now: 
         )
       : await requireAccount(ctx, email, "creator");
   const creator = await getCreatorByUserId(ctx, creatorUser._id);
-  if (creator === null) throw apiError("invalid_state", { reason: "showcase_creator_missing" });
+  if (creator === null) throw apiError("invalid_state", { reason: "seed_creator_missing" });
   await applyPersona(ctx, creatorUser, creator._id, HOST_CREATOR, now);
   return { creatorUser, creator: (await ctx.db.get("creators", creator._id))! };
 }
@@ -171,7 +171,7 @@ async function requireAccount(
 ): Promise<Doc<"users">> {
   const user = await getEmailOwner(ctx, normalizeEmail(email));
   if (user?.role !== role || !user.isActive)
-    throw apiError("invalid_state", { reason: "showcase_account_not_found", role, email });
+    throw apiError("invalid_state", { reason: "seed_account_not_found", role, email });
   return user;
 }
 
@@ -194,7 +194,7 @@ async function resolveCompany(ctx: MutationCtx, email: string | undefined) {
   const admin = await getCompanyUserByUserId(ctx, user._id);
   const company = admin ? await ctx.db.get("companies", admin.companyId) : null;
   if (admin?.role !== "admin" || !admin.isActive || !company?.isActive)
-    throw apiError("invalid_state", { reason: "showcase_company_admin_required", email });
+    throw apiError("invalid_state", { reason: "seed_company_admin_required", email });
   await describeCompany(ctx, company._id, HOST_COMPANY);
   return { company: (await ctx.db.get("companies", company._id))!, admin };
 }
@@ -221,15 +221,15 @@ async function joinCompany(
   name: string,
   key: string,
 ): Promise<Id<"companies">> {
-  const orgId = `${SHOWCASE_WORKOS_PREFIX}org_${key}`;
+  const orgId = `${SEED_WORKOS_PREFIX}org_${key}`;
   if (await getCompanyByWorkosId(ctx, orgId))
-    throw apiError("conflict", { reason: "showcase_company_exists", name });
+    throw apiError("conflict", { reason: "seed_company_exists", name });
   // A real company already holds this name, which for the host company means
   // someone signed up as it. Attaching to it needs the email, so that the
   // seed can never adopt a real company nobody named.
   if (await getCompanyByName(ctx, name))
     throw apiError("conflict", {
-      reason: "showcase_company_name_taken",
+      reason: "seed_company_name_taken",
       name,
       hint: "pass companyAdminEmail to attach to the real company instead",
     });
@@ -240,7 +240,7 @@ async function joinCompany(
     role: "admin",
   });
   const company = await getCompanyByWorkosId(ctx, orgId);
-  if (company === null) throw apiError("invalid_state", { reason: "showcase_company_not_created" });
+  if (company === null) throw apiError("invalid_state", { reason: "seed_company_not_created" });
   await track(ctx, "companies", company._id);
   const membership = await getCompanyUser(ctx, user._id, company._id);
   if (membership !== null) await track(ctx, "companyUsers", membership._id);
@@ -285,7 +285,7 @@ export async function seedCreators(
       spec.lastName,
     );
     const creator = await getCreatorByUserId(ctx, user._id);
-    if (creator === null) throw apiError("invalid_state", { reason: "showcase_creator_missing" });
+    if (creator === null) throw apiError("invalid_state", { reason: "seed_creator_missing" });
     await applyPersona(ctx, user, creator._id, spec, now);
     seeded.push({ spec, creatorId: creator._id, userId: user._id });
   }
@@ -304,11 +304,11 @@ export async function seedOperator(
   if (email !== undefined) {
     const user = await getEmailOwner(ctx, normalizeEmail(email));
     if (user?.role !== "operator" || !user.isActive)
-      throw apiError("invalid_state", { reason: "showcase_operator_not_found", email });
+      throw apiError("invalid_state", { reason: "seed_operator_not_found", email });
     return user;
   }
   const userId = await ctx.db.insert("users", {
-    workosId: `${SHOWCASE_WORKOS_PREFIX}operator`,
+    workosId: `${SEED_WORKOS_PREFIX}operator`,
     email: `operator@${DEMO_DOMAIN}`,
     firstName: "Jordan",
     lastName: "Reyes",

@@ -35,7 +35,7 @@ const HOST_APPLICATIONS = 13;
 /**
  * One gated brief in every this many is left alone whatever the cap. The
  * untouched ones are scattered through the feed rather than left in a block at
- * the end, so whichever brief gets opened at the showcase can be applied to.
+ * the end, so whichever brief gets opened during the demo can be applied to.
  */
 const HOST_SKIPS_EVERY = 3;
 /**
@@ -60,7 +60,7 @@ export type SeededAssignment = {
   creatorId: Id<"creators">;
 };
 
-/** An offer the 30-minute expiry sweep will not reach before the showcase ends. */
+/** An offer the 30-minute expiry sweep will not reach before the demo ends. */
 function offerExpiry(now: number): number {
   return Math.ceil((now + 45 * DAY) / HALF_HOUR) * HALF_HOUR;
 }
@@ -214,7 +214,7 @@ async function seedUngatedBrief(
 
 /**
  * The demo creator's own place in the world, laid out deliberately rather than
- * left to the rotation. Their screens are half the showcase, so every tab they
+ * left to the rotation. Their screens are half the demo, so every tab they
  * can open — applications waiting on a company, offers waiting on them,
  * assignments awaiting terms, assignments in flight — is filled on purpose.
  */
@@ -331,7 +331,7 @@ async function reviewerFor(ctx: MutationCtx, companyId: Id<"companies">) {
     .query("companyUsers")
     .withIndex("by_companyId", (q) => q.eq("companyId", companyId))
     .first();
-  if (admin === null) throw apiError("invalid_state", { reason: "showcase_reviewer_missing" });
+  if (admin === null) throw apiError("invalid_state", { reason: "seed_reviewer_missing" });
   return admin;
 }
 
@@ -339,7 +339,7 @@ const HUMAN_OUTCOMES = ["pending", "approved", "changesRequested", "approved"] a
 /**
  * The demo creator's own drafts are approved more often, because everything
  * downstream — their posts, their analytics, their earnings — only exists
- * behind an approval, and those are the screens the showcase is for.
+ * behind an approval, and those are the screens the demo is for.
  */
 const HOST_OUTCOMES_REVIEW = [
   "approved",

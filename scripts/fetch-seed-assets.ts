@@ -1,5 +1,5 @@
 /**
- * Collects the showcase's images and videos into `assets/showcase/`.
+ * Collects the seed's images and videos into `assets/seed/`.
  *
  * Logos and banners come from each company's own site: the highest-resolution
  * touch icon for the logo, the Open Graph image for the banner. Quality varies
@@ -13,8 +13,8 @@
  * hand always wins over a fetched one.
  *
  * Usage:
- *   PIXABAY_API_KEY=... bun scripts/fetch-showcase-assets.ts
- *   bun scripts/fetch-showcase-assets.ts --images-only
+ *   PIXABAY_API_KEY=... bun scripts/fetch-seed-assets.ts
+ *   bun scripts/fetch-seed-assets.ts --images-only
  */
 import { mkdir, writeFile, access, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -26,12 +26,12 @@ import {
   HOST_CREATOR,
 } from "../seed/world";
 
-const ROOT = "assets/showcase";
+const ROOT = "assets/seed";
 const VIDEO_QUERY = "programmer laptop";
 const VIDEO_COUNT = 8;
 const MAX_BYTES = 40 * 1024 * 1024;
 /** Fetched pages and images are untrusted input; nothing here is executed. */
-const USER_AGENT = "tomoji-showcase-seed/1.0";
+const USER_AGENT = "tomoji-seed/1.0";
 
 const imagesOnly = process.argv.includes("--images-only");
 
@@ -309,7 +309,7 @@ if (!imagesOnly) {
     console.error(
       "\nPIXABAY_API_KEY is not set, so no videos were fetched.\n" +
         "Sign in at pixabay.com, open https://pixabay.com/api/docs/ and copy the key shown there,\n" +
-        "or drop your own MP4s into assets/showcase/video/ and skip this step.",
+        "or drop your own MP4s into assets/seed/video/ and skip this step.",
     );
   } else {
     await fetchVideos(key.trim());

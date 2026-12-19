@@ -1,8 +1,8 @@
 /**
- * The showcase catalogue: who exists in the demo marketplace.
+ * The seed catalogue: who exists in the demo marketplace.
  *
  * Pure data, no `ctx`. Edit this file to change wording, names or copy; the
- * builders in `build.ts` decide what happens to it.
+ * builders in `convex/models/seed/` decide what happens to it.
  */
 
 /** The company the demo company account signs in as. */

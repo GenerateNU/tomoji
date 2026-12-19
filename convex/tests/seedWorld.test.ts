@@ -17,7 +17,7 @@ const creators: CreatorSpec[] = [HOST_CREATOR, ...FILLER_CREATORS];
 
 // The catalogues are closed lists, so a typo here is a seed that throws halfway
 // through a production run rather than a screen that looks slightly wrong.
-describe("showcase catalogue", () => {
+describe("seed catalogue", () => {
   test.each(creators.map((creator) => [`${creator.firstName} ${creator.lastName}`, creator]))(
     "%s picks niches, skills and languages that exist",
     (_name, creator) => {
@@ -52,7 +52,7 @@ const briefs: [string, BriefSpec][] = [
   ...MARKETPLACE_BRIEFS.map((brief): [string, BriefSpec] => [brief.title, brief]),
 ];
 
-describe("showcase briefs", () => {
+describe("seed briefs", () => {
   test.each(briefs)("%s picks niches, skills and languages that exist", (_title, brief) => {
     expect(() => requireNiches([...brief.niches])).not.toThrow();
     expect(() => requireSkills([...brief.skills])).not.toThrow();

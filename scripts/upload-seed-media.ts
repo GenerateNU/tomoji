@@ -1,28 +1,28 @@
 /**
- * Puts everything in `assets/showcase/` into the deployment's media bucket and
+ * Puts everything in `assets/seed/` into the deployment's media bucket and
  * hangs it on the seeded world.
  *
  * The browser upload path grants a staging key and promotes it after
  * inspection. There is no browser here and no session to grant one to, so each
  * file goes straight to its permanent key and the row is written complete.
  *
- * Refuses to run unless the deployment has opted into the showcase seed, and
+ * Refuses to run unless the deployment has opted into the seed, and
  * writes nothing outside `media/<kind>/`.
  *
- * Expected layout, which `fetch-showcase-assets.ts` produces:
- *   assets/showcase/company/<domain>-logo.<ext>
- *   assets/showcase/company/<domain>-banner.<ext>
- *   assets/showcase/creator/<handle>.<ext>
- *   assets/showcase/video/*.mp4
+ * Expected layout, which `fetch-seed-assets.ts` produces:
+ *   assets/seed/company/<domain>-logo.<ext>
+ *   assets/seed/company/<domain>-banner.<ext>
+ *   assets/seed/creator/<handle>.<ext>
+ *   assets/seed/video/*.mp4
  *
- * Usage: bun scripts/upload-showcase-media.ts [--prod]
+ * Usage: bun scripts/upload-seed-media.ts [--prod]
  */
 import { readFile, readdir } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { spawnSync } from "node:child_process";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 
-const ROOT = "assets/showcase";
+const ROOT = "assets/seed";
 const MAX_BYTES = 250 * 1024 * 1024;
 const prod = process.argv.includes("--prod");
 const deployment = prod ? ["--prod"] : [];
@@ -55,10 +55,8 @@ function convexEnv(name: string): string {
   return value;
 }
 
-if (convexEnv("TOMOJI_SHOWCASE_SEED") !== "true") {
-  console.error(
-    "TOMOJI_SHOWCASE_SEED is not true on this deployment. Refusing to upload showcase media.",
-  );
+if (convexEnv("TOMOJI_SEED") !== "true") {
+  console.error("TOMOJI_SEED is not true on this deployment. Refusing to upload seed media.");
   process.exit(1);
 }
 
@@ -129,13 +127,13 @@ for (const name of await list("video")) {
 }
 
 if (uploads.length === 0) {
-  console.error(`Nothing to upload. Run fetch-showcase-assets.ts, or put files in ${ROOT}/.`);
+  console.error(`Nothing to upload. Run fetch-seed-assets.ts, or put files in ${ROOT}/.`);
   process.exit(1);
 }
 
 const attach = spawnSync(
   "bunx",
-  ["convex", "run", ...deployment, "seedShowcase:attachMedia", JSON.stringify({ files: uploads })],
+  ["convex", "run", ...deployment, "seed:attachMedia", JSON.stringify({ files: uploads })],
   { encoding: "utf8", stdio: ["ignore", "inherit", "inherit"] },
 );
 process.exit(attach.status ?? 1);

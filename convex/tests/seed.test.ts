@@ -1,468 +1,815 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { afterEach, expect, test, vi } from "vitest";
+import type { FunctionReturnType } from "convex/server";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../_generated/api";
-import type { TableNames } from "../_generated/dataModel";
+import { SEED_RUN, SEED_WORKOS_PREFIX } from "../models/seed/registry";
+import { ALL_COMPANIES, FILLER_CREATORS, HOST_COMPANY } from "../../seed/world";
 import schema from "../schema";
-import { getCreatorViewActivity } from "../models/creatorActivity";
-import { listEarningPosts } from "../models/posts";
-import { notificationTargetKind } from "../schemas/notifications.schema";
-import { expectApiError, seedUser } from "./helpers";
+import {
+  expectApiError,
+  seedCampaign,
+  seedOneSubmission,
+  seedUser,
+  seedXAccount,
+  workosIdentity,
+} from "./helpers";
 
 const modules = import.meta.glob("../**/*.ts");
-const paginationOpts = { numItems: 20, cursor: null };
 
-afterEach(() => vi.unstubAllEnvs());
+const { run, clear, status, attachMedia } = internal.seed;
 
-test("seeds demo tables without earnings evidence and preserves existing data on repeat runs", async () => {
-  vi.stubEnv("TOMOJI_DEV_SEED", "true");
-  const t = convexTest(schema, modules);
-  await t.run((ctx) =>
-    ctx.db.insert("users", {
-      workosId: "unrelated_operator",
-      email: "unrelated_operator@example.com",
-      firstName: "Unrelated",
-      lastName: "Operator",
-      role: "operator",
-      isActive: true,
-    }),
-  );
+// Each of these builds the whole world, which is the point of them and takes a
+// few seconds. Under the full suite the workers contend and it takes longer
+// than the default five.
+vi.setConfig({ testTimeout: 60_000 });
 
-  const first = await t.mutation(internal.seed.run, {});
-  const tables = Object.keys(schema.tables) as TableNames[];
-  const countRows = () =>
-    t.run(async (ctx) =>
-      Promise.all(tables.map(async (table) => (await ctx.db.query(table).collect()).length)),
-    );
-  const counts = await countRows();
-  // Synthetic demo posts have no verified earnings clock or X observations, and
-  // their videos were never uploaded, so there is nothing to transcribe. Keep
-  // those tables empty rather than inventing payable earnings evidence.
-  // The workspace seed must not claim ownership in the separate Analytics demo registry.
-  //
-  // `postViewSnapshots` is the exception: it is seeded, because the creator's
-  // activity grid reads it and an empty grid shows nothing of the feature. Those
-  // readings are display evidence only, and stay inert while the tables below
-  // stay empty. Anyone who later backfills earnings against seeded data would
-  // turn them into inputs, so that backfill has to exclude the demo posts.
-  expect(tables.filter((_, index) => counts[index] === 0).sort()).toEqual([
-    "analyticsDemoSeeds",
-    "deliverableEarnings",
-    "earningCalculations",
-    "earningsSchedules",
-    "mediaTranscripts",
-    "postMetricSnapshots",
-    "postVerifications",
-    "showcaseSeeds",
-  ]);
-  expect(first.created).toBe(true);
-
-  expect(await t.mutation(internal.seed.run, {})).toEqual({
-    ...first,
-    created: false,
-  });
-  expect(await countRows()).toEqual(counts);
-  expect(await t.run((ctx) => ctx.db.get("creators", first.creatorId))).toBeTruthy();
-  expect(
-    await t.run((ctx) =>
-      ctx.db
-        .query("users")
-        .withIndex("by_workosId", (q) => q.eq("workosId", "unrelated_operator"))
-        .unique(),
-    ),
-  ).not.toBeNull();
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.UTC(2026, 11, 7));
+  vi.stubEnv("TOMOJI_SEED", "true");
 });
 
-test("the seeded readings give the creator's activity grid a history to draw", async () => {
-  vi.stubEnv("TOMOJI_DEV_SEED", "true");
-  const t = convexTest(schema, modules);
-  const { creatorId } = await t.mutation(internal.seed.run, {});
-  const now = Date.now();
-
-  const activity = await t.run(
-    async (ctx) =>
-      await getCreatorViewActivity(ctx, creatorId, {
-        from: now - 90 * 86_400_000,
-        to: now + 86_400_000,
-        timeZone: "UTC",
-      }),
-  );
-
-  // Enough days to fill a grid, and the gaps in the seeded history are real
-  // gaps: fewer days came back than the window covers.
-  expect(activity.days.length).toBeGreaterThan(60);
-  expect(activity.days.length).toBeLessThan(90);
-  expect(activity.isPartial).toBe(false);
-  // Growth tapers, so no single day accounts for the whole count.
-  const total = activity.days.reduce((sum, day) => sum + day.newViews, 0);
-  expect(total).toBeGreaterThan(0);
-  expect(Math.max(...activity.days.map((day) => day.newViews))).toBeLessThan(total / 4);
-
-  // The second post goes up partway through the window, so the grid actually
-  // exercises the per-post average instead of echoing each day's total.
-  const measured = new Set(activity.days.map((day) => day.postsMeasured));
-  expect(measured).toEqual(new Set([1, 2]));
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
-test("dev sign-ins see the same linked fixtures across creator and company screens", async () => {
-  vi.stubEnv("TOMOJI_DEV_SEED", "true");
-  const t = convexTest(schema, modules);
-  const asCreator = await seedUser(t, { subject: "demo_viewer" });
-  const asCompany = await seedUser(t, {
-    subject: "demo_owner",
-    org: { id: "org_demo_owner", role: "admin" },
-  });
-  const outsider = await seedUser(t, {
-    subject: "outside_owner",
-    org: { id: "org_outside", role: "admin" },
-  });
-  const { companyId, creatorId } = await t.mutation(internal.seed.run, {
-    creatorEmail: "demo_viewer@example.com",
-    companyAdminEmail: "demo_owner@example.com",
-  });
+function setup() {
+  return convexTest(schema, modules);
+}
 
-  const current = await asCreator.query(api.assignments.listMineSummaries, {
-    phase: "current",
-    paginationOpts,
-  });
-  expect(current.page.map((row) => row.queue).sort()).toEqual([
-    "approved",
-    "changesNeeded",
-    "notStarted",
-    "review",
-  ]);
-  const filters = await asCreator.query(api.assignments.listMineFilterOptions, {});
-  expect(filters.counts).toEqual({
-    notStarted: 1,
-    review: 1,
-    changesNeeded: 1,
-    approved: 2,
-  });
-  const past = await asCreator.query(api.assignments.listMineSummaries, {
-    phase: "past",
-    paginationOpts,
-  });
-  expect(past.page).toMatchObject([{ status: "completed", queue: "approved", next: null }]);
+async function countRows(t: ReturnType<typeof setup>, table: "users" | "companies") {
+  return await t.run(async (ctx) => (await ctx.db.query(table).take(500)).length);
+}
 
-  const revision = current.page.find((row) => row.queue === "changesNeeded")!;
-  const drafts = await asCreator.query(api.submissions.list, {
-    assignmentId: revision._id,
-    deliverableId: revision.next!.id,
-    paginationOpts,
-  });
-  expect(drafts.page).toMatchObject([
-    {
-      status: "changesRequested",
-      reviewerType: "ai",
-      aiReview: {
-        status: "completed",
-        failedCriteria: [{ id: "sponsorship" }],
-      },
-    },
-  ]);
-  const submissionId = drafts.page[0]._id;
-  expect(await asCompany.query(api.submissions.get, { submissionId })).toMatchObject({
-    _id: submissionId,
-  });
-  await expectApiError(() => outsider.query(api.submissions.get, { submissionId }), "not_found");
+test("the flag gates every entry point", async () => {
+  const t = setup();
+  vi.stubEnv("TOMOJI_SEED", "false");
 
-  const inReview = current.page.find((row) => row.queue === "review")!;
-  const pending = await asCompany.query(api.submissions.list, {
-    assignmentId: inReview._id,
-    deliverableId: inReview.next!.id,
-    paginationOpts,
-  });
-  expect(pending.page).toMatchObject([{ status: "pending", aiReview: { status: "manualReview" } }]);
-  await asCompany.mutation(api.submissions.review, {
-    submissionId: pending.page[0]._id,
-    review: { status: "approved" },
-  });
-  expect(
-    await asCreator.query(api.submissions.get, {
-      submissionId: pending.page[0]._id,
-    }),
-  ).toMatchObject({
-    status: "approved",
-  });
-
-  const { slots, assignments, media, activePost, accounts } = await t.run(async (ctx) => ({
-    slots: await ctx.db
-      .query("opportunities")
-      .withIndex("by_companyId_and_status", (q) => q.eq("companyId", companyId))
-      .collect(),
-    assignments: await ctx.db.query("assignments").collect(),
-    media: await ctx.db.query("mediaUploads").collect(),
-    activePost: await ctx.db.query("posts").first(),
-    accounts: await ctx.db.query("xAccounts").collect(),
-  }));
-  for (const slot of slots)
-    expect(slot.numFilledSlots).toBe(
-      assignments.filter((row) => row.opportunityId === slot._id).length,
-    );
-  expect(activePost).toMatchObject({ isActive: true, isVerified: true });
-  expect(media).toMatchObject([{ status: "pending" }]);
-  expect(accounts).toMatchObject([{ status: "reconnect_required" }]);
-  expect(accounts[0].creatorId).not.toBe(creatorId);
-});
-
-test("requires an explicit deployment opt-in before writing", async () => {
-  vi.stubEnv("TOMOJI_DEV_SEED", "false");
-  const t = convexTest(schema, modules);
+  await expectApiError(() => t.action(run, {}), "invalid_state", "seed_disabled");
+  await expectApiError(() => t.action(clear, {}), "invalid_state", "seed_disabled");
+  await expectApiError(() => t.mutation(status, {}), "invalid_state", "seed_disabled");
   await expectApiError(
-    () => t.mutation(internal.seed.run, {}),
+    () => t.mutation(attachMedia, { files: [] }),
     "invalid_state",
-    "dev_seed_disabled",
+    "seed_disabled",
   );
-  expect(await t.run((ctx) => ctx.db.query("users").first())).toBeNull();
 });
 
-test("the larger demo catalog can be rerun and never introduces fake filled slots", async () => {
-  vi.stubEnv("TOMOJI_DEV_SEED", "true");
-  const t = convexTest(schema, modules);
-  await t.mutation(internal.seed.run, {});
-  expect(await t.mutation(internal.seed.more, { count: 3 })).toEqual({
-    added: 3,
-  });
-  expect(await t.mutation(internal.seed.more, { count: 5 })).toEqual({
-    added: 2,
-  });
-  expect(await t.mutation(internal.seed.more, { count: 3 })).toEqual({
-    added: 0,
-  });
-  const catalog = await t.run(async (ctx) => {
-    const campaign = await ctx.db.query("campaigns").unique();
-    return await ctx.db
-      .query("opportunities")
-      .withIndex("by_campaignId_and_status", (q) => q.eq("campaignId", campaign!._id))
-      .collect();
-  });
-  const extra = catalog.filter((row) => row.title.startsWith("[Catalog]"));
-  expect(extra).toHaveLength(5);
-  expect(extra.every((row) => row.numFilledSlots === 0)).toBe(true);
+test("clear removes the seeded world and allows a fresh run", async () => {
+  const t = setup();
+  await t.action(run, {});
+
+  const { deleted, keptAccounts } = await t.action(clear, {});
+
+  expect(keptAccounts).toBe(0);
+  expect(deleted).toBeGreaterThan(0);
+  expect((await t.mutation(status, {})).total).toBe(0);
+  expect(await countRows(t, "users")).toBe(0);
+  expect(await countRows(t, "companies")).toBe(0);
+  const rebuilt = await t.action(run, {});
+  expect(rebuilt.posts).toBeGreaterThan(0);
+  expect(await countRows(t, "companies")).toBe(ALL_COMPANIES.length + 1);
 });
 
-test("reset preserves a campaign with the same name when it has no seed marker", async () => {
-  vi.stubEnv("TOMOJI_DEV_SEED", "true");
-  const t = convexTest(schema, modules);
-  const { campaignId } = await t.mutation(internal.seed.run, {});
-  const unrelated = await t.run(async (ctx) => {
-    const campaign = (await ctx.db.get("campaigns", campaignId))!;
-    return await ctx.db.insert("campaigns", {
-      companyId: campaign.companyId,
-      createdBy: campaign.createdBy,
-      title: campaign.title,
-      description: campaign.description,
-      status: campaign.status,
-      budgetCents: campaign.budgetCents,
+test("clear leaves a real account alone even when a receipt names it", async () => {
+  const t = setup();
+  await seedUser(t, { subject: "real_person", email: "real@example.com" });
+  await t.run(async (ctx) => {
+    const user = await ctx.db
+      .query("users")
+      .withIndex("by_email", (q) => q.eq("email", "real@example.com"))
+      .first();
+    if (user === null) throw new Error("expected the seeded user");
+    await ctx.db.insert("seedReceipts", {
+      runId: SEED_RUN,
+      table: "users",
+      docId: user._id,
     });
   });
 
-  expect(await t.run((ctx) => ctx.db.query("postViewSnapshots").collect())).not.toHaveLength(0);
+  const { deleted, keptAccounts } = await t.action(clear, {});
 
-  expect(await t.mutation(internal.seed.clearDemo, {})).toMatchObject({
-    campaigns: 1,
-  });
-  expect(await t.run((ctx) => ctx.db.get("campaigns", campaignId))).toBeNull();
-  expect(await t.run((ctx) => ctx.db.get("campaigns", unrelated))).not.toBeNull();
-  // The seeded reading history goes with the post it describes, so reseeding
-  // does not pile up rows pointing at posts that no longer exist.
-  expect(await t.run((ctx) => ctx.db.query("postViewSnapshots").collect())).toHaveLength(0);
+  expect(deleted).toBe(0);
+  expect(keptAccounts).toBe(1);
+  expect(await countRows(t, "users")).toBe(1);
 });
 
-test("seeds every notification type whose page exists, with a target that exists", async () => {
-  vi.stubEnv("TOMOJI_DEV_SEED", "true");
-  const t = convexTest(schema, modules);
-  await t.mutation(internal.seed.run, {});
+test("clear refuses a receipt naming a table the seeder never writes", async () => {
+  const t = setup();
+  await t.run(async (ctx) => {
+    await ctx.db.insert("seedReceipts", {
+      runId: SEED_RUN,
+      table: "invites",
+      docId: "whatever",
+    });
+  });
 
-  const notifications = await t.run((ctx) => ctx.db.query("notifications").collect());
-  // Dispute notifications have no page to open yet (`notificationHref` returns null).
-  const expected = Object.entries(notificationTargetKind)
-    .filter(([, kind]) => kind !== "dispute")
-    .map(([type]) => type);
-  expect(new Set(notifications.map((n) => n.type))).toEqual(new Set(expected));
-  for (const { type, target } of notifications) {
-    expect(target.kind).toBe(notificationTargetKind[type]);
-    const id =
-      target.kind === "application"
-        ? target.applicationId
-        : target.kind === "assignment"
-          ? target.assignmentId
-          : target.kind === "submission"
-            ? target.submissionId
-            : target.kind === "opportunity"
-              ? target.opportunityId
-              : target.kind === "campaign"
-                ? target.campaignId
-                : target.disputeId;
-    expect(await t.run((ctx) => ctx.db.get(id))).not.toBeNull();
-  }
-
-  // Both the creator and the company admin get a mix, with unread on top.
-  const recipients = new Set(notifications.map((n) => n.userId));
-  expect(recipients.size).toBe(2);
-  for (const userId of recipients) {
-    const mine = notifications
-      .filter((n) => n.userId === userId)
-      .sort((a, b) => b._creationTime - a._creationTime);
-    expect(mine.some((n) => n.isRead) && mine.some((n) => !n.isRead)).toBe(true);
-    const firstRead = mine.findIndex((n) => n.isRead);
-    expect(mine.slice(firstRead).every((n) => n.isRead)).toBe(true);
-  }
+  await expectApiError(() => t.action(clear, {}), "invalid_state", "seed_unknown_table");
 });
 
-const dayMs = 86_400_000;
-const metrics = ["views", "likes", "comments", "reposts", "quotes"] as const;
-
-async function seedWithPosts(posts?: number) {
-  vi.stubEnv("TOMOJI_DEV_SEED", "true");
-  const t = convexTest(schema, modules);
-  const asCreator = await seedUser(t, { subject: "demo_viewer" });
-  await t.mutation(internal.seed.run, {
-    creatorEmail: "demo_viewer@example.com",
+test("clear ignores rows from another run", async () => {
+  const t = setup();
+  await t.action(run, {});
+  const strays = await t.run(async (ctx) => {
+    const rows = await ctx.db.query("seedReceipts").take(50_000);
+    for (const row of rows) await ctx.db.patch("seedReceipts", row._id, { runId: "seed-v0" });
+    return rows.length;
   });
-  const result = posts === undefined ? undefined : await t.mutation(internal.seed.more, { posts });
-  return { t, asCreator, result };
+
+  const { deleted } = await t.action(clear, {});
+
+  expect(strays).toBeGreaterThan(0);
+  expect(deleted).toBe(0);
+  expect(await countRows(t, "companies")).toBe(ALL_COMPANIES.length + 1);
+});
+
+test("a second run refuses rather than doubling the world", async () => {
+  const t = setup();
+  await t.action(run, {});
+
+  await expectApiError(() => t.action(run, {}), "conflict");
+});
+
+/** Stands in for the Checkout a real company admin completes before the seed runs. */
+async function saveRealCard(t: ReturnType<typeof setup>, orgId: string) {
+  await t.run(async (ctx) => {
+    const company = await ctx.db
+      .query("companies")
+      .withIndex("by_workosId", (q) => q.eq("workosId", orgId))
+      .first();
+    if (company === null) throw new Error("expected the seeded company");
+    await ctx.db.insert("stripeCustomers", {
+      companyId: company._id,
+      stripeCustomerId: "cus_real",
+      card: {
+        paymentMethodId: "pm_real",
+        brand: "visa",
+        last4: "4242",
+        expMonth: 8,
+        expYear: 2031,
+      },
+      stripeUpdatedAt: Date.now(),
+    });
+  });
 }
 
-const postTables = ["posts", "postViewSnapshots", "postMetricSnapshots", "payouts"] as const;
-const countPostTables = (t: ReturnType<typeof convexTest>) =>
-  t.run(async (ctx) =>
-    Promise.all(postTables.map(async (table) => (await ctx.db.query(table).collect()).length)),
-  );
+test("a run refuses a real company that has not saved a card yet", async () => {
+  const t = setup();
+  await seedUser(t, {
+    subject: "cardless_admin",
+    email: "cardless@generatenu.com",
+    org: { id: "org_cardless", name: "Generate", role: "admin" },
+  });
 
-test("more with posts adds history-bearing posts and no catalog briefs", async () => {
-  const { t, result } = await seedWithPosts(4);
-  expect(result).toEqual({ added: 0, postsAdded: 4 });
-  const titles = await t.run(async (ctx) =>
-    (await ctx.db.query("opportunities").collect()).map((row) => row.title),
+  await expectApiError(
+    () => t.action(run, { companyAdminEmail: "cardless@generatenu.com" }),
+    "invalid_state",
+    "seed_payment_method_required",
   );
-  expect(titles.filter((title) => title.startsWith("[Catalog]"))).toHaveLength(0);
-  expect(titles.filter((title) => title.startsWith("[Posts]"))).toHaveLength(4);
 });
 
-test("the creator's post list includes the new posts next to the existing demo posts", async () => {
-  const { t, asCreator } = await seedWithPosts();
-  const before = await asCreator.query(api.posts.listMine, {});
-  await t.mutation(internal.seed.more, { posts: 4 });
-  const after = await asCreator.query(api.posts.listMine, {});
-  const added = after.posts.filter((post) => post.opportunityTitle.startsWith("[Posts]"));
-  expect(added).toHaveLength(4);
-  expect(after.posts).toHaveLength(before.posts.length + 4);
-  for (const post of before.posts)
-    expect(after.posts.map((row) => row.postId)).toContain(post.postId);
-  for (const post of added) expect(post.isVerified).toBe(true);
+test("a linked admin can see the seeded campaign and its posts in analytics", async () => {
+  const t = setup();
+  const admin = await seedUser(t, {
+    subject: "generate_admin",
+    email: "admin@generatenu.com",
+    org: { id: "org_generate", name: "Generate Product Development", role: "admin" },
+  });
+  await saveRealCard(t, "org_generate");
+
+  const result = await t.action(run, { companyAdminEmail: "admin@generatenu.com" });
+
+  const company = await t.run(async (ctx) => await ctx.db.get("companies", result.companyId));
+  // The real company keeps the name WorkOS gave it; only the profile is filled in.
+  expect(company?.name).toBe("Generate Product Development");
+  expect(company?.description).toBe(HOST_COMPANY.description);
+  expect(company?.workosId.startsWith(SEED_WORKOS_PREFIX)).toBe(false);
+  expect(company?.onboardingCompletedAt).toBeDefined();
+
+  const post = await t.run(async (ctx) => {
+    const campaigns = await ctx.db
+      .query("campaigns")
+      .withIndex("by_companyId", (q) => q.eq("companyId", result.companyId))
+      .take(50);
+    for (const campaign of campaigns) {
+      const row = await ctx.db
+        .query("posts")
+        .withIndex("by_campaignId_and_isActive", (q) =>
+          q.eq("campaignId", campaign._id).eq("isActive", true),
+        )
+        .first();
+      if (row) return row;
+    }
+    throw new Error("Expected a published post on a host campaign");
+  });
+  const campaignId = post.campaignId;
+  const overview = await admin.query(api.campaignAnalytics.overview, { campaignId });
+  const posts = await admin.query(api.campaignAnalytics.listPosts, {
+    campaignId,
+    paginationOpts: { numItems: 50, cursor: null },
+  });
+  expect(overview.postCount).toBeGreaterThan(0);
+  expect(posts.totalCount).toBe(overview.postCount);
+  expect(posts.page.map((row) => row.id)).toContain(post._id);
+  const outsider = await seedUser(t, {
+    subject: "outsider",
+    org: { id: "org_other", role: "admin" },
+  });
+  await expectApiError(
+    () => outsider.query(api.campaignAnalytics.overview, { campaignId }),
+    "not_found",
+  );
+  await expectApiError(
+    () => outsider.query(api.submissions.get, { submissionId: post.submissionId }),
+    "not_found",
+  );
 });
 
-test("each new post's history of every metric adds up to its current counter", async () => {
-  const { asCreator } = await seedWithPosts(3);
-  const { posts } = await asCreator.query(api.posts.listMine, {});
-  const added = posts.filter((post) => post.opportunityTitle.startsWith("[Posts]"));
-  expect(added).toHaveLength(3);
-  for (const post of added) {
-    for (const metric of metrics) {
-      const history = await asCreator.query(api.posts.viewHistory, {
+test("a run refuses an email that is not an active company admin", async () => {
+  const t = setup();
+  await seedUser(t, { subject: "lonely", email: "lonely@example.com" });
+
+  await expectApiError(
+    () => t.action(run, { companyAdminEmail: "lonely@example.com" }),
+    "invalid_state",
+    "seed_account_not_found",
+  );
+});
+
+test("clear leaves unrelated notifications created during a run alone", async () => {
+  const t = setup();
+  const { campaignId, membership } = await seedCampaign(t, { subject: "outside", role: "admin" });
+  const since = Date.now() - 1;
+  const id = await t.run((ctx) =>
+    ctx.db.insert("notifications", {
+      userId: membership.userId,
+      type: "campaignClosed",
+      title: "Your campaign closed",
+      target: { kind: "campaign", campaignId },
+      isRead: false,
+    }),
+  );
+  await t.mutation(internal.seed.runNotifications, { since, offset: 0 });
+  await t.action(clear, {});
+  expect(await t.run((ctx) => ctx.db.get("notifications", id))).not.toBeNull();
+});
+
+test("clear takes the pipeline and its notifications with it", async () => {
+  const t = setup();
+  await t.action(run, {});
+  const before = await t.run(
+    async (ctx) => (await ctx.db.query("notifications").take(2000)).length,
+  );
+
+  await t.action(clear, {});
+
+  expect(before).toBeGreaterThan(0);
+  const left = await t.run(async (ctx) => ({
+    notifications: (await ctx.db.query("notifications").take(2000)).length,
+    applications: (await ctx.db.query("applications").take(2000)).length,
+    assignments: (await ctx.db.query("assignments").take(2000)).length,
+    submissions: (await ctx.db.query("submissions").take(2000)).length,
+    opportunities: (await ctx.db.query("opportunities").take(2000)).length,
+  }));
+  expect(left).toEqual({
+    notifications: 0,
+    applications: 0,
+    assignments: 0,
+    submissions: 0,
+    opportunities: 0,
+  });
+});
+
+function logoFor(domain: string, name: string) {
+  return {
+    kind: "company-profile-picture" as const,
+    permanentKey: `media/company-profile-picture/${name}`,
+    contentType: "image/png",
+    sizeBytes: 2048,
+    slot: domain,
+  };
+}
+
+const avatar = {
+  kind: "profile-picture",
+  permanentKey: "media/profile-picture/avatar",
+  contentType: "image/png",
+  sizeBytes: 100,
+  slot: FILLER_CREATORS[0].handle,
+} as const;
+const clip = {
+  kind: "video-submission",
+  permanentKey: "media/video-submission/video",
+  contentType: "video/mp4",
+  sizeBytes: 100,
+  slot: "video",
+} as const;
+
+test("seed media leaves unrelated profiles, drafts and deliverables untouched", async () => {
+  const t = setup();
+  const { fixture, submissionId } = await seedOneSubmission(t);
+  const domain = ALL_COMPANIES[0].domain;
+  await seedXAccount(t, "unrelated", { username: avatar.slot });
+  await t.run(async (ctx) => {
+    await ctx.db.patch("companies", fixture.membership.companyId, { website: `https://${domain}` });
+    await ctx.db.patch("submissions", submissionId, { mediaId: undefined });
+  });
+  const before = await t.run((ctx) => ctx.db.query("mediaUploads").take(10));
+  await t.mutation(attachMedia, { files: [logoFor(domain, "logo"), avatar, clip] });
+  expect(await t.run((ctx) => ctx.db.query("mediaUploads").take(10))).toEqual(before);
+});
+
+test("attachMedia refuses a key outside the kind's own prefix", async () => {
+  const t = setup();
+  await t.action(run, {});
+
+  await expectApiError(
+    () =>
+      t.mutation(attachMedia, {
+        files: [{ ...logoFor(ALL_COMPANIES[0].domain, "a"), permanentKey: "media/elsewhere/a" }],
+      }),
+    "invalid_state",
+    "seed_media_key_invalid",
+  );
+});
+
+test("media attaches to the seeded world and a second logo replaces the first", async () => {
+  const t = setup();
+  await t.action(run, {});
+  const domain = ALL_COMPANIES[0].domain;
+
+  const first = await t.mutation(attachMedia, { files: [logoFor(domain, "first"), avatar, clip] });
+  expect(first.creators).toBe(1);
+  const { draft, example } = await t.run(async (ctx) => ({
+    draft: await ctx.db.query("submissions").first(),
+    example: await ctx.db.query("deliverables").first(),
+  }));
+  expect(draft?.mediaId).toBeDefined();
+  expect(example?.exampleMediaIds).toHaveLength(1);
+  const after = await t.run(async (ctx) => (await ctx.db.query("mediaUploads").take(500)).length);
+  const second = await t.mutation(attachMedia, { files: [logoFor(domain, "second")] });
+
+  expect(first.companies).toBe(1);
+  expect(second.companies).toBe(1);
+  const left = await t.run(async (ctx) => await ctx.db.query("mediaUploads").take(500));
+  // The second upload took the first one's place rather than orphaning it.
+  expect(left.length).toBe(after);
+  expect(left.map((row) => row.permanentKey)).toContain("media/company-profile-picture/second");
+  expect(left.map((row) => row.permanentKey)).not.toContain("media/company-profile-picture/first");
+});
+
+test("a run refuses to invent a host company when a real one holds the name", async () => {
+  const t = setup();
+  await seedUser(t, {
+    subject: "real_generate",
+    email: "real@generatenu.com",
+    org: { id: "org_real_generate", name: HOST_COMPANY.name, role: "admin" },
+  });
+
+  // No companyAdminEmail: the seed must not quietly adopt a real company, and
+  // must not make a second one with the same name either.
+  await expectApiError(() => t.action(run, {}), "conflict", "seed_company_name_taken");
+});
+
+// Tests in this block share one seeded world, built once, and must only read.
+// Anything that writes goes outside the block with its own setup().
+describe("a seeded world", () => {
+  let world: {
+    t: ReturnType<typeof setup>;
+    result: FunctionReturnType<typeof run>;
+  };
+
+  beforeAll(async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.UTC(2026, 11, 7));
+    vi.stubEnv("TOMOJI_SEED", "true");
+    const t = setup();
+    world = { t, result: await t.action(run, {}) };
+  }, 120_000);
+
+  afterAll(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  test("a run builds the whole catalogue and records a receipt for each row", async () => {
+    const { t, result } = world;
+
+    const after = await t.mutation(status, {});
+    expect(after.total).toBe(result.rows);
+    const byTable = new Map(after.byTable.map((row) => [row.table, row.count]));
+    // One admin per company, one per filler creator, plus the two host accounts
+    // and the operator who works the dispute queue.
+    expect(byTable.get("companies")).toBe(ALL_COMPANIES.length + 1);
+    expect(byTable.get("users")).toBe(ALL_COMPANIES.length + FILLER_CREATORS.length + 3);
+    expect(byTable.get("xAccounts")).toBe(FILLER_CREATORS.length + 1);
+  });
+
+  test("briefs and campaigns arrive in every lifecycle status", async () => {
+    const { t } = world;
+
+    const { campaigns, opportunities } = await t.run(async (ctx) => ({
+      campaigns: await ctx.db.query("campaigns").take(500),
+      opportunities: await ctx.db.query("opportunities").take(500),
+    }));
+    expect(new Set(campaigns.map((row) => row.status))).toEqual(
+      new Set(["draft", "open", "paused", "closed"]),
+    );
+    expect(new Set(opportunities.map((row) => row.status))).toEqual(
+      new Set(["draft", "open", "paused", "closed"]),
+    );
+  });
+
+  test("no open brief can expire into another status during the demo", async () => {
+    const { t } = world;
+    const now = Date.now();
+
+    const open = await t.run(async (ctx) =>
+      (await ctx.db.query("opportunities").take(500)).filter((row) => row.status === "open"),
+    );
+    expect(open.length).toBeGreaterThan(0);
+    for (const brief of open) {
+      // The expiry cron closes anything past its deadline; a month of runway and
+      // an exact half-hour boundary keep every open brief out of its way.
+      expect(brief.deadline - now).toBeGreaterThan(28 * 86_400_000);
+      expect(brief.deadline % 1_800_000).toBe(0);
+    }
+  });
+
+  test("every company that posts an open brief can be charged for it", async () => {
+    const { t } = world;
+
+    const unfunded = await t.run(async (ctx) => {
+      const open = (await ctx.db.query("opportunities").take(500)).filter(
+        (row) => row.status === "open",
+      );
+      const names: string[] = [];
+      for (const brief of open) {
+        const customer = await ctx.db
+          .query("stripeCustomers")
+          .withIndex("by_companyId", (q) => q.eq("companyId", brief.companyId))
+          .first();
+        if (customer?.card === undefined) names.push(brief.title);
+      }
+      return names;
+    });
+
+    expect(unfunded).toEqual([]);
+  });
+
+  test("the applicant pipeline covers every outcome a company produces", async () => {
+    const { t } = world;
+
+    const applications = await t.run(async (ctx) => await ctx.db.query("applications").take(1000));
+    expect(new Set(applications.map((row) => row.status))).toEqual(
+      new Set(["pending", "offered", "accepted", "declined", "rejected"]),
+    );
+  });
+
+  test("assignments and submissions arrive in the states the screens render", async () => {
+    const { t } = world;
+
+    const { assignments, submissions } = await t.run(async (ctx) => ({
+      assignments: await ctx.db.query("assignments").take(1000),
+      submissions: await ctx.db.query("submissions").take(1000),
+    }));
+    expect(new Set(assignments.map((row) => row.status))).toEqual(
+      new Set(["termsPending", "active", "completed", "cancelled"]),
+    );
+    expect(new Set(submissions.map((row) => row.status))).toEqual(
+      new Set(["pending", "approved", "changesRequested"]),
+    );
+    // Both first-review paths are represented, so the review screens show an AI
+    // verdict as well as a human one.
+    const reviewers = submissions.flatMap((row) =>
+      row.status === "pending" ? [] : [row.reviewerType],
+    );
+    expect(new Set(reviewers)).toEqual(new Set(["ai", "companyUser"]));
+  });
+
+  test("the automated reviewer's verdicts are readable and are the newest drafts", async () => {
+    const { t } = world;
+
+    const { submissions, attempts } = await t.run(async (ctx) => ({
+      submissions: await ctx.db.query("submissions").take(5000),
+      attempts: await ctx.db.query("aiReviewAttempts").take(5000),
+    }));
+    const automated = submissions.filter((row) => row.usesAiReview);
+    expect(automated.length).toBeGreaterThan(5);
+    // The company's screens key the AI panel off `usesAiReview` and then read the
+    // attempt. A review recorded as the AI's with neither of those behind it
+    // shows the company nothing, which is the bug this locks down.
+    const bySubmission = new Map(attempts.map((row) => [row.submissionId, row]));
+    for (const submission of automated) expect(bySubmission.has(submission._id)).toBe(true);
+    const verdicts = attempts.filter((row) => row.status === "completed");
+    expect(verdicts.length).toBeGreaterThan(0);
+    expect(verdicts.every((row) => (row.result?.results.length ?? 0) > 0)).toBe(true);
+    // A change request has to name the criterion it failed, or the company sees
+    // a verdict with nothing to act on.
+    const failed = verdicts.filter((row) =>
+      row.result?.results.some((item) => item.outcome === "not_met"),
+    );
+    expect(failed.length).toBeGreaterThan(0);
+    // Drafts keep the order they were written in, so the automated ones being
+    // last is what puts them at the top of every list that shows them.
+    const newest = [...submissions].sort((a, b) => b._creationTime - a._creationTime);
+    expect(newest.slice(0, automated.length).every((row) => row.usesAiReview)).toBe(true);
+  });
+
+  test("every creator the seeded work belongs to is one a company can see", async () => {
+    const { t } = world;
+
+    const hidden = await t.run(async (ctx) => {
+      const seen = new Set<string>();
+      const names: string[] = [];
+      for (const table of ["assignments", "applications", "payouts"] as const) {
+        for (const row of await ctx.db.query(table).take(2_000)) {
+          if (seen.has(row.creatorId)) continue;
+          seen.add(row.creatorId);
+          const creator = await ctx.db.get("creators", row.creatorId);
+          const user = creator && (await ctx.db.get("users", creator.userId));
+          // A company admin has a creator row too, and the company can no longer
+          // read it once they join. Work placed on one renders as "Unavailable
+          // creator" everywhere the company looks.
+          if (user?.isActive !== true || user.role !== "creator") names.push(row.creatorId);
+        }
+      }
+      return names;
+    });
+
+    expect(hidden).toEqual([]);
+  });
+
+  test("the demo creator's own screens are full on every tab", async () => {
+    const { t, result } = world;
+
+    const { creatorId } = result;
+
+    const { applications, assignments, posts, disputes } = await t.run(async (ctx) => ({
+      applications: await ctx.db
+        .query("applications")
+        .withIndex("by_creatorId_and_status", (q) => q.eq("creatorId", creatorId))
+        .take(500),
+      assignments: await ctx.db
+        .query("assignments")
+        .withIndex("by_creatorId_and_status", (q) => q.eq("creatorId", creatorId))
+        .take(500),
+      posts: await ctx.db
+        .query("posts")
+        .withIndex("by_creatorId_and_isActive_and_postedAt", (q) =>
+          q.eq("creatorId", creatorId).eq("isActive", true),
+        )
+        .take(500),
+      disputes: await ctx.db
+        .query("disputes")
+        .withIndex("by_creatorId_and_status_and_resolvedAt", (q) => q.eq("creatorId", creatorId))
+        .take(500),
+    }));
+    const applicationStates = new Set(applications.map((row) => row.status));
+    // An application waiting on the company and an offer waiting on the creator
+    // are two different screens, and both are ones a visitor opens first.
+    expect(applicationStates).toContain("pending");
+    expect(applicationStates).toContain("offered");
+    // Every tab their assignment list can show has something in it.
+    expect(new Set(assignments.map((row) => row.status))).toEqual(
+      new Set(["termsPending", "active", "completed", "cancelled"]),
+    );
+    expect(posts.length).toBeGreaterThanOrEqual(6);
+    expect(disputes.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test("the creator's post history reconciles with the displayed counters", async () => {
+    const { t, result } = world;
+    const subject = await t.run(async (ctx) => {
+      const creator = await ctx.db.get("creators", result.creatorId);
+      if (!creator) throw new Error("Missing demo creator");
+      return (await ctx.db.get("users", creator.userId))!.workosId;
+    });
+    const creator = t.withIdentity(workosIdentity({ subject }));
+    const { posts } = await creator.query(api.posts.listMine, {});
+    expect(posts.length).toBeGreaterThan(0);
+    const post = posts[0];
+    for (const metric of ["views", "likes", "comments", "reposts", "quotes"] as const) {
+      const history = await creator.query(api.posts.viewHistory, {
         from: null,
         postId: post.postId,
         metric,
       });
       expect(history.views.length).toBeGreaterThan(0);
-      const sum = history.views.reduce((acc, point) => acc + point.amount, 0);
-      expect(sum).toBe(history.total);
-      expect(history.total).toBe(post[metric]);
+      expect(history.views.reduce((sum, row) => sum + row.amount, 0)).toBe(post[metric]);
     }
-    const recent = await asCreator.query(api.posts.viewHistory, {
-      from: Date.now() - 30 * dayMs,
-      postId: post.postId,
+  });
+
+  test("a post's counters only ever go up", async () => {
+    const { t } = world;
+
+    const regressions = await t.run(async (ctx) => {
+      const found: string[] = [];
+      for (const post of await ctx.db.query("posts").take(500)) {
+        for (const table of ["postViewSnapshots", "postMetricSnapshots"] as const) {
+          const rows = await ctx.db
+            .query(table)
+            .withIndex("by_postId_and_observedAt", (q) => q.eq("postId", post._id))
+            .take(500);
+          const highest: Record<string, number> = {};
+          for (const row of rows) {
+            for (const key of ["views", "likes", "comments", "reposts", "quotes"] as const) {
+              const value = row[key];
+              if (value === undefined) continue;
+              if (value < (highest[key] ?? 0)) found.push(`${table}.${key}`);
+              highest[key] = value;
+            }
+          }
+        }
+      }
+      return [...new Set(found)];
     });
-    expect(recent.total).toBeGreaterThan(0);
-  }
-});
 
-test("new posts earn backdated payouts that show up in the payout summary", async () => {
-  const { t, asCreator } = await seedWithPosts();
-  const existing = new Set(
-    await t.run(async (ctx) => (await ctx.db.query("payouts").collect()).map((row) => row._id)),
-  );
-  const summaryBefore = await asCreator.query(api.payouts.summary, {
-    from: Date.now() - 60 * dayMs,
-    previousFrom: null,
+    // The creator's charts plot the difference between one reading and the next,
+    // so a counter that drops draws a negative day.
+    expect(regressions).toEqual([]);
   });
-  await t.mutation(internal.seed.more, { posts: 3 });
-  const created = await t.run(async (ctx) =>
-    (await ctx.db.query("payouts").collect()).filter((row) => !existing.has(row._id)),
-  );
-  expect(created.length).toBeGreaterThanOrEqual(3);
-  const now = Date.now();
-  for (const payout of created) {
-    expect(payout.reviewRequestedAt).toBeLessThan(now);
-    expect(payout.approvalStatus).toBe("approved");
-    expect(payout.paymentStatus).toBe("transferred");
-    expect(payout.deliverableId).toBeDefined();
-    expect(payout.amount).toBeGreaterThanOrEqual(1);
-  }
-  const summary = await asCreator.query(api.payouts.summary, {
-    from: Date.now() - 60 * dayMs,
-    previousFrom: null,
+
+  test("the demo creator's posts cover the activity grid's whole window", async () => {
+    const { t, result } = world;
+    const now = Date.now();
+    const DAY = 86_400_000;
+    // The grid is 24 weeks of 7 days, and collection runs 32 days past a post.
+    const WINDOW = 168 * DAY;
+
+    const { creatorId } = result;
+
+    const days = await t.run(async (ctx) => {
+      const posts = await ctx.db
+        .query("posts")
+        .withIndex("by_creatorId_and_isActive_and_postedAt", (q) =>
+          q.eq("creatorId", creatorId).eq("isActive", true),
+        )
+        .take(500);
+      const measured = new Set<number>();
+      for (const post of posts) {
+        for (const row of await ctx.db
+          .query("postViewSnapshots")
+          .withIndex("by_postId_and_observedAt", (q) =>
+            q.eq("postId", post._id).gte("observedAt", now - WINDOW),
+          )
+          .take(2000))
+          measured.add(Math.floor((now - row.observedAt) / DAY));
+      }
+      return [...measured];
+    });
+    // A day with no reading draws as an empty cell, so what makes the grid look
+    // alive is unbroken coverage rather than a few busy weeks.
+    expect(days.length).toBeGreaterThan(140);
   });
-  expect(summary.earnings.length).toBeGreaterThanOrEqual(summaryBefore.earnings.length + 1);
-  expect(summary.total).toBeGreaterThan(summaryBefore.total);
-});
 
-test("rerunning more with posts is idempotent and a larger count adds only the difference", async () => {
-  const { t } = await seedWithPosts(4);
-  const counts = await countPostTables(t);
-  expect(await t.mutation(internal.seed.more, { posts: 4 })).toEqual({
-    added: 0,
-    postsAdded: 0,
+  test("the demo company has posts from the last day, each already measured", async () => {
+    const { t, result } = world;
+    const now = Date.now();
+    const DAY = 86_400_000;
+    // The company's analytics opens on "This week" — Monday 00:00 UTC onward —
+    // and its Performance and Posts tabs both filter on the day a post went
+    // live. Posts inside the last day are what keep those tabs from opening
+    // empty. The week itself is not asserted: it is zero days wide at Monday
+    // 00:00, which is exactly where this suite's clock is pinned, so no seed
+    // could satisfy it there.
+    const { companyId } = result;
+
+    const recent = await t.run(async (ctx) => {
+      const campaigns = await ctx.db
+        .query("campaigns")
+        .withIndex("by_companyId", (q) => q.eq("companyId", companyId))
+        .take(100);
+      const ages: number[] = [];
+      for (const campaign of campaigns) {
+        for (const post of await ctx.db
+          .query("posts")
+          .withIndex("by_campaignId_and_isActive_and_isVerified", (q) =>
+            q.eq("campaignId", campaign._id).eq("isActive", true).eq("isVerified", true),
+          )
+          .take(500)) {
+          if (post.postedAt === undefined || post.postedAt < now - DAY) continue;
+          const reading = await ctx.db
+            .query("postViewSnapshots")
+            .withIndex("by_postId_and_observedAt", (q) => q.eq("postId", post._id))
+            .first();
+          // A post with nothing recorded yet reads as unknown rather than zero,
+          // and one of those nulls the whole company's views chart.
+          expect(reading).not.toBeNull();
+          ages.push(now - post.postedAt);
+        }
+      }
+      return ages;
+    });
+    expect(recent.length).toBeGreaterThanOrEqual(3);
   });
-  expect(await countPostTables(t)).toEqual(counts);
-  expect(await t.mutation(internal.seed.more, { posts: 6 })).toEqual({
-    added: 0,
-    postsAdded: 2,
+
+  test("the demo company has money waiting on it", async () => {
+    const { t, result } = world;
+
+    const { companyId } = result;
+
+    const payouts = await t.run(
+      async (ctx) =>
+        await ctx.db
+          .query("payouts")
+          .withIndex("by_companyId_and_reviewRequestedAt", (q) => q.eq("companyId", companyId))
+          .take(1000),
+    );
+    const awaiting = payouts.filter((row) => row.approvalStatus === "pending");
+    expect(awaiting.length).toBeGreaterThanOrEqual(3);
+    expect(payouts.some((row) => row.paymentStatus === "transferred")).toBe(true);
   });
-});
 
-test.each([0, 21, 1.5])("more rejects %s as a post count", async (posts) => {
-  const { t } = await seedWithPosts();
-  await expectApiError(
-    () => t.mutation(internal.seed.more, { posts }),
-    "invalid_state",
-    "invalid_seed_post_count",
-  );
-});
+  test("no offer can expire during the demo", async () => {
+    const { t } = world;
+    const now = Date.now();
 
-test("seeded posts stay inert: no earnings evidence and nothing scheduled", async () => {
-  const { t } = await seedWithPosts(4);
-  const state = await t.run(async (ctx) => ({
-    collection: await listEarningPosts(ctx, Date.now(), {
-      numItems: 100,
-      cursor: null,
-    }),
-    deliverableEarnings: await ctx.db.query("deliverableEarnings").collect(),
-    earningCalculations: await ctx.db.query("earningCalculations").collect(),
-    earningsSchedules: await ctx.db.query("earningsSchedules").collect(),
-    scheduled: await ctx.db.system.query("_scheduled_functions").collect(),
-  }));
-  expect(state.collection.page).toEqual([]);
-  expect(state.deliverableEarnings).toEqual([]);
-  expect(state.earningCalculations).toEqual([]);
-  expect(state.earningsSchedules).toEqual([]);
-  expect(state.scheduled).toEqual([]);
-});
+    const offered = await t.run(async (ctx) =>
+      (await ctx.db.query("applications").take(1000)).filter((row) => row.status === "offered"),
+    );
+    expect(offered.length).toBeGreaterThan(0);
+    for (const offer of offered) {
+      // The expiry sweep runs every 30 minutes; a month of runway keeps it off.
+      expect((offer.offerExpiresAt ?? 0) - now).toBeGreaterThan(28 * 86_400_000);
+      expect((offer.offerExpiresAt ?? 1) % 1_800_000).toBe(0);
+    }
+  });
 
-test("clearDemo removes the seeded post history, payouts and briefs", async () => {
-  const { t } = await seedWithPosts(3);
-  await t.mutation(internal.seed.clearDemo, {});
-  const left = await t.run(async (ctx) => ({
-    metrics: await ctx.db.query("postMetricSnapshots").collect(),
-    views: await ctx.db.query("postViewSnapshots").collect(),
-    payouts: await ctx.db.query("payouts").collect(),
-    opportunities: (await ctx.db.query("opportunities").collect()).filter((row) =>
-      row.title.startsWith("[Posts]"),
-    ),
-  }));
-  expect(left.metrics).toEqual([]);
-  expect(left.views).toEqual([]);
-  expect(left.payouts).toEqual([]);
-  expect(left.opportunities).toEqual([]);
+  test("published posts carry history, earnings and a settled payout", async () => {
+    const { t, result } = world;
+
+    expect(result.posts).toBeGreaterThan(0);
+    // A post settles over several periods, so there are more payouts than posts.
+    expect(result.payouts).toBeGreaterThan(result.posts);
+    const { views, metrics, calculations } = await t.run(async (ctx) => ({
+      views: await ctx.db.query("postViewSnapshots").take(50_000),
+      metrics: await ctx.db.query("postMetricSnapshots").take(50_000),
+      calculations: await ctx.db.query("earningCalculations").take(50_000),
+    }));
+    // The creator's charts read views from one table and everything else from
+    // the other, so both have to carry the same history.
+    expect(views.length).toBe(metrics.length);
+    expect(views.length).toBeGreaterThan(result.posts);
+    expect(calculations.length).toBe(result.payouts);
+  });
+
+  test("no seeded post can be read on X", async () => {
+    const { t } = world;
+
+    const posts = await t.run(async (ctx) => await ctx.db.query("posts").take(2000));
+    expect(posts.length).toBeGreaterThan(0);
+    for (const post of posts) {
+      // X ids are all digits. A batch with no valid id never calls X at all, so
+      // a non-numeric id is what keeps a seeded post from spending a credit.
+      expect(/^[1-9]\d{0,18}$/.test(post.xPostId)).toBe(false);
+    }
+  });
+
+  test("no earnings schedule is left for the one-minute sweep", async () => {
+    const { t } = world;
+
+    const schedules = await t.run(
+      async (ctx) => await ctx.db.query("earningsSchedules").take(2000),
+    );
+    expect(schedules.length).toBeGreaterThan(0);
+    for (const schedule of schedules) {
+      expect(schedule.status).toBe("complete");
+      expect(schedule.nextCheckAt).toBeUndefined();
+    }
+  });
+
+  test("payouts cover the payment states without leaving one armed to charge", async () => {
+    const { t } = world;
+    const now = Date.now();
+
+    const payouts = await t.run(async (ctx) => await ctx.db.query("payouts").take(2000));
+    expect(new Set(payouts.map((row) => row.paymentStatus))).toEqual(
+      new Set(["notStarted", "queued", "processing", "transferred"]),
+    );
+    for (const payout of payouts) {
+      // Charging claims approved payouts that have not started. Anything in that
+      // state would be charged within a minute of the seed finishing.
+      if (payout.approvalStatus === "approved") expect(payout.paymentStatus).not.toBe("notStarted");
+      // The auto-approval sweep approves anything past its deadline.
+      if (payout.approvalStatus === "pending")
+        expect(payout.approvalDueAt - now).toBeGreaterThan(28 * 86_400_000);
+    }
+  });
+
+  test("the dispute queue covers every outcome, including open cases", async () => {
+    const { t, result } = world;
+
+    expect(result.disputes).toBeGreaterThan(0);
+    const disputes = await t.run(async (ctx) => await ctx.db.query("disputes").take(500));
+    expect(new Set(disputes.map((row) => row.status))).toEqual(new Set(["open", "resolved"]));
+    const outcomes = disputes.flatMap((row) => (row.status === "resolved" ? [row.outcome] : []));
+    expect(new Set(outcomes)).toEqual(new Set(["approved", "denied", "closed"]));
+    // Both sides open disputes, and the creator's view labels them by side.
+    expect(new Set(disputes.map((row) => row.openedByRole))).toEqual(
+      new Set(["creator", "company"]),
+    );
+  });
 });

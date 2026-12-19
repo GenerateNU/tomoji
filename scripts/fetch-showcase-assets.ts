@@ -24,7 +24,7 @@ import {
   FILLER_CREATORS,
   HOST_COMPANY,
   HOST_CREATOR,
-} from "../convex/models/showcase/world";
+} from "../seed/world";
 
 const ROOT = "assets/showcase";
 const VIDEO_QUERY = "programmer laptop";

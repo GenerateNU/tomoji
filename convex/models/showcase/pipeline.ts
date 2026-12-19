@@ -12,7 +12,7 @@ import { acceptAssignmentTerms, claimAssignment } from "../assignments";
 import { createSubmission, recordSubmissionReview } from "../submissions";
 import type { SeededBrief } from "./briefs";
 import { track } from "./registry";
-import { AI_REVIEW_NOTES, APPLICATION_NOTES, DRAFT_NOTES, REVIEW_NOTES } from "./world";
+import { AI_REVIEW_NOTES, APPLICATION_NOTES, DRAFT_NOTES, REVIEW_NOTES } from "../../../seed/world";
 
 const HALF_HOUR = 1_800_000;
 const DAY = 86_400_000;

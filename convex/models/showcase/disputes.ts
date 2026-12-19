@@ -3,7 +3,7 @@ import type { MutationCtx } from "../../_generated/server";
 import { claimDispute, createDispute, resolveDispute } from "../disputes";
 import type { SeededAssignment } from "./pipeline";
 import { track } from "./registry";
-import { DISPUTE_CASES, type DisputeSpec } from "./world";
+import { DISPUTE_CASES, type DisputeSpec } from "../../../seed/world";
 
 /**
  * The dispute queue, which is most of what the operator view has to show. Each

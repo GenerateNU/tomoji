@@ -5,7 +5,12 @@ import { createCampaign } from "../campaigns";
 import { createOpportunity } from "../opportunities";
 import { getStripeCustomerByCompanyId } from "../stripeCustomers";
 import { SHOWCASE_WORKOS_PREFIX, track } from "./registry";
-import { GENERATE_CAMPAIGNS, MARKETPLACE_BRIEFS, type BriefSpec, type CampaignSpec } from "./world";
+import {
+  GENERATE_CAMPAIGNS,
+  MARKETPLACE_BRIEFS,
+  type BriefSpec,
+  type CampaignSpec,
+} from "../../../seed/world";
 
 const HALF_HOUR = 1_800_000;
 const DAY = 86_400_000;

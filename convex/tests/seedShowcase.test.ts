@@ -4,7 +4,7 @@ import { makeFunctionReference, type FunctionReturnType } from "convex/server";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "../_generated/dataModel";
 import { SHOWCASE_RUN, SHOWCASE_WORKOS_PREFIX } from "../models/showcase/registry";
-import { ALL_COMPANIES, FILLER_CREATORS, HOST_COMPANY } from "../models/showcase/world";
+import { ALL_COMPANIES, FILLER_CREATORS, HOST_COMPANY } from "../../seed/world";
 import schema from "../schema";
 import { expectApiError, seedUser } from "./helpers";
 

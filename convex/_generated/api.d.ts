@@ -137,7 +137,6 @@ import type * as models_showcase_media from "../models/showcase/media.js";
 import type * as models_showcase_pipeline from "../models/showcase/pipeline.js";
 import type * as models_showcase_rebuild from "../models/showcase/rebuild.js";
 import type * as models_showcase_registry from "../models/showcase/registry.js";
-import type * as models_showcase_world from "../models/showcase/world.js";
 import type * as models_skills from "../models/skills.js";
 import type * as models_stripeAccounts from "../models/stripeAccounts.js";
 import type * as models_stripeCustomers from "../models/stripeCustomers.js";
@@ -308,7 +307,6 @@ declare const fullApi: ApiFromModules<{
   "models/showcase/pipeline": typeof models_showcase_pipeline;
   "models/showcase/rebuild": typeof models_showcase_rebuild;
   "models/showcase/registry": typeof models_showcase_registry;
-  "models/showcase/world": typeof models_showcase_world;
   "models/skills": typeof models_skills;
   "models/stripeAccounts": typeof models_stripeAccounts;
   "models/stripeCustomers": typeof models_stripeCustomers;

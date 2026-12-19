@@ -27,7 +27,11 @@ This doc has two halves:
 > recipes with `sh`, which Git for Windows provides. Everything below works identically on
 > macOS, Linux, and Windows-in-Git-Bash.
 
-## Step 1 — Clone and install
+## Step 1 — Open the project and install
+
+If you received the source ZIP, start with the [client setup checklist](docs/CLIENT_SETUP.md).
+If you're joining an existing team, clone your team's repository and open
+a terminal in the folder containing `package.json`.
 
 ```bash
 git clone https://github.com/GenerateNU/tomoji.git
@@ -38,6 +42,10 @@ just setup
 `just setup` installs dependencies and creates `.env.local` from the template.
 
 ## Step 2 — Get the WorkOS values
+
+If you own a new installation, start with the [client setup checklist](docs/CLIENT_SETUP.md)
+and [WorkOS setup](docs/WORKOS.md). The steps below assume the team already
+has a WorkOS Staging environment.
 
 Ask a TL for these two and paste them into `.env.local`.
 
@@ -82,18 +90,8 @@ just webhook-url
 They'll create the webhook in the WorkOS dashboard and send back a secret. Do this
 before step 4, you can't finish setup without it.
 
-The webhook must be subscribed to all ten events `convex/auth.ts` handles. WorkOS
-only sends what the endpoint asked for, so a missing one fails silently:
-
-| Event                                                                | What it does                                  |
-| -------------------------------------------------------------------- | --------------------------------------------- |
-| `user.created`, `user.updated`                                       | Create or refresh the `users` row             |
-| `user.deleted`                                                       | Deactivate the account                        |
-| `organization_membership.created`, `organization_membership.updated` | Join a company, or change role                |
-| `organization_membership.deleted`                                    | End the membership and deactivate the account |
-| `invitation.created`                                                 | Record the pending invite                     |
-| `invitation.accepted`, `invitation.revoked`                          | Clear the pending invite                      |
-| `invitation.resent`                                                  | Push the invite's expiry out                  |
+Subscribe the webhook to [all ten WorkOS events](docs/WORKOS.md#4-connect-workos-to-convex).
+Missing events can leave accounts, roles or invitations out of sync.
 
 > [!NOTE]
 > There is no localhost URL for the backend. Convex runs your `convex/` code in the cloud;

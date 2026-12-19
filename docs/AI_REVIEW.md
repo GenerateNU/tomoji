@@ -167,21 +167,28 @@ ambiguous POSTs cannot. Malformed JSON remains non-retryable. Transcripts exceed
 
 ## Setup and rollout
 
-Set server-only `ASSEMBLYAI_API_KEY` and `TYPESAFE_API_KEY` together in `.env.local`.
-`just convex-env` copies them to the selected Convex deployment when present. Neither
-key is required for unrelated development. Never use a `NEXT_PUBLIC_` prefix.
-`AI_REVIEW_ENABLED=false` is the default; copying credentials does not enable review.
-`VIDEO_FINGERPRINT_ENABLED=false` is likewise the default. Turning it on transcribes
-every submitted video, including on manual-review briefs, which bills AssemblyAI for
-submissions that no automation reads yet. It needs only `ASSEMBLYAI_API_KEY`.
+See [client setup](CLIENT_SETUP.md#optional-google-sign-in-and-ai-review) for
+provider accounts. For development, set server-only `ASSEMBLYAI_API_KEY` and
+`TYPESAFE_API_KEY` together in `.env.local`. Run `just convex-env` to copy
+both keys and `AI_REVIEW_ENABLED` to the selected development deployment.
+For production, set the values directly on Convex. Keep both features off
+until you have confirmed the costs and handling of submitted media.
 
-Before enabling on a deployment:
+- `AI_REVIEW_ENABLED` defaults to `false`. Automated review uses both providers.
+- `VIDEO_FINGERPRINT_ENABLED` also defaults to `false`. Enabling it transcribes
+  every submitted video, including on manual-review briefs. For fingerprinting
+  alone, set this flag and `ASSEMBLYAI_API_KEY` directly on Convex. The local
+  helper requires both provider keys together and does not copy this flag.
 
-- Align the two schema TODOs with Afnan's #177/#178 changes.
-- Obtain TL approval for the threshold and the duration/cost limitation above.
-- Agree on transcript retention, including provider and workflow journals. This PR
-  does not add automatic deletion; raw evidence stays internal and must not be logged.
-- Configure S3 access and both provider keys on that deployment.
+Before enabling automated review, confirm the following with the release owner.
+
+- Check that the [stored criteria](../convex/schemas/deliverables.schema.ts)
+  match the current brief format. Resolve the outstanding schema alignment
+  note for #177/#178.
+- Approve the decision threshold and the duration and cost limits above.
+- Agree on transcript retention, including provider and workflow journals.
+  There is no automatic deletion. Keep raw evidence internal and out of logs.
+- Verify S3 access and both provider keys on the intended deployment.
 
 There is no automatic historical backfill or replay of existing attempts. Existing
 drafts containing removed fields from before #192 still follow that change’s

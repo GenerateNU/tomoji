@@ -34,6 +34,8 @@ If you're joining an existing team, clone your team's repository and open
 a terminal in the folder containing `package.json`.
 
 ```bash
+git clone https://github.com/GenerateNU/tomoji.git
+cd tomoji
 just setup
 ```
 
